@@ -12,7 +12,8 @@ the web interface.
 
 process-quarantine.pl can teach rspamd what users confirm, so that rspamd
 learns from the same confirmations as SpamAssassin's Bayes database: see
-"Teaching rspamd what users confirm" below.
+"Teaching rspamd what users confirm" below. rspamd-compare-report.pl sums
+up the log lines of both: see "Reading the comparison" at the end.
 
 The client follows the one in amavis (Amavis::SpamControl::RspamdClient, by
 Ralph Seichter), which makes rspamd one of amavis's spam scanners.
@@ -208,3 +209,88 @@ logged as not learned. The run's summary adds a line:
 
   rspamd: 12 learned as spam, 3 learned as ham, 1 learned already,
     0 not learned
+
+
+Reading the comparison
+----------------------
+
+rspamd-compare-report.pl, in Maia's scripts folder, reads the
+rspamd-compare lines maiad writes and the rspamd-learn lines
+process-quarantine.pl writes, and sums them up. It needs Perl and the log
+lines, nothing else: no database, no configuration, no rspamd. Give it
+the logs, in any order, or pipe them in; a file whose name ends in .gz is
+read uncompressed, and lines about anything else are passed over:
+
+  rspamd-compare-report.pl /var/log/maia/maiad.log \
+      /var/log/maia/process-quarantine.log
+
+  rspamd-compare-report.pl /var/log/mail.log.*.gz /var/log/mail.log \
+      /var/log/maia/process-quarantine.log
+
+The period it covers is that of the logs given: to see how rspamd does
+now that its Bayes has learned for a while, give it the last week's logs
+rather than everything since the start.
+
+  --sa-level SCORE      SpamAssassin's score from which an item counts as
+                        spam (default 5)
+  --rspamd-level SCORE  rspamd's score from which an item counts as spam
+                        (default: by rspamd's action, see below)
+  --list N              how many items of each kind of disagreement to
+                        list, newest first (default 10; 0 for none)
+
+It prints:
+
+Agreement. How many items each of the two counted as spam, side by side,
+and how many the two agree on. An item counts as spam for SpamAssassin
+from --sa-level. Each recipient's own levels in Maia are not in the log,
+so this one level stands in for them all: give the one most of your users
+keep. An item counts as spam for rspamd when its action is add header,
+rewrite subject or reject; no action, greylist and soft reject are a
+delay at most, not a verdict that the mail is spam. With --rspamd-level,
+rspamd's score decides instead. Items rspamd left unexamined, and items
+without a SpamAssassin score, are left out and counted.
+
+What rspamd would have done. Its actions, and how often.
+
+Items users confirmed. For the items that have an rspamd-learn line (that
+is, that users confirmed while process-quarantine.pl taught rspamd), how
+often each of the two had it right, as spam or not spam by the levels
+above, and how many only one of them, or neither, had right. Users
+confirm the items they look at, mostly what was quarantined or what went
+wrong, so these figures say where each was wrong on those items, not how
+right each is overall. rspamd learns an item after maiad asked about it,
+so what it learned from an item does not count in its own favour. A
+confirmed item without an rspamd-compare line, stored before maiad asked
+rspamd or while rspamd gave no answer, or whose maiad log was not given,
+is counted apart.
+
+What rspamd was taught. The outcomes of the rspamd-learn lines, with the
+reasons for those not learned. "learned already" is rspamd's answer for
+an item it had learned as that before, by its own autolearning or from an
+earlier request.
+
+How long rspamd took: on average, for half and for 95% of the answers,
+and the longest.
+
+When rspamd gave no usable answer: how often, why, and how often maiad
+left it alone after three failures in a row. Messages not asked while it
+was left alone are counted only from maiad's lines at $log_level 3.
+
+Disagreements. Items of each kind, newest first, with both scores and
+rspamd's action: confirmed items only rspamd or only SpamAssassin had
+right, or neither; then items not confirmed that only one of the two
+counted as spam. The mail_id is the item's number in Maia's database,
+where it can be looked up while the item is kept.
+
+rspamd's symbols where the two disagreed. With maiad at $log_level 2, the
+symbols rspamd gave most often on the items only one of the two counted
+as spam. Logging to syslog, maiad splits a line longer than 980 characters
+in two, and the symbols on the second part are not counted.
+
+An item is what Maia stores: with a Bayes database for each account a
+message can be stored as several items, each with its own SpamAssassin
+score and the one answer rspamd gave for the message, and each counts.
+
+The script ends with 0 after printing its summary, 1 when the logs given
+hold no rspamd-compare or rspamd-learn line (it says what writes them),
+and 2 for an option it does not know or a file it cannot read.
