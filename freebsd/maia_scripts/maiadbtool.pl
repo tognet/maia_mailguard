@@ -90,15 +90,18 @@ sub address_domain($);
 sub clear_awl($$$);
 sub clear_bayes($$$);
 sub dedupe($);
+sub delete_account_bayes($$$$);
 sub delete_address($$$$);
 sub delete_domain($$$$);
 sub delete_domain_admin_references($$$$);
 sub delete_mail($$$$);
 sub delete_mail_reference($$$$);
+sub delete_orphan_account_bayes($$$);
 sub delete_user_mail_references($$$$);
 sub delete_user_wb_entries($$$$);
 sub delete_wb_entry($$$$$);
 sub expire_bayes($$$);
+sub expire_account_bayes($$$);
 sub fatal($);
 sub filter_addresses($$$);
 sub filter_domains($$);
@@ -123,6 +126,8 @@ sub valid_domain($);
 sub reset_password($$$$$);
 sub convert_address_to_user_id($$$$);
 sub link_address_from_ldif($$$$$$$$$$$);
+sub move_account_bayes($$$$$);
+sub move_account_rows($$$$$$$$);
 sub import_wblist_csv($$$$);
 sub export_wblist_csv($$$$);
 sub db_layout($$);
@@ -149,6 +154,11 @@ sub layout_mysql_index($$);
 sub layout_size($);
 sub layout_plan_mysql($);
 sub layout_upgrade_mysql($$);
+sub db_data($$);
+sub data_plan($);
+sub data_holds($$);
+sub data_names(@);
+sub data_show($);
 
 
 # name of this script
@@ -191,6 +201,8 @@ my $clear_awl = 0;
 my $expire_bayes = 0;
 my $check_layout = 0;
 my $upgrade_layout = 0;
+my $check_data = 0;
+my $repair_data = 0;
 my $prune_awl = undef;
 my $sysconfig_ref = {};
 my $help = 0;
@@ -223,6 +235,8 @@ GetOptions("add-address|add-addresses=s" => \@add_addresses,
            "expire-bayes" => \$expire_bayes,
            "check-layout" => \$check_layout,
            "upgrade-layout" => \$upgrade_layout,
+           "check-data" => \$check_data,
+           "repair-data" => \$repair_data,
            "prune-awl:s" => \$prune_awl,
            "sa-learn=s" => \$sa_learn,
            "preserve-case" => \$preserve_case,
@@ -273,12 +287,16 @@ if ($help) {
            "   --routing-domain domain            : routing domain (see config.php)\n" .
            "   --auth-method method               : authentication method (see config.php)\n" .
            "   --authentication-method method     : same as --auth-method\n" .
-           "   --clear-bayes                      : empty the Bayes database\n" .
+           "   --clear-bayes                      : empty the Bayes database (the site-wide one and every account's own)\n" .
            "   --clear-awl                        : empty the AWL database\n" .
-           "   --expire-bayes                     : expire Bayes tokens\n" .
+           "   --expire-bayes                     : expire Bayes tokens (the site-wide database and every account's own)\n" .
            "   --check-layout                     : report what upgrading an older database to the current layout\n" .
            "                                        takes (exit 0: current, 2: can be upgraded, 1: can not be)\n" .
            "   --upgrade-layout                   : upgrade an older database to the current layout\n" .
+           "   --check-data                       : report rows that point at accounts, addresses or policies which no\n" .
+           "                                        longer exist, and what --repair-data does about them\n" .
+           "                                        (exit 0: nothing to repair, 2: can be repaired, 1: see the report)\n" .
+           "   --repair-data                      : make the repairs --check-data reports\n" .
            "   --prune-awl [min]                  : prune the AWL database, removing entries with less than [min] occurrences\n" .
            "   --sa-learn path                    : path to your sa-learn script\n" .
            "   --help                             : display this help text\n" .
@@ -310,6 +328,10 @@ if ($clear_awl && $prune_awl) {
     output("Warning: no point pruning the AWL database when it's being cleared as well.");
 }
 
+if (($check_layout || $upgrade_layout) && ($check_data || $repair_data)) {
+    fatal("Check or upgrade the layout first, and the data after that, in separate runs.");
+}
+
 if (@link_addresses && !defined($link_account)) {
     @link_addresses = ();
     fatal("--link-account must be specified with --link-address.");
@@ -331,6 +353,10 @@ if (defined($dsn) && defined($username) && defined($password)) {
     # Check or upgrade the layout of the database, and do nothing else: an
     # older database may lack what the queries below rely on.
     exit(db_layout($dbh, $upgrade_layout)) if $check_layout || $upgrade_layout;
+
+    # Check or repair rows that point at rows which no longer exist, and do
+    # nothing else.
+    exit(db_data($dbh, $repair_data)) if $check_data || $repair_data;
 
     # do a one-time load of some system configuration parameters
     my $query = "SELECT admin_email, " .
@@ -455,6 +481,7 @@ if ($clear_bayes) {
     clear_bayes($dbh, $debug, $quiet);
 } elsif ($expire_bayes) {
     expire_bayes($sa_learn, $debug, $quiet);
+    expire_account_bayes($dbh, $debug, $quiet);
 }
 
 # AWL clear/prune
@@ -922,12 +949,14 @@ sub add_policy($$$$) {
 
     }
 
-    $query = "SELECT id FROM policy WHERE policy_name = ?";
+    # The policy just made is the newest of that name: an older one, left by
+    # an address deleted by hand, can have the same name.
+    $query = "SELECT MAX(id) FROM policy WHERE policy_name = ?";
     $sth = $dbh->prepare($query)
         or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
     $sth->execute($address)
         or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
-    if (!(($policy_id) = $sth->fetchrow())) {
+    if (!(($policy_id) = $sth->fetchrow()) || !$policy_id) {
         fatal("Couldn't find address '$address' in the policy table after insertion!");
     }
     $sth->finish;
@@ -1326,6 +1355,8 @@ sub delete_address($$$$) {
             $sth3->execute($maia_user_id)
             or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
 
+            delete_account_bayes($dbh, $maia_user_id, $debug, $quiet);
+
             delete_user_mail_references($dbh, $maia_user_id, $debug, $quiet);
             delete_user_wb_entries($dbh, $maia_user_id, $debug, $quiet);
         } else {
@@ -1569,7 +1600,7 @@ sub link_address($$$$$$$$$$) {
 
     $query = "SELECT maia_user_id FROM users WHERE email=?";
     $sth = $dbh->prepare($query) 
-        or fatal(sprintf("Couldn't prepare query: %s", $dbb->errstr));
+        or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
     $sth->execute($address)  
         or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
     if (!(( $address_maia_users_id ) = $sth->fetchrow())) {
@@ -1579,11 +1610,10 @@ sub link_address($$$$$$$$$$) {
     # check that address is not already linked to this account
     $query = "SELECT maia_user_id FROM users WHERE id=?";
     $sth = $dbh->prepare($query)
-        or fatal(sprintf("Couldn't prepare query: %s", $dbb->errstr));
+        or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
     $sth->execute($address_users_id)
         or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
-    my $existing_maia_user_id;
-    $existing_maia_users_id  = $sth->fetchrow();
+    my $existing_maia_users_id = $sth->fetchrow();
     if ($existing_maia_users_id == $account_maia_users_id) {
         output("$address is already linked to $account") if (!$quiet);
         return true;
@@ -1592,19 +1622,39 @@ sub link_address($$$$$$$$$$) {
     # check to see if this is already a linked address
     # assume that primary_email_id will be the same as users.id where email =  $account
     $query = "SELECT primary_email_id FROM maia_users WHERE id=?";
-    $sth = $dbh->prepare($query);
-    $sth->execute($existing_maia_users_id);
-    $existing_primary_email_id = $sth->fetchrow();
+    $sth = $dbh->prepare($query)
+        or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    $sth->execute($existing_maia_users_id)
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    my $existing_primary_email_id = $sth->fetchrow();
     if ($existing_primary_email_id != $address_users_id) {
         $query = "SELECT email FROM users WHERE id=?";
         $sth = $dbh->prepare($query)
-            or fatal(sprintf("Couldn't prepare query: %s", $dbb->errstr));
+            or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
         $sth->execute($existing_primary_email_id)
             or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
         my $linked_account = $sth->fetchrow();
         
         #this will be very easy in Maia 1.1, as recipient_id will match users.id instead of maia_users.id
         fatal("$address is already linked to $linked_account, relinking addressess is not (yet) supported");
+    }
+
+    # The address's old account is merged into the account and then deleted,
+    # so it must own nothing else: other addresses of its own would be left
+    # pointing at an account that no longer exists.
+    $query = "SELECT email FROM users WHERE maia_user_id = ? AND id <> ? ORDER BY email";
+    $sth = $dbh->prepare($query)
+        or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    $sth->execute($address_maia_users_id, $address_users_id)
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    my @others = ();
+    while (my ($other) = $sth->fetchrow_array()) {
+        push(@others, $other);
+    }
+    $sth->finish;
+    if (@others) {
+        fatal(sprintf("The account of '%s' owns other addresses too (%s): link or delete those first, aborting.",
+                      $address, join(", ", @others)));
     }
 
     # update users to link address to account
@@ -1614,18 +1664,72 @@ sub link_address($$$$$$$$$$) {
     $sth->execute($account_maia_users_id, $address_users_id)  
         or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
 
-    # move all linked mail from maia_mail_recipients
-    $query = "UPDATE maia_mail_recipients SET recipient_id=? WHERE recipient_id=?";
-    $sth = $dbh->prepare($query)
-        or fatah(sprintf("Couldn' prepare query: %s", $dhb->errstr));
-    $sth->execute($account_maia_users_id, $address_users_id)
-        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    # Hand the old account's mail, allow/block list and domain administration
+    # to the account, by account id (maia_users.id): recipient_id, wblist.rid
+    # and maia_domain_admins.admin_id all hold one.
+    move_account_rows($dbh, "maia_mail_recipients", "recipient_id", "mail_id",
+                      $address_maia_users_id, $account_maia_users_id, $debug, $quiet);
+    move_account_rows($dbh, "wblist", "rid", "sid",
+                      $address_maia_users_id, $account_maia_users_id, $debug, $quiet);
+    move_account_rows($dbh, "maia_domain_admins", "admin_id", "domain_id",
+                      $address_maia_users_id, $account_maia_users_id, $debug, $quiet);
+
+    # The old account's statistics go with it, as when an account is deleted.
+    foreach my $table ("maia_stats", "maia_stats_history") {
+        $query = "DELETE FROM $table WHERE user_id = ?";
+        $sth = $dbh->prepare($query)
+            or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+        $sth->execute($address_maia_users_id)
+            or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    }
+
+    # the old account's own Bayes database becomes the account's if it has
+    # learned nothing of its own yet; otherwise it is discarded
+    move_account_bayes($dbh, $address_maia_users_id, $account_maia_users_id, $debug, $quiet);
+    delete_account_bayes($dbh, $address_maia_users_id, $debug, $quiet);
 
     # now remove orphan in maia_users
     $query = "DELETE FROM maia_users WHERE id=?";
     $sth = $dbh->prepare($query)       
         or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
     $sth->execute($address_maia_users_id)  
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+}
+
+
+# Hand one account's rows in a table to another account. Rows the other
+# account already has (the same message, the same sender on the allow/block
+# list, the same domain) are deleted first: the table's primary key allows
+# only one each, and the other account's row is the one kept.
+sub move_account_rows($$$$$$$$) {
+    my($dbh, $table, $owner_column, $key_column, $old_id, $new_id, $debug, $quiet) = @_;
+    my($sth, $query);
+
+    $query = "SELECT $key_column FROM $table WHERE $owner_column = ?";
+    my $has = $dbh->selectcol_arrayref($query, undef, $new_id)
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    if (@$has) {
+        my %has = map { $_ => 1 } @$has;
+        my $old = $dbh->selectcol_arrayref($query, undef, $old_id)
+            or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+        my @shared = grep { $has{$_} } @$old;
+        if (@shared) {
+            output(sprintf("%d row%s in %s already held by the account, not moved",
+                           scalar(@shared), (@shared == 1 ? "" : "s"), $table)) if ($debug);
+            $query = "DELETE FROM $table WHERE $owner_column = ? AND $key_column = ?";
+            $sth = $dbh->prepare($query)
+                or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+            foreach my $key (@shared) {
+                $sth->execute($old_id, $key)
+                    or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+            }
+        }
+    }
+
+    $query = "UPDATE $table SET $owner_column = ? WHERE $owner_column = ?";
+    $sth = $dbh->prepare($query)
+        or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    $sth->execute($new_id, $old_id)
         or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
 }
 
@@ -1814,12 +1918,14 @@ sub address_domain($) {
 }
 
 
-# Empty the Bayes database of all token records
+# Empty the Bayes database of all token records: the site-wide database and,
+# with a Bayes database for each account ($sa_per_user_bayes), every
+# account's own.
 sub clear_bayes($$$) {
     my($dbh, $debug, $quiet) = @_;
     my($sth, $query);
 
-    output("Erasing the SpamAssassin Bayes database")
+    output("Erasing the SpamAssassin Bayes database (the site-wide one and every account's own)")
         if (!$quiet);
 
     output("Clearing the maia.bayes_token table")
@@ -1896,6 +2002,228 @@ sub expire_bayes($$$) {
             output($line);
         }
     }
+}
+
+
+# Expire tokens from the Bayes databases kept for each account with
+# $sa_per_user_bayes (see maiad.conf), the SpamAssassin Bayes users named
+# maia-user-<account id>. sa-learn cannot do this: bayes_sql_override_username,
+# which names the site-wide database, keeps it on that one. Here SpamAssassin
+# is told each account's user name in turn with that setting cleared, as maiad
+# and process-quarantine.pl do.
+#
+# As SpamAssassin's expiry always does, tokens are only removed from a
+# database that holds more than about 101,000 of them (bayes_expiry_max_db_size
+# and the 100,000 SpamAssassin always keeps); below that only the time of the
+# expiry is recorded.
+#
+# First the databases of accounts that no longer exist are removed: those
+# left by deletions before Maia removed them itself, or recreated when maiad
+# finished learning a message just after its account was deleted.
+sub expire_account_bayes($$$) {
+    my($dbh, $debug, $quiet) = @_;
+    my($sth, $query);
+
+    delete_orphan_account_bayes($dbh, $debug, $quiet);
+
+    # the accounts' Bayes databases, and the number of tokens each holds
+    $query = "SELECT username, token_count FROM bayes_vars " .
+             "WHERE username LIKE 'maia-user-%' ORDER BY id";
+    $sth = $dbh->prepare($query)
+               or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    $sth->execute()
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    my @names = ();
+    my %tokens_before = ();
+    while (my @row = $sth->fetchrow_array()) {
+        next if !defined($row[0]) || $row[0] !~ /^(maia-user-[0-9]+)$/;
+        push(@names, $1);
+        $tokens_before{$1} = $row[1] || 0;
+    }
+    $sth->finish;
+    if (!@names) {
+        output("No account has a Bayes database of its own")
+            if ($debug);
+        return;
+    }
+
+    output(sprintf("Expiring tokens from the Bayes databases of %d account%s",
+                   scalar(@names), (@names == 1 ? "" : "s")))
+        if (!$quiet);
+
+    my $sa = eval {
+        require Mail::SpamAssassin;
+        my $obj = Mail::SpamAssassin->new({ debug => ($debug ? 'bayes' : undef),
+                                            dont_copy_prefs => 1 });
+        $obj->init(1);
+        $obj;
+    };
+    if (!$sa) {
+        my $why = $@;  chomp($why);
+        output("Warning: the accounts' Bayes databases were not expired: " .
+               "SpamAssassin could not be loaded ($why)");
+        return;
+    }
+    my $conf = $sa->{conf};
+    if (!$conf->{use_bayes}) {
+        output("Warning: the accounts' Bayes databases were not expired: " .
+               "Bayes is turned off in SpamAssassin (use_bayes)");
+        $sa->finish;
+        return;
+    }
+    if (($conf->{bayes_store_module} || '') !~
+            /^Mail::SpamAssassin::BayesStore::(?:SQL|MySQL|PgSQL)$/) {
+        output("Warning: the accounts' Bayes databases were not expired: " .
+               "SpamAssassin's Bayes database is not kept in SQL (bayes_store_module)");
+        $sa->finish;
+        return;
+    }
+    # with this set, every user name would lead to the site-wide database
+    $conf->{bayes_sql_override_username} = '';
+
+    foreach my $name (@names) {
+        my $ok = eval {
+            $sa->{bayes_scanner}->force_close(1) if $sa->{bayes_scanner};
+            $sa->signal_user_changed({ username => $name,
+                                       user_dir => $sa->{user_dir},
+                                       userstate_dir => $sa->{userstate_dir} });
+            $sa->init_learner({ force_expire => 1,
+                                learn_to_journal => 0,
+                                wait_for_lock => 1,
+                                caller_will_untie => 1 });
+            $sa->rebuild_learner_caches({ verbose => $debug });
+            $sa->finish_learner();
+            1;
+        };
+        if (!$ok) {
+            my $why = $@;  chomp($why);
+            output("Warning: the Bayes database of $name could not be expired: $why");
+        }
+    }
+    $sa->finish;
+
+    # what was removed
+    $query = "SELECT token_count FROM bayes_vars WHERE username = ?";
+    $sth = $dbh->prepare($query)
+               or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    my $removed = 0;
+    foreach my $name (@names) {
+        $sth->execute($name)
+            or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+        my ($after) = $sth->fetchrow_array();
+        $after = 0 if !defined($after);
+        my $gone = $tokens_before{$name} - $after;
+        $removed += $gone if $gone > 0;
+        output(sprintf("%s: %d tokens, %d removed", $name, $after, ($gone > 0 ? $gone : 0)))
+            if ($debug);
+    }
+    $sth->finish;
+    output(sprintf("%d token%s removed from the accounts' Bayes databases",
+                   $removed, ($removed == 1 ? "" : "s")))
+        if (!$quiet);
+}
+
+
+# Delete the Bayes database SpamAssassin keeps for one account with
+# $sa_per_user_bayes (see maiad.conf), named maia-user-<account id>. Done
+# whatever that setting is now, since it may have been on before. If the
+# Bayes tables cannot be read (SpamAssassin's Bayes data is kept elsewhere),
+# nothing is done.
+sub delete_account_bayes($$$$) {
+    my($dbh, $maia_user_id, $debug, $quiet) = @_;
+    my $name = "maia-user-" . int($maia_user_id);
+
+    my $ok = eval {
+        local $dbh->{RaiseError} = 1;
+        local $dbh->{PrintError} = 0;
+        my $ids = $dbh->selectcol_arrayref("SELECT id FROM bayes_vars WHERE username = ?",
+                                           undef, $name);
+        foreach my $bayes_id (@$ids) {
+            output("Deleting the Bayes database of $name") if ($debug);
+            foreach my $table ("bayes_token", "bayes_seen", "bayes_expire", "bayes_vars") {
+                $dbh->do("DELETE FROM $table WHERE id = ?", undef, $bayes_id);
+            }
+        }
+        1;
+    };
+    if (!$ok && $debug) {
+        my $why = $@;  chomp($why);
+        output("The Bayes database of $name was not deleted: $why");
+    }
+}
+
+
+# When one account is merged into another, the old account's Bayes database
+# becomes the new account's if the new account has learned nothing of its
+# own yet. Otherwise it is left to be deleted: the two cannot be added
+# together.
+sub move_account_bayes($$$$$) {
+    my($dbh, $old_id, $new_id, $debug, $quiet) = @_;
+    my $old_name = "maia-user-" . int($old_id);
+    my $new_name = "maia-user-" . int($new_id);
+    return if $old_name eq $new_name;
+
+    my $ok = eval {
+        local $dbh->{RaiseError} = 1;
+        local $dbh->{PrintError} = 0;
+        my $query = "SELECT id, ham_count, spam_count FROM bayes_vars WHERE username = ?";
+        my $old_row = $dbh->selectrow_arrayref($query, undef, $old_name);
+        return 1 if !$old_row;
+        my $new_row = $dbh->selectrow_arrayref($query, undef, $new_name);
+        if ($new_row) {
+            if (($new_row->[1] || 0) > 0 || ($new_row->[2] || 0) > 0) {
+                output("Keeping the Bayes database of $new_name; that of $old_name is discarded")
+                    if ($debug);
+                return 1;
+            }
+            # an empty database of the new account's own gives way
+            delete_account_bayes($dbh, $new_id, $debug, $quiet);
+        }
+        output("Moving the Bayes database of $old_name to $new_name") if ($debug);
+        $dbh->do("UPDATE bayes_vars SET username = ? WHERE id = ?", undef, $new_name, $old_row->[0]);
+        1;
+    };
+    if (!$ok && $debug) {
+        my $why = $@;  chomp($why);
+        output("The Bayes database of $old_name was not moved: $why");
+    }
+}
+
+
+# Delete the Bayes databases of accounts that no longer exist.
+sub delete_orphan_account_bayes($$$) {
+    my($dbh, $debug, $quiet) = @_;
+    my @gone = ();
+
+    my $ok = eval {
+        local $dbh->{RaiseError} = 1;
+        local $dbh->{PrintError} = 0;
+        my $names = $dbh->selectcol_arrayref("SELECT username FROM bayes_vars " .
+                                             "WHERE username LIKE 'maia-user-%'");
+        my $sth = $dbh->prepare("SELECT id FROM maia_users WHERE id = ?");
+        foreach my $name (@$names) {
+            next if !defined($name) || $name !~ /^maia-user-([0-9]+)$/;
+            my $id = $1;
+            $sth->execute($id);
+            my ($found) = $sth->fetchrow_array();
+            $sth->finish;
+            push(@gone, $id) if !defined($found);
+        }
+        1;
+    };
+    if (!$ok) {
+        if ($debug) {
+            my $why = $@;  chomp($why);
+            output("The Bayes databases of deleted accounts were not looked for: $why");
+        }
+        return;
+    }
+    foreach my $id (@gone) {
+        delete_account_bayes($dbh, $id, $debug, $quiet);
+    }
+    output(sprintf("Removed the Bayes database%s of %d deleted account%s",
+                   (@gone == 1 ? "" : "s"), scalar(@gone), (@gone == 1 ? "" : "s")))
+        if (@gone && !$quiet);
 }
 
 
@@ -3159,4 +3487,450 @@ sub layout_upgrade_mysql($$) {
     }
     output("Upgraded: the database has the current layout. Start the filters again.");
     return 0;
+}
+
+
+# --check-data and --repair-data
+#
+# Maia's tables point at each other by id: an address (a row of users) at its
+# account (maia_users) and its policy, an account at its primary address, and
+# the allow/block list, domain administrators, statistics and the references
+# to quarantined and cached mail at accounts. Nothing in the database keeps
+# those ids valid (the schema has no foreign keys), so a row deleted or
+# changed by hand can leave others pointing at nothing. The best-known sign is
+# the web interface refusing a login with "Possible case mixup rejected" (see
+# docs/database-corruption.txt).
+#
+# The check reads the accounts, addresses and policies, works out what the
+# repair does, and prints it; it changes nothing. The repair makes the same
+# changes in one transaction, naming each as it makes it, and then checks
+# again. What only a person can decide is listed, and left as it is.
+#
+# Returns the exit code: 0 nothing to repair (checked, or repaired); 1 the
+# database could not be checked, the repair failed, or something is left for a
+# person; 2 it can be repaired (--check-data only).
+sub db_data($$) {
+    my ($dbh, $repair) = @_;
+
+    binmode(STDOUT, ':encoding(UTF-8)');  # for addresses with non-ASCII characters
+    my $driver = $dbh->{Driver}->{Name};
+    my $mysql = ($driver eq 'mysql' || $driver eq 'MariaDB');
+    if ($driver ne 'Pg' && !$mysql) {
+        output("--check-data and --repair-data work with PostgreSQL, MySQL and MariaDB " .
+               "databases, not $driver ones.");
+        return 1;
+    }
+    $dbh->{PrintError} = 0;
+    $dbh->{RaiseError} = 1;
+
+    # What follows relies on the current layout.
+    my $layout = eval { $mysql ? layout_plan_mysql($dbh) : layout_plan_pg($dbh) };
+    if (!$layout) {
+        output("The database could not be checked: " . layout_error($@));
+        return 1;
+    }
+    if (@{$layout->{changes}} || @{$layout->{problems}}) {
+        output("The database does not have the current layout: run maiadbtool.pl --check-layout " .
+               "and --upgrade-layout first.");
+        return 1;
+    }
+
+    my $plan = eval { data_plan($dbh) };
+    if (!$plan) {
+        output("The database could not be checked: " . layout_error($@));
+        return 1;
+    }
+    if (!@{$plan->{repairs}} && !@{$plan->{left}}) {
+        output("Nothing to repair: the accounts, addresses and policies, and every row which points " .
+               "at them, are in order.");
+        return 0;
+    }
+
+    if (!$repair) {
+        data_show($plan);
+        if (@{$plan->{repairs}}) {
+            output("--repair-data would make the repairs listed. Back up the database first, and stop " .
+                   "every maiad, Maia web server and Maia script which uses it while the repair runs.");
+        }
+        return @{$plan->{left}} ? 1 : 2;
+    }
+
+    if (@{$plan->{repairs}}) {
+        eval { $dbh->do("SET SESSION innodb_lock_wait_timeout = 60"); } if $mysql;
+        my $ok = eval {
+            $dbh->begin_work;
+            $dbh->do("SET LOCAL lock_timeout = '60s'") if !$mysql;
+            foreach my $repair (@{$plan->{repairs}}) {
+                $repair->{run}->($dbh);
+                output("Repaired: $repair->{done}");
+            }
+            my $after = data_plan($dbh);
+            die "after the repairs, the check still finds: " .
+                join('; ', map { lcfirst($_->{check}) } @{$after->{repairs}}) . "\n" if @{$after->{repairs}};
+            $dbh->commit;
+            1;
+        };
+        if (!$ok) {
+            my ($error) = split(/\n/, layout_error($@));
+            eval { $dbh->rollback; };
+            output("The repair stopped: $error");
+            output("Nothing was changed.");
+            return 1;
+        }
+    }
+
+    if (@{$plan->{left}}) {
+        output("Left for a person, unchanged:");
+        foreach my $left (@{$plan->{left}}) {
+            my ($first, @more) = split(/\n/, $left);
+            output("  - $first");
+            output("      $_") foreach @more;
+        }
+        return 1;
+    }
+    output("Done: the accounts, addresses and policies, and every row which points at them, are in order.");
+    return 0;
+}
+
+
+# What is wrong, as two lists: {repairs} the repair makes ({check} what the
+# check says, {done} what the repair says, {run} the change), in the order it
+# makes them, each worked out as things stand after the ones before it; and
+# {left}, what is left for a person.
+sub data_plan($) {
+    my ($dbh) = @_;
+    my $plan = { repairs => [], left => [] };
+    my $fix = sub {
+        my ($check, $done, $run) = @_;
+        push @{$plan->{repairs}}, { check => $check, done => $done, run => $run };
+    };
+    my $leave = sub { push @{$plan->{left}}, $_[0]; };
+
+    # Accounts, addresses and policies are read whole: there is one row each
+    # per account and address. user_name and email are each unique.
+    my (%account, %account_named, %address, %address_of, %policy, %policy_used);
+    foreach my $row (@{$dbh->selectall_arrayref(
+                         "SELECT id, user_name, user_level, primary_email_id FROM maia_users")}) {
+        my ($id, $name, $level, $primary) = @$row;
+        $account{$id} = { id => $id, name => layout_show($name), level => (defined $level ? $level : 'U'),
+                          primary => (defined $primary ? $primary : 0) };
+        $account_named{$account{$id}->{name}} = $id;
+    }
+    foreach my $row (@{$dbh->selectall_arrayref("SELECT id, email, maia_user_id, policy_id FROM users")}) {
+        my ($id, $email, $owner, $policy) = @$row;
+        $address{$id} = { id => $id, email => layout_show($email), owner => (defined $owner ? $owner : 0),
+                          policy => (defined $policy ? $policy : 0) };
+        $address_of{$address{$id}->{email}} = $id;
+        $policy_used{$address{$id}->{policy}}++;
+    }
+    foreach my $row (@{$dbh->selectall_arrayref("SELECT id, policy_name FROM policy")}) {
+        $policy{$row->[0]} = layout_show($row->[1]);
+    }
+    my %primary_of;    # address id => the account which has it as its primary address
+    foreach my $acc (values %account) {
+        $primary_of{$acc->{primary}} = $acc->{id} if $acc->{primary};
+    }
+    my $acct = sub { my ($acc) = @_; return "account '$acc->{name}' (id $acc->{id})"; };
+    my $policy_gone = {};
+    my %claimant;    # accounts an address left for a person is between
+
+    # 1. Addresses whose account no longer exists. Their account is the one
+    #    which has the address as its primary address, or else the one named
+    #    after it: an account deleted by hand and added again. Without one,
+    #    the address is what is left of an account deleted by hand: removed,
+    #    with its policy if no other address uses it.
+    foreach my $addr (sort { $a->{id} <=> $b->{id} } values %address) {
+        next if $account{$addr->{owner}};
+        my $email = $addr->{email};
+        my $gone = "the address '$email' belongs to account id $addr->{owner}, which no longer exists";
+        if ($email =~ /^\@/) {
+            $leave->(ucfirst($gone) . ". It holds the default settings of " .
+                     ($email eq '@.' ? "the whole system" : "the domain " . substr($email, 1)) .
+                     ", which can not be shown or changed without its account: restore its rows in " .
+                     "maia_users from a backup.");
+            next;
+        }
+        my $by_primary = $primary_of{$addr->{id}};
+        my $by_name = $account_named{$email};
+        if ($by_primary && $by_name && $by_primary != $by_name) {
+            $claimant{$by_primary} = $claimant{$by_name} = 1;
+            $leave->(ucfirst($gone) . ". " . ucfirst($acct->($account{$by_primary})) .
+                     " has it as its primary address, and " . $acct->($account{$by_name}) .
+                     " is named after it. Give it to one of them, then run --repair-data again:\n" .
+                     "UPDATE users SET maia_user_id = $by_primary WHERE id = $addr->{id};\n" .
+                     "UPDATE users SET maia_user_id = $by_name WHERE id = $addr->{id};");
+            next;
+        }
+        if (my $to = $by_primary || $by_name) {
+            my $why = $by_primary && $by_name ? "which is named after it and has it as its primary address"
+                    : $by_primary ? "which has it as its primary address" : "which is named after it";
+            my $target = $acct->($account{$to});
+            my $id = $addr->{id};
+            $fix->(ucfirst($gone) . ": link it to $target, $why.",
+                   "the address '$email' is linked to $target, $why (its account id $addr->{owner} no " .
+                   "longer exists).",
+                   sub { $_[0]->do("UPDATE users SET maia_user_id = ? WHERE id = ?", undef, $to, $id); });
+            $addr->{owner} = $to;
+            next;
+        }
+        my $policy_id = $addr->{policy};
+        my $with_policy = $policy{$policy_id} && $policy_used{$policy_id} == 1;
+        my $id = $addr->{id};
+        $fix->(ucfirst($gone) . ", and no account is named after it or has it as its primary address: " .
+               "remove it" . ($with_policy ? ", and its policy" : "") . ".",
+               "the address '$email' is removed" . ($with_policy ? ", with its policy" : "") .
+               " (its account id $addr->{owner} no longer exists, and no account is named after it or has " .
+               "it as its primary address).",
+               sub {
+                   $_[0]->do("DELETE FROM users WHERE id = ?", undef, $id);
+                   $_[0]->do("DELETE FROM policy WHERE id = ?", undef, $policy_id) if $with_policy;
+               });
+        $policy_used{$policy_id}--;
+        $policy_gone->{$policy_id} = 1 if $with_policy;
+        delete $address_of{$email};
+        delete $address{$id};
+    }
+
+    my %owns;    # account id => [ids of the addresses it owns]
+    foreach my $addr (sort { $a->{id} <=> $b->{id} } values %address) {
+        push @{$owns{$addr->{owner}}}, $addr->{id} if $account{$addr->{owner}};
+    }
+
+    # 2. Accounts which own no address: they can neither receive mail nor log
+    #    in. One which holds nothing else either is removed; one which does
+    #    is left for a person.
+    foreach my $acc (sort { $a->{id} <=> $b->{id} } values %account) {
+        next if $owns{$acc->{id}} || $claimant{$acc->{id}};
+        my $named = $address_of{$acc->{name}};
+        my $other = defined $named ? $account{$address{$named}->{owner}} : undef;
+        my $state = ucfirst($acct->($acc)) .
+                    ($other ? " is named after the address '$acc->{name}', which belongs to " . $acct->($other) .
+                              ". It owns no address of its own"
+                            : " owns no address");
+        if ($acc->{name} =~ /^\@/) {
+            $leave->("$state. It holds the default settings of " .
+                     ($acc->{name} eq '@.' ? "the whole system" : "the domain " . substr($acc->{name}, 1)) .
+                     ": restore its row in users from a backup.");
+            next;
+        }
+        my @holds = data_holds($dbh, $acc);
+        if (!@holds) {
+            my $id = $acc->{id};
+            $fix->("$state, and holds nothing else: remove it.",
+                   lcfirst($state) . ", and held nothing else: it is removed.",
+                   sub {
+                       foreach my $table ("maia_stats", "maia_stats_history") {
+                           $_[0]->do("DELETE FROM $table WHERE user_id = ?", undef, $id);
+                       }
+                       $_[0]->do("DELETE FROM maia_users WHERE id = ?", undef, $id);
+                       delete_account_bayes($_[0], $id, 0, 1);
+                   });
+            delete $primary_of{$acc->{primary}} if $acc->{primary} && ($primary_of{$acc->{primary}} || 0) == $id;
+            delete $account_named{$acc->{name}};
+            delete $account{$id};
+            next;
+        }
+        my $how = $other
+            ? "To give it the address: UPDATE users SET maia_user_id = $acc->{id} WHERE id = $named; then run " .
+              "--repair-data again."
+            : (valid_address($acc->{name})
+               ? "To give it its address back: maiadbtool.pl --link-address $acc->{name} --link-account " .
+                 "$acc->{name}; then run --repair-data again."
+               : "To give it an address: maiadbtool.pl --link-address <address> --link-account $acc->{name}; " .
+                 "then run --repair-data again.");
+        $leave->("$state, so it can neither receive mail nor log in, but it holds " . layout_list(@holds) .
+                 ".\n$how");
+    }
+
+    # 3. Accounts whose primary address no longer exists, or belongs to
+    #    another account (the login then fails with "Possible case mixup
+    #    rejected"): one of their own addresses becomes it, the one they are
+    #    named after first. An address another account has as its primary
+    #    one can not be taken.
+    my @pending = grep { $owns{$_->{id}} } sort { $a->{id} <=> $b->{id} } values %account;
+    for (my $pass = 0; $pass < 2 && @pending; $pass++) {
+        my @later = ();
+        foreach my $acc (@pending) {
+            my $primary = $address{$acc->{primary}};
+            next if $primary && $primary->{owner} == $acc->{id};
+            my @free = grep { !$primary_of{$_} || $primary_of{$_} == $acc->{id} } @{$owns{$acc->{id}}};
+            my ($named) = grep { $address{$_}->{email} eq $acc->{name} } @free;
+            my $new = defined $named ? $named : $free[0];
+            if (!defined $new) {
+                push @later, $acc;
+                next;
+            }
+            my $problem = !$primary
+                ? "its primary address (id $acc->{primary}) no longer exists"
+                : "its primary address '$primary->{email}' belongs to " .
+                  ($account{$primary->{owner}} ? $acct->($account{$primary->{owner}})
+                                               : "account id $primary->{owner}, which no longer exists");
+            my ($id, $email) = ($acc->{id}, $address{$new}->{email});
+            $fix->(ucfirst($acct->($acc)) . ": $problem. Make its own address '$email' its primary address.",
+                   lcfirst($acct->($acc)) . " has its own address '$email' as its primary address ($problem).",
+                   sub { $_[0]->do("UPDATE maia_users SET primary_email_id = ? WHERE id = ?", undef, $new, $id); });
+            delete $primary_of{$acc->{primary}} if $acc->{primary} && ($primary_of{$acc->{primary}} || 0) == $id;
+            $primary_of{$new} = $id;
+            $acc->{primary} = $new;
+        }
+        @pending = @later;
+    }
+    foreach my $acc (@pending) {
+        $leave->(ucfirst($acct->($acc)) . ": its primary address is not one of its own, and each address it owns " .
+                 "is another account's primary address. Make one of its addresses its primary address:\n" .
+                 "UPDATE maia_users SET primary_email_id = <id of the address in users> WHERE id = $acc->{id};");
+    }
+
+    # 4. Accounts named after an address which belongs to another account.
+    #    Where the address is what logs in (POP3, IMAP or external
+    #    authentication), logging in as it is refused. Which account should
+    #    have the address is for a person to say.
+    foreach my $acc (sort { $a->{id} <=> $b->{id} } values %account) {
+        next if !$owns{$acc->{id}} || $acc->{name} =~ /^\@/;
+        my $named = $address_of{$acc->{name}};
+        next if !defined $named || $address{$named}->{owner} == $acc->{id};
+        my $other = $account{$address{$named}->{owner}};
+        next if !$other;
+        my $own = $address{$acc->{primary}};
+        my $rename = $own && $own->{owner} == $acc->{id} && !$account_named{$own->{email}}
+            ? "Either let it log in as its own primary address: UPDATE maia_users SET user_name = " .
+              "'$own->{email}' WHERE id = $acc->{id};\nor give"
+            : "Give";
+        $leave->(ucfirst($acct->($acc)) . " is named after the address '$acc->{name}', which belongs to " .
+                 $acct->($other) . ". Where the address is what logs in (POP3, IMAP or external " .
+                 "authentication), logging in as '$acc->{name}' is refused.\n" .
+                 "$rename it the address: UPDATE users SET maia_user_id = $acc->{id} WHERE id = $named; then " .
+                 "run --repair-data again.");
+    }
+
+    # 5. Addresses whose policy no longer exists: maiad finds no settings for
+    #    them. The policy named after the address is theirs again if no
+    #    address uses it (it holds their own settings); otherwise a new one
+    #    is made from the defaults of their domain, or of the system, as when
+    #    an address is added.
+    foreach my $addr (sort { $a->{id} <=> $b->{id} } values %address) {
+        next if $policy{$addr->{policy}};
+        my ($id, $email) = ($addr->{id}, $addr->{email});
+        my $gone = "the policy of the address '$email' (id $addr->{policy}) no longer exists";
+        if ($email eq '@.') {
+            $leave->(ucfirst($gone) . ". It held the system's default settings: restore its row in policy " .
+                     "from a backup.");
+            next;
+        }
+        my ($own) = sort { $b <=> $a }
+                    grep { $policy{$_} eq $email && !$policy_used{$_} && !$policy_gone->{$_} } keys %policy;
+        if (defined $own) {
+            $fix->(ucfirst($gone) . ": give it back the policy named after it (id $own), which no address uses.",
+                   "the address '$email' has back the policy named after it (id $own), which no address used " .
+                   "(its policy id $addr->{policy} no longer existed).",
+                   sub { $_[0]->do("UPDATE users SET policy_id = ? WHERE id = ?", undef, $own, $id); });
+            $policy_used{$own}++;
+            next;
+        }
+        $fix->(ucfirst($gone) . ": make it a new one, from the defaults of its domain or the system.",
+               "the address '$email' has a new policy, made from the defaults of its domain or the system " .
+               "(its policy id $addr->{policy} no longer existed).",
+               sub {
+                   my $new = add_policy($_[0], $email, 0, 1);
+                   $_[0]->do("UPDATE users SET policy_id = ? WHERE id = ?", undef, $new, $id);
+               });
+    }
+
+    # 6. Rows which point at accounts, addresses or domains which no longer
+    #    exist: the leftovers of a deletion made by hand.
+    foreach my $leftover (
+        ["maia_mail_recipients", "recipient_id", "maia_users",
+         "reference to quarantined or cached mail", "references to quarantined or cached mail",
+         "of accounts which no longer exist", "of an account which no longer exists",
+         " (expire-quarantine-cache.pl then removes mail left with no recipient, as it does every night)"],
+        ["wblist", "rid", "maia_users", "allow/block list entry", "allow/block list entries",
+         "of accounts which no longer exist", "of an account which no longer exists", ""],
+        ["wblist", "sid", "mailaddr", "allow/block list entry", "allow/block list entries",
+         "for sender addresses which no longer exist", "for a sender address which no longer exists", ""],
+        ["maia_domain_admins", "admin_id", "maia_users", "domain administrator row", "domain administrator rows",
+         "of accounts which no longer exist", "of an account which no longer exists", ""],
+        ["maia_domain_admins", "domain_id", "maia_domains", "domain administrator row", "domain administrator rows",
+         "for domains which no longer exist", "for a domain which no longer exists", ""],
+        ["maia_stats", "user_id", "maia_users", "statistics row", "statistics rows",
+         "of accounts which no longer exist", "of an account which no longer exists", ""],
+        ["maia_stats_history", "user_id", "maia_users", "statistics history row", "statistics history rows",
+         "of accounts which no longer exist", "of an account which no longer exists", ""]) {
+        my ($table, $column, $target, $one, $many, $of_many, $of_one, $after) = @$leftover;
+        my $where = "NOT EXISTS (SELECT 1 FROM $target t WHERE t.id = $table.$column)";
+        my ($count) = $dbh->selectrow_array("SELECT COUNT(*) FROM $table WHERE $where");
+        next if !$count;
+        my $what = $count == 1 ? "1 $one $of_one" : "$count $many $of_many";
+        $fix->(ucfirst("$what: remove " . ($count == 1 ? "it" : "them") . "$after."),
+               "$what " . ($count == 1 ? "is" : "are") . " removed$after.",
+               sub { $_[0]->do("DELETE FROM $table WHERE $where"); });
+    }
+
+    # 7. Policies of addresses which no longer exist: named after an address,
+    #    and used by none. The policies of domains (named @domain) and the
+    #    system's (Default) are kept, used or not: new addresses take their
+    #    settings from them.
+    my @unused = sort { $a <=> $b }
+                 grep { !$policy_used{$_} && !$policy_gone->{$_} && $policy{$_} =~ /^[^\@]+\@/ } keys %policy;
+    if (@unused) {
+        my $names = data_names(map { "'$policy{$_}'" } @unused);
+        my $n = scalar(@unused);
+        my $what = $n == 1 ? "1 policy of an address which no longer exists, used by no address ($names)"
+                           : "$n policies of addresses which no longer exist, used by no address ($names)";
+        $fix->(ucfirst("$what: remove " . ($n == 1 ? "it" : "them") . "."),
+               "$what " . ($n == 1 ? "is" : "are") . " removed.",
+               sub {
+                   my $sth = $_[0]->prepare("DELETE FROM policy WHERE id = ?");
+                   $sth->execute($_) foreach @unused;
+               });
+    }
+
+    return $plan;
+}
+
+
+# What an account holds besides addresses: references to mail, allow/block
+# list entries, administrator rights.
+sub data_holds($$) {
+    my ($dbh, $acc) = @_;
+    my @holds = ();
+    my ($mail) = $dbh->selectrow_array("SELECT COUNT(*) FROM maia_mail_recipients WHERE recipient_id = ?",
+                                       undef, $acc->{id});
+    push @holds, ($mail == 1 ? "1 quarantined or cached mail item" : "$mail quarantined or cached mail items")
+        if $mail;
+    my ($wb) = $dbh->selectrow_array("SELECT COUNT(*) FROM wblist WHERE rid = ?", undef, $acc->{id});
+    push @holds, ($wb == 1 ? "1 allow/block list entry" : "$wb allow/block list entries") if $wb;
+    my ($domains) = $dbh->selectrow_array("SELECT COUNT(*) FROM maia_domain_admins WHERE admin_id = ?",
+                                          undef, $acc->{id});
+    if ($acc->{level} eq 'S') {
+        push @holds, "superadministrator rights";
+    } elsif ($acc->{level} eq 'A' || $domains) {
+        push @holds, "domain administrator rights";
+    }
+    return @holds;
+}
+
+
+# A list of names, at most ten of them shown.
+sub data_names(@) {
+    my (@names) = @_;
+    return layout_list(@names) if @names <= 10;
+    return join(', ', @names[0 .. 9]) . " and " . (@names - 10) . " more";
+}
+
+
+# The check's report.
+sub data_show($) {
+    my ($plan) = @_;
+    if (@{$plan->{repairs}}) {
+        output("To repair:");
+        output("  - $_->{check}") foreach @{$plan->{repairs}};
+    }
+    if (@{$plan->{left}}) {
+        output("Left for a person (--repair-data does not change these):");
+        foreach my $left (@{$plan->{left}}) {
+            my ($first, @more) = split(/\n/, $left);
+            output("  - $first");
+            output("      $_") foreach @more;
+        }
+    }
 }
