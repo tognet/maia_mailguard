@@ -57,7 +57,8 @@ use vars qw( $key_file $default_max_size $pq_log_level $log_dir
              $learning_options $report_options $pid_dir
              $autolearn_ham_threshold $autolearn_spam_threshold
              $default_workers $dsn $username $password
-             $autoreport_spam_threshold $sa_per_user_bayes );
+             $autoreport_spam_threshold $sa_per_user_bayes
+             $rspamd_controller_url $rspamd_password $rspamd_timeout );
 
 # constants
 use constant NWORKERS => 10;
@@ -114,7 +115,7 @@ sub do_report($$$$$);
 sub dump_settings();
 sub dump_warnings($);
 sub fatal($$);
-sub final_summary($$$$$$$$$$);
+sub final_summary($$$$$$$$$$$);
 sub get_encryption_key($$);
 sub get_log_level_name($);
 sub get_log_level_number($$);
@@ -130,6 +131,8 @@ sub process_mail($);
 sub rate_summary($$$);
 sub recalc_stats($$);
 sub resync_bayes($$);
+sub rspamd_learn($$);
+sub rspamd_setup($);
 sub section_time($$$);
 sub set_bayes_user($$$);
 sub start_logging();
@@ -167,6 +170,7 @@ $autolearn_ham_threshold = undef if !defined($autolearn_ham_threshold);
 $autolearn_spam_threshold = undef if !defined($autolearn_spam_threshold);
 $autoreport_spam_threshold = undef if !defined($autoreport_spam_threshold);
 $sa_per_user_bayes = 0 if !defined($sa_per_user_bayes);
+$rspamd_timeout = 10 if !defined($rspamd_timeout);
 my @warnings = ();
 my $log_level = (defined($pq_log_level) ? get_log_level_number(\@warnings, $pq_log_level) : LOG_INFO);
 $pid_dir = '/var/run/maia' if !defined($pid_dir);
@@ -193,6 +197,12 @@ my $pid = 0;
 my $per_user_bayes = 0;     # true if in use
 my $bayes_site_user;        # user name of the site-wide Bayes database
 
+# rspamd taught what users confirm ($rspamd_controller_url): set up by
+# rspamd_setup() before the workers start.
+my $rspamd_learn = 0;       # true if rspamd is taught
+my $rspamd_shown;           # its address as the log shows it
+use constant RSPAMD_MAX_FAILURES => 3;
+
 my $log_file;
 if ($log_dir eq '/dev/null') { # no logging
    $log_file = $log_dir;
@@ -211,6 +221,7 @@ process_command_line_input();
 # from default to config to command-line override, and ensure that
 # the final state is sane.
 validate_settings(\@warnings);
+rspamd_setup(\@warnings);
 
 my $report_targets = ALL - ($no_razor * RAZOR) 
                          - ($no_pyzor * PYZOR)
@@ -229,6 +240,8 @@ $pid = lock_script();
 
 # Display/log a summary of the settings we're actually using.
 dump_settings() if ($log_level >= LOG_INFO);
+output(LOG_INFO, $wid, $prefix, "rspamd at $rspamd_shown is taught the items users confirm, " .
+                               "as spam or not spam") if $rspamd_learn;
 
 # A Bayes database for each account, if asked for and possible
 if ($sa_per_user_bayes && $learn) {
@@ -294,6 +307,7 @@ if ($emails_to_process > 0) {
    my $total_skipped = 0;
    my $total_time_spent = 0;
    my $total_learned_own = 0;
+   my $rspamd_totals;
 	
    ($emails_processed,
     $total_learned_ham,
@@ -301,7 +315,8 @@ if ($emails_to_process > 0) {
     $total_reported_spam,
     $total_skipped,
     $total_time_spent,
-    $total_learned_own) = worker_summary($wid, $timer, \@thread_results);	
+    $total_learned_own,
+    $rspamd_totals) = worker_summary($wid, $timer, \@thread_results);	
 	
    # All workers have finished and returned by this point
    section_time($wid, $timer, "all-workers-returned");
@@ -309,7 +324,7 @@ if ($emails_to_process > 0) {
    final_summary($wid, $timer, $emails_processed, $emails_to_process,
                  $total_learned_ham, $total_learned_spam,
                  $total_reported_spam, $total_skipped, $total_time_spent,
-                 $total_learned_own);
+                 $total_learned_own, $rspamd_totals);
 
 } else {
    output(LOG_INFO, $wid, $prefix, "Nothing to do");
@@ -647,6 +662,7 @@ sub dump_settings() {
 	       output(LOG_DEBUG, 0, $prefix, sprintf("report to SpamCop = %s", ($no_spamcop ? 'No' : 'Yes')));
 	   }
 	   output(LOG_DEBUG, 0, $prefix, sprintf("per-user Bayes = %s", ($sa_per_user_bayes ? 'Yes' : 'No')));
+	   output(LOG_DEBUG, 0, $prefix, sprintf("rspamd taught = %s", ($rspamd_learn ? "Yes, $rspamd_shown" : 'No')));
 	   output(LOG_DEBUG, 0, $prefix, sprintf("spam-only = %s", ($spamonly ? 'Yes' : 'No')));
 	   output(LOG_DEBUG, 0, $prefix, sprintf("ham-only = %s", ($hamonly ? 'Yes' : 'No')));
 	   output(LOG_DEBUG, 0, $prefix, sprintf("dry-run = %s", ($dry_run ? 'Yes' : 'No')));
@@ -1190,6 +1206,80 @@ sub resync_bayes($$) {
 }
 
 
+# rspamd taught the items users confirm ($rspamd_controller_url), after
+# the confirmations SpamAssassin learns: rspamd can then be compared with
+# SpamAssassin on a site's own mail, trained the same way (maiad's
+# $rspamd_url). Only confirmed items: what is learned by score alone
+# would teach rspamd to agree with SpamAssassin.
+#
+# Checks the settings, with learning on; pushes a warning onto the list for
+# any that keep rspamd from being taught.
+sub rspamd_setup($) {
+	my ($warnings_list) = @_;
+
+	return if !defined($rspamd_controller_url) || $rspamd_controller_url eq '';
+	# a user name and password in the address stay out of the log
+	($rspamd_shown = $rspamd_controller_url) =~ s{^([a-z]+://)[^/@]*@}{$1}i;
+	my $why_not;
+	if (!$learn) {
+		$why_not = "learning is disabled";
+	} elsif ($rspamd_controller_url !~ m{^https?://[\041-\176]+\z}i) {
+		$why_not = "it is not an http:// or https:// address";
+	} elsif ($rspamd_timeout !~ /^[0-9]+\z/ || $rspamd_timeout < 1) {
+		$why_not = "\$rspamd_timeout is not a number of seconds, 1 or more";
+	} elsif (defined($rspamd_password) && $rspamd_password =~ /[^\040-\176]/) {
+		$why_not = "\$rspamd_password holds a character that cannot be sent in a header";
+	} else {
+		require HTTP::Tiny;  # both come with Perl
+		require JSON::PP;
+		if ($rspamd_controller_url =~ /^https:/i && !(HTTP::Tiny->can_ssl)[0]) {
+			$why_not = "an https:// address needs the Perl modules IO::Socket::SSL and Net::SSLeay";
+		}
+	}
+	if (defined $why_not) {
+		push (@{$warnings_list}, "\$rspamd_controller_url is set to \"$rspamd_shown\", but rspamd is NOT taught: $why_not.");
+		return;
+	}
+	$rspamd_controller_url =~ s{/+\z}{};
+	$rspamd_shown =~ s{/+\z}{};
+	$rspamd_learn = 1;
+}
+
+
+# Teaches rspamd a message as spam or ham, through its controller's
+# learnspam or learnham. Returns 'learned' or 'learned already' (rspamd
+# had learned the message as that before), or undef and the reason
+# rspamd did not learn it.
+sub rspamd_learn($$) {
+	my ($contents, $isspam) = @_;
+
+	my %headers = ('Content-Type' => 'application/octet-stream');
+	$headers{'Password'} = $rspamd_password
+	    if defined($rspamd_password) && $rspamd_password ne '';
+	# a proxy named in the environment is not for this: the request holds
+	# the whole message
+	my $http = HTTP::Tiny->new(agent => $script_name, timeout => $rspamd_timeout,
+	                           max_redirect => 0, max_size => 1024*1024, keep_alive => 0,
+	                           proxy => undef, http_proxy => undef, https_proxy => undef);
+	my $res = $http->post($rspamd_controller_url . ($isspam ? '/learnspam' : '/learnham'),
+	                      { headers => \%headers, content => $contents });
+	# rspamd's own reason, if it gave one
+	my $answer = eval { JSON::PP->new->utf8->decode($res->{content}) };
+	my $error = (ref($answer) eq 'HASH' && defined($answer->{error}) && !ref($answer->{error}))
+	            ? $answer->{error} : undef;
+	return ('learned already') if $res->{status} == 208;
+	return ('learned') if $res->{success} && !defined($error);
+	my $why = ($res->{status} == 599 ? $res->{content}  # HTTP::Tiny's own, with the reason
+	                                 : "HTTP status $res->{status} $res->{reason}");
+	$why =~ s/\s*\n.*\z//s;
+	if (defined $error) {
+		$error =~ tr/\040-\176//cd;
+		$why .= ": " . substr($error, 0, 200);
+	}
+	return (undef, $why);
+}
+
+
 # Puts the contents of an email into a
 # SpamAssassin message structure for Bayes
 # training and/or reporting.
@@ -1307,11 +1397,11 @@ sub rate_summary($$$) {
 
 # overall performance summary of this processing run, 
 # including final cleanup before termination.
-sub final_summary($$$$$$$$$$) {
+sub final_summary($$$$$$$$$$$) {
 	my ($wid, $timer, $emails_processed, $emails_to_process,
 		$total_learned_ham, $total_learned_spam,
 		$total_reported_spam, $total_skipped, $total_time_spent,
-		$total_learned_own) = @_;
+		$total_learned_own, $rspamd_totals) = @_;
 		
 	my $prefix = 'Master';
 
@@ -1322,6 +1412,10 @@ sub final_summary($$$$$$$$$$) {
            $total_learned_ham, $total_learned_spam, $total_reported_spam, $total_skipped));
     if ($per_user_bayes) {
        output(LOG_INFO, $wid, $prefix, sprintf("%d learned by accounts' own Bayes databases", $total_learned_own));
+    }
+    if ($rspamd_learn) {
+       output(LOG_INFO, $wid, $prefix, sprintf("rspamd: %d learned as spam, %d learned as ham, " .
+                                              "%d learned already, %d not learned", @$rspamd_totals));
     }
     section_time($wid, $timer, "debug-summary");
 
@@ -1350,6 +1444,7 @@ sub worker_summary($$$) {
 	my $total_skipped = 0;
 	my $total_time_spent = 0;
 	my $total_learned_own = 0;
+	my @rspamd_totals = (0, 0, 0, 0);  # learned spam, learned ham, already, not learned
 	my $completed = 0;
 	my $learned_ham = 0;
 	my $learned_spam = 0;
@@ -1371,6 +1466,9 @@ sub worker_summary($$$) {
 	    $time_start = $results[$_][5];
 	    $worker_timer = $results[$_][6];
 	    $total_learned_own += ($results[$_][7] || 0);
+	    for my $i (0 .. $#rspamd_totals) {
+	        $rspamd_totals[$i] += ($results[$_][8 + $i] || 0);
+	    }
 	
         output(LOG_DEBUG_WORKER, $wid, $prefix, sprintf("Worker %d processed %d email%s (%d learned ham, %d learned spam, %d reported spam, %d skipped)", 
 		                         $_, $completed, ($completed == 1 ? '' : 's'), 
@@ -1390,7 +1488,7 @@ sub worker_summary($$$) {
 
      return ($emails_processed, $total_learned_ham, $total_learned_spam,
 	         $total_reported_spam, $total_skipped, $total_time_spent,
-	         $total_learned_own);
+	         $total_learned_own, \@rspamd_totals);
 }
 
 
@@ -1596,6 +1694,25 @@ EOQ
     # recipient's row still teaches that account's own database from this.
     my ($item_id, $item_contents);
 
+    # rspamd ($rspamd_controller_url) is taught each item a user confirmed
+    # once, when the item's first row comes up, as spam if any of its
+    # recipients confirmed it as spam (all rows of an item are in this
+    # queue). A message learned as one and then more than once as the other
+    # has rspamd take the first back each time.
+    my %rspamd_class = ();             # mail item => 1 spam, 0 ham
+    my @rspamd_counts = (0, 0, 0, 0);  # learned spam, learned ham, already, not learned
+    my $rspamd_failures = 0;           # requests in a row that failed
+    if ($rspamd_learn) {
+        foreach my $email (@$queue) {
+            my $t = uc($email->{type});
+            if ($t eq 'C') {
+                $rspamd_class{$email->{mailid}} = 1;
+            } elsif ($t eq 'G') {
+                $rspamd_class{$email->{mailid}} ||= 0;
+            }
+        }
+    }
+
     # Emails in each worker's queue are processed serially
     foreach my $email (@$queue) {
 		my $mailid = $email->{mailid};
@@ -1625,6 +1742,54 @@ EOQ
         } else {
 	        output(LOG_INFO, $wid, $prefix, sprintf("Processing email %d, type %s", $mailid, 
 	               $type_label->{$type}));
+        }
+
+        # rspamd learns the item, if users confirmed it. It says so for each
+        # item, whatever comes of it:
+        #   rspamd-learn: mail_id=ID spam|ham: learned|learned already|not learned: REASON
+        if (exists $rspamd_class{$mailid}) {
+            my $rspamd_isspam = delete $rspamd_class{$mailid};
+            my ($done, $why);
+            if ($size > $max_size) {
+                $why = sprintf("too big (%d > %d bytes)", $size, $max_size);
+            } elsif ($rspamd_failures >= RSPAMD_MAX_FAILURES) {
+                $why = sprintf("rspamd is not asked again in this run, after %d failures in a row",
+                               $rspamd_failures);
+            } elsif ($dry_run) {
+                $why = "dry run";
+            } else {
+                $sth->execute($mailid)
+                   or fatal($wid, "Execute failed: " . $dbh->errstr);
+                my @row = $sth->fetchrow_array();
+                $sth->finish;
+                if (!@row) {
+                    $why = "the item is gone";
+                } else {
+                    my $text = (defined $row[0] ? $row[0] : "");
+                    $text = decrypt_text($wid, $key, $text) if defined $key;
+                    if (!defined $text) {
+                        $why = "stored encrypted, could not be decrypted";
+                    } else {
+                        ($item_id, $item_contents) = ($mailid, $text);
+                        ($done, $why) = rspamd_learn($text, $rspamd_isspam);
+                        section_time($wid, $timer, 'rspamd-learn');
+                        if (defined $done) {
+                            $rspamd_failures = 0;
+                        } elsif (++$rspamd_failures == RSPAMD_MAX_FAILURES) {
+                            output(LOG_WARN, $wid, $prefix, sprintf("rspamd-learn: %d failures in a row, " .
+                                   "rspamd is not asked again by this worker in this run", $rspamd_failures));
+                        }
+                    }
+                }
+            }
+            if (defined $done) {
+                $rspamd_counts[$done eq 'learned' ? ($rspamd_isspam ? 0 : 1) : 2]++;
+            } else {
+                $rspamd_counts[3]++;
+                $done = "not learned: $why";
+            }
+            output(LOG_INFO, $wid, $prefix, sprintf("rspamd-learn: mail_id=%d %s: %s", $mailid,
+                                                   ($rspamd_isspam ? 'spam' : 'ham'), $done));
         }
 
         # Don't waste resources on items too big for SpamAssassin to handle
@@ -1803,7 +1968,8 @@ EOQ
 	
     output(LOG_DEBUG_WORKER, $wid, $prefix, "Shutting down");
 	return ($completed, $learned_ham, $learned_spam, $reported_spam, 
-            $skipped, $worker_time_start, $timer, $learned_own);
+            $skipped, $worker_time_start, $timer, $learned_own,
+            @rspamd_counts);
 
 	### END OF WORKER THREAD ###
 }
