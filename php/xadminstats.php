@@ -152,6 +152,7 @@ if (isset($_POST["reset_users"])) {
 
     $smarty->assign('message', $message);
     
+    assign_admin_tabs($smarty, $uid, "statistics");
     $smarty->display('xadminstats.tpl');
     
 ?>

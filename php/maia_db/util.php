@@ -276,6 +276,83 @@ function theme_has_own_page($template)
     return $path !== false && is_file(dirname(__FILE__) . "/../themes/" . $path . "/templates/" . $template);
 }
 
+    /*
+     * language_label(): A language's name from maia_languages as plain
+     *                   text. The names are stored with HTML entities
+     *                   (&#x0420;..., Fran&ccedil;ais), which the legacy
+     *                   themes print as they are; the shared templates
+     *                   escape what they print, so they are given the
+     *                   names decoded.
+     */
+function language_label($name)
+{
+    return html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
+    /*
+     * admin_tabs(): The administration pages as tabs, for the redesigned
+     *               themes, as array(name, href, label): the overview, Users
+     *               and Domains for every administrator; for a
+     *               superadministrator also Virus Aliases, Languages,
+     *               Themes, System Configuration and (where statistics are
+     *               kept) Statistics; and Help. The labels are the
+     *               administration menu's own (locale/.../admindex.php).
+     */
+function admin_tabs($user_id)
+{
+    global $display_language, $sid;
+    global $lang;
+
+    $menu = $lang;
+    $menu_file = "./locale/" . $display_language . "/admindex.php";
+    if (is_file($menu_file)) {
+        // read in a scope of its own: the page's own strings stay as they are
+        $menu = (function ($file, $lang) {
+            include $file;
+            return $lang;
+        })($menu_file, $lang);
+    }
+    $label = function ($key, $fallback) use ($menu) {
+        return isset($menu[$key]) ? $menu[$key] : $fallback;
+    };
+
+    $tabs = array(
+        array('name' => 'index', 'href' => "admindex.php$sid", 'label' => $label('menu_admin', 'Admin')),
+        array('name' => 'users', 'href' => "adminusers.php$sid", 'label' => $label('menu_users', 'Users')),
+        array('name' => 'domains', 'href' => "admindomains.php$sid", 'label' => $label('menu_domains', 'Domains'))
+    );
+    if (is_superadmin($user_id)) {
+        $tabs[] = array('name' => 'viruses', 'href' => "adminviruses.php$sid", 'label' => $label('menu_viruses', 'Virus Aliases'));
+        $tabs[] = array('name' => 'languages', 'href' => "adminlanguages.php$sid", 'label' => $label('menu_languages', 'Languages'));
+        $tabs[] = array('name' => 'themes', 'href' => "adminthemes.php$sid", 'label' => $label('menu_themes', 'Themes'));
+        $tabs[] = array('name' => 'system', 'href' => "adminsystem.php$sid", 'label' => $label('menu_system', 'System Configuration'));
+        if (get_config_value("enable_stats_tracking") == 'Y') {
+            $tabs[] = array('name' => 'statistics', 'href' => "adminstats.php$sid", 'label' => $label('menu_statistics', 'Statistics'));
+        }
+    }
+    $tabs[] = array('name' => 'help', 'href' => "adminhelp.php$sid", 'label' => $label('menu_help', 'Help'));
+    return $tabs;
+}
+
+    /*
+     * assign_admin_tabs(): Gives an administration page its tabs and its
+     *                      title, the tab's label, for the redesigned
+     *                      themes.
+     */
+function assign_admin_tabs($smarty, $user_id, $current)
+{
+    $tabs = admin_tabs($user_id);
+    $title = "";
+    foreach ($tabs as $tab) {
+        if ($tab['name'] == $current) {
+            $title = $tab['label'];
+        }
+    }
+    $smarty->assign("admin_tabs", $tabs);
+    $smarty->assign("admin_tab", $current);
+    $smarty->assign("admin_title", $title);
+}
+
 function get_default_theme()
 {
     global $dbh;

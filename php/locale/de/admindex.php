@@ -88,4 +88,14 @@
     $lang['menu_system']       = "Systemkonfiguration";
     $lang['menu_statistics']   = "Statistiken";
     $lang['menu_help']         = "Hilfe";
+
+    // The redesigned administration page: what each page is for. Not translated yet.
+    $lang['text_hint_users'] = "Look up accounts; add, link and delete e-mail addresses; delete accounts.";
+    $lang['text_hint_domains'] = "The domains filtered here: each one's settings, administrators and transport.";
+    $lang['text_hint_viruses'] = "Make one virus name an alias of another, so that both are counted as one.";
+    $lang['text_hint_languages'] = "Install and uninstall the languages accounts can choose.";
+    $lang['text_hint_themes'] = "Install and uninstall the themes accounts can choose.";
+    $lang['text_hint_system'] = "Settings for the whole site: mail, quarantine, reminders, statistics and paths.";
+    $lang['text_hint_statistics'] = "Clear the mail, virus and SpamAssassin rule statistics.";
+    $lang['text_hint_help'] = "How the administration pages work.";
 ?>
