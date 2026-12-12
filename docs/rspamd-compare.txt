@@ -1,0 +1,142 @@
+Asking rspamd as well, for comparison
+=====================================
+
+maiad can ask rspamd about each message SpamAssassin has looked at, and
+write what the two made of it side by side in its log. It is a way to see
+how rspamd would do on your own mail before anything depends on it.
+
+It is for comparison only. SpamAssassin's score alone decides what happens
+to a message, as before: nothing rspamd says changes that, and neither does
+an rspamd which is slow, away or answers nonsense. rspamd is not trained by
+Maia, and nothing of it shows in the web interface.
+
+The client follows the one in amavis (Amavis::SpamControl::RspamdClient, by
+Ralph Seichter), which makes rspamd one of amavis's spam scanners.
+
+Turning it on
+-------------
+
+1. Have an rspamd of your own that maiad can reach. maiad talks to its
+   scan worker ("normal" worker, port 11333 by default) over HTTP.
+
+2. In maiad.conf, give its address:
+
+     $rspamd_url = 'http://127.0.0.1:11333/checkv2';
+
+   and, if 10 seconds is not what you want to wait for an answer:
+
+     $rspamd_timeout = 10;
+
+3. Restart maiad. Its log says at startup
+
+     SpamControl: rspamd at http://127.0.0.1:11333/checkv2 is asked about
+     each message as well, for comparison only
+
+   or why rspamd is not asked: an address that is not http:// or https://,
+   a timeout that is not a number of seconds, or an https:// address
+   without the Perl modules for it.
+
+No Perl module is needed beyond HTTP::Tiny and JSON::PP, which come with
+Perl. An https:// address needs IO::Socket::SSL and Net::SSLeay as well.
+A proxy named in the environment (http_proxy and the like) is not used.
+
+Without $rspamd_url, maiad does none of this and loads neither module.
+
+What rspamd is asked
+--------------------
+
+Once for each message that SpamAssassin is asked about, after
+SpamAssassin, whoever the recipients are. So rspamd is not asked about
+
+  - a message with a virus or a banned attachment,
+  - a message whose sender is on the white- or blacklist of every
+    recipient, or whose recipients all have spam checks off,
+  - a message larger than $sa_mail_body_size_limit.
+
+rspamd is sent the message as maiad received it, and is told what maiad
+knows of the SMTP session, in the request's IP, Helo, Hostname, From, Rcpt
+and Queue-Id fields: the client's address, HELO name and host name (which
+maiad has when the mail server passes them on with XFORWARD), the envelope
+sender and every recipient.
+
+The log lines
+-------------
+
+For each message, at $log_level 1 or more (one line):
+
+  rspamd-compare: mail_id=61 sa=7.31 rspamd=11.20/15.00
+    action="add header" time=0.212s
+
+  mail_id  the item's number in the maia_mail table. An item which Maia
+           does not keep, such as clean mail for a recipient without a
+           cache of clean mail, is removed again and is not there to look
+           up afterwards.
+  sa       SpamAssassin's score
+  rspamd   rspamd's score, and after the slash its "required score", by
+           default the score from which it would reject
+  action   what rspamd would have had the mail server do, such as no
+           action, greylist, add header, rewrite subject, soft reject or
+           reject
+  time     how long rspamd took to answer
+
+An x stands for a value that is not known. " skipped" at the end means that
+rspamd said it left the message unexamined, as it does for its test
+patterns and where its own settings say so.
+
+The two scores are on different scales and are not to be compared as
+numbers: SpamAssassin's counts against each recipient's own levels in
+Maia, rspamd's against rspamd's thresholds. Compare what each would have
+done.
+
+With a Bayes database for each account ($sa_per_user_bayes) a message may
+be stored as several items, one for each group of recipients scanned
+together. There is then a line for each item, each with its own
+SpamAssassin score and the one answer rspamd gave for the message.
+
+At $log_level 2 a second line lists the symbols rspamd gave, highest score
+first:
+
+  rspamd-compare: mail_id=61 symbols=BAYES_SPAM(5.10),R_SPF_FAIL(1.00),...
+
+When rspamd does not answer
+---------------------------
+
+The message goes on as if rspamd had not been asked, and the log says why
+there is no comparison for it:
+
+  rspamd-compare: rspamd was asked and gave no usable answer: no answer
+  within 10 s
+
+Other reasons are a connection that could not be made, an HTTP status
+other than success, and an answer that is not JSON or holds no score.
+
+After three such failures in a row, rspamd is not asked again for 60
+seconds, so that an rspamd which is away costs a few messages their wait
+and not every message; the third line ends
+
+  ; that is 3 in a row, it is not asked again for 60 s
+
+and the first answer after that is announced with
+
+  rspamd-compare: rspamd answers again
+
+When the 60 seconds are over, rspamd is asked about the next message; if
+that fails as well, it is left alone for another 60.
+
+The failures are counted for all maiad processes together, in a small
+file in maiad's work directory ($TEMPBASE/rspamd-compare.state). It is
+there only while rspamd fails, and a start of maiad begins the count anew.
+
+What it costs
+-------------
+
+The time rspamd takes to answer, for each message it is asked about, and
+$rspamd_timeout at most. One thing is not cut short by $rspamd_timeout:
+looking up a host name given in $rspamd_url, which is the system
+resolver's to do and takes as long as the resolver takes. An address, or a
+name the system knows by itself (/etc/hosts, a container network), keeps
+an rspamd whose name no longer resolves from costing more than that.
+
+rspamd makes its own DNS lookups for its blocklist and sender checks, and
+has the same need as SpamAssassin for a resolver that the blocklists
+answer.
