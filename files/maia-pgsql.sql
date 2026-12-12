@@ -908,6 +908,8 @@ UPDATE maia_languages SET installed = 'Y' WHERE abbreviation = 'en';
                                                                                                                                                
 INSERT INTO maia_themes VALUES (1, 'Ocean Surf', 'ocean_surf'); 
 INSERT INTO maia_themes VALUES (2, 'Desert Sand', 'desert_sand'); 
+INSERT INTO maia_themes VALUES (3, 'Ocean Surf Legacy', 'ocean_surf_legacy'); 
+INSERT INTO maia_themes VALUES (4, 'Desert Sand Legacy', 'desert_sand_legacy'); 
 -- the ids above are given, so the sequence is moved on past them
 SELECT setval(pg_get_serial_sequence('maia_themes', 'id'), (SELECT MAX(id) FROM maia_themes));
 

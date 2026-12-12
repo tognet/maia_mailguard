@@ -219,6 +219,63 @@ function usable_theme_path($candidates, $themes_dir)
     return false;
 }
 
+    /*
+     * current_theme_path(): The folder, under themes/, of the theme a page
+     *                       is shown in for this account: the account's own
+     *                       theme, else the default account's ("@."), else
+     *                       one of the two themes that come with Maia. A
+     *                       theme whose folder is gone is passed over.
+     *                       False if none of them is there.
+     */
+function current_theme_path($user_id)
+{
+    global $dbh;
+
+    $sth = $dbh->prepare(
+        "SELECT maia_users.id, user_name, maia_themes.path ".
+              "FROM maia_users ".
+              "LEFT JOIN maia_themes ON maia_users.theme_id = maia_themes.id ".
+              "WHERE maia_users.id = ? OR maia_users.user_name = '@.' ".
+        "ORDER BY maia_users.id DESC"
+    );
+    $sth->execute(array($user_id));
+
+    $own_theme = array();
+    $other_themes = array();
+    while ($row = $sth->fetch()) {
+        if ($user_id && $row['id'] == $user_id) {
+            $own_theme[] = $row['path'];
+        } else {
+            $other_themes[] = $row['path'];
+        }
+    }
+    return usable_theme_path(
+        array_merge($own_theme, $other_themes, array('ocean_surf', 'desert_sand')),
+        dirname(__FILE__) . "/../themes"
+    );
+}
+
+    /*
+     * theme_has_own_page(): True if the theme the logged-in account sees
+     *                       brings this page itself (themes/<theme>/
+     *                       templates/<template>) instead of taking the one
+     *                       all themes share. The legacy themes bring every
+     *                       page, as it was before the redesign: where a
+     *                       page then behaved differently (where a form
+     *                       leads afterwards, what an empty list does), the
+     *                       code asks here and keeps to the old way for them.
+     */
+function theme_has_own_page($template)
+{
+    global $uid;
+    static $path = null;
+
+    if ($path === null) {
+        $path = current_theme_path(isset($uid) ? $uid : 0);
+    }
+    return $path !== false && is_file(dirname(__FILE__) . "/../themes/" . $path . "/templates/" . $template);
+}
+
 function get_default_theme()
 {
     global $dbh;

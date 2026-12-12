@@ -133,6 +133,31 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
     }
 
+    // The legacy themes' pages change the list from within the page: they
+    // post with ajax=true (in the form, or in the address posted to) and
+    // run the script they get back, which puts the outcome into the page.
+    if ((isset($_POST['ajax']) && $_POST['ajax'] == 'true') || (isset($_GET['ajax']) && $_GET['ajax'] == 'true')) {
+        header("Content-Type: text/javascript; charset=UTF-8");
+        echo "$('#viewmessage').html(" . json_encode('<div class="messagebox">' . htmlspecialchars($lang[$result]) . '</div>', JSON_HEX_TAG | JSON_HEX_AMP) . ");\n";
+        echo "$('#viewmessage div').effect(\"highlight\", { color: \"#FFD324\" }, 2000);\n";
+        if (ctype_digit($id)) {
+            if ($action == 'remove') {
+                echo "$('#wb" . $id . "').remove();\n";
+            } elseif ($action == 'allow' || $action == 'block') {
+                echo "if ($('#wb" . $id . "').size() > 0) {\n";
+                echo "  $('#wb" . $id . " span.wbball').toggleClass('wbBball').toggleClass('wbWball');\n";
+                echo "  $('#wb" . $id . " span.actionicon').toggleClass('wballow').toggleClass('wbblock');\n";
+                echo "  $('#wb" . $id . " span.actiontext').html(" . json_encode($lang[$action == 'allow' ? 'text_block_address' : 'text_allow_address'], JSON_HEX_TAG | JSON_HEX_AMP) . ");\n";
+                // the button now does the other thing (the old answer always
+                // made it "allow", so a blocked rule could not be blocked
+                // again from the same page)
+                echo "  $('#wb" . $id . " a.wb_action').attr('href', 'wblist.php?action=" . ($action == 'allow' ? 'block' : 'allow') . "&id=" . $id . "&ajax=true');\n";
+                echo "}\n";
+            }
+        }
+        exit;
+    }
+
     $_SESSION["message"] = $lang[$result];
     // Added from the mail viewer: go back to that message.
     if (isset($_POST['view_id']) && isset($_POST['view_type'])
@@ -143,7 +168,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         exit;
     }
     // Back to the list, at the rule that was changed.
-    header("Location: wblist.php{$sid}" . ($changed_id != '' ? "#wb" . $changed_id : ""));
+    // (The legacy themes' page has no use for the jump to the rule.)
+    header("Location: wblist.php{$sid}" . ($changed_id != '' && !theme_has_own_page('wblist.tpl') ? "#wb" . $changed_id : ""));
     exit;
 }
 

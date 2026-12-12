@@ -166,7 +166,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
          // On to the next message of the list; after its last one, back
          // to the list. A message delivered again stays where it is, so
          // the viewer stays on it.
-         if ($cache->confirmed_actions('resent') > 0) {
+         // (A theme with a viewer of its own, a legacy theme, goes back
+         // to the list after every action, as its viewer always did.)
+         if (theme_has_own_page('view.tpl')) {
+             header("Location: list-cache.php" . $msid . "cache_type=" . $cache_type);
+         } elseif ($cache->confirmed_actions('resent') > 0) {
              header("Location: view.php" . $msid . "id=" . $id . "&cache_type=" . $cache_type);
          } elseif ($place && $place['next']) {
              header("Location: view.php" . $msid . "id=" . $place['next'] . "&cache_type=" . $cache_type);

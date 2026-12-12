@@ -174,9 +174,35 @@
             $tabs[] = 'login';
         }
     }
-    $tab = (isset($_GET['tab']) && is_string($_GET['tab']) && in_array($_GET['tab'], $tabs, true)) ? $_GET['tab'] : $tabs[0];
+    $asked = (isset($_GET['tab']) && is_string($_GET['tab'])) ? $_GET['tab'] : '';
+    // The legacy themes' page has the tabs in an order of its own and
+    // opens one by its number: administrators are two tabs there (revoke,
+    // then grant), and "grant" names the second.
+    if ($domain_user) {
+        $legacy_tabs = array('thresholds', 'misc');
+        if ($super && $address_id != 1) {
+            $legacy_tabs[] = 'admins';
+            $legacy_tabs[] = 'grant';
+        }
+        $legacy_tabs[] = 'transport';
+    } else {
+        $legacy_tabs = array('addresses', 'misc', 'login');
+    }
+    if (ctype_digit($asked)) {
+        // a number, as the page was addressed before the tabs had names
+        $tab_index = (int) $asked;
+        $asked = isset($legacy_tabs[$tab_index]) ? $legacy_tabs[$tab_index] : '';
+    } else {
+        $tab_index = array_search($asked, $legacy_tabs, true);
+        $tab_index = ($tab_index === false) ? 0 : $tab_index;
+    }
+    if ($asked == 'grant') {
+        $asked = 'admins';
+    }
+    $tab = in_array($asked, $tabs, true) ? $asked : $tabs[0];
     $smarty->assign('tabs', $tabs);
     $smarty->assign('tab', $tab);
+    $smarty->assign('tab_index', $tab_index);
 
     if ($address_id == 0) {  // for user addresslist display only - domains now have this set nonzero, ie, this also means domain_user == false
         $smarty->assign("auth_method", $auth_method);

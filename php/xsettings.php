@@ -389,7 +389,8 @@ if (isset($_POST["upone"])
     $_SESSION['message'] = $lang['text_settings_updated'];
     // Back to the page the form was on: the address's own page, or the
     // domain's thresholds.
-    if ($domain_user) {
+    // (The legacy themes' page went back to the list of addresses.)
+    if ($domain_user || theme_has_own_page('settings.tpl')) {
         header("Location: settings.php$msid");
     } else {
         header("Location: settings.php{$msid}addid=" . intval($address_id));
@@ -610,7 +611,8 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=login");
+    // (The legacy themes' page showed the miscellaneous settings after this form.)
+    header("Location: settings.php{$msid}tab=" . (theme_has_own_page('settings.tpl') ? "misc" : "login"));
     exit();
 
     /*
@@ -726,7 +728,8 @@ if (isset($_POST["upone"])
     }
 
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=admins");
+    // ("grant" is the administrators tab; on the legacy themes' page, where they are two tabs, the second)
+    header("Location: settings.php{$msid}tab=grant");
     exit();
 
     /*

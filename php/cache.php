@@ -603,6 +603,13 @@ class MessageCache
         } else {
             // Nothing in this list. The page is shown all the same, saying
             // so: its tabs are the way to the other lists.
+            // (A theme with a list page of its own, a legacy theme, goes
+            // to the Welcome page with the message instead, as before.)
+            if (theme_has_own_page('list-cache.tpl')) {
+                $_SESSION["message"] = $message;
+                header("Location: welcome.php" . $sid);
+                exit;
+            }
             $nothing_to_show = true;
             $this->smarty->assign("need_to", false);
             $this->smarty->assign("row", array());
