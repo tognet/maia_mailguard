@@ -140,6 +140,39 @@ $autolearn_spam_threshold = undef;  # e.g. 10
 
 $autoreport_spam_threshold = undef; # e.g. 20
 
+# Teach rspamd as well? ($rspamd_controller_url)
+#   * Set to the address of an rspamd controller, such as
+#       'http://127.0.0.1:11334', to have every item a user confirms as
+#       spam or not spam learned by rspamd too, with learning enabled.
+#       This goes with maiad's $rspamd_url, which has maiad ask rspamd
+#       about each message for comparison: see docs/rspamd-compare.txt.
+#   * Only items users confirm. Items learned by their score alone
+#       ($autolearn_*_threshold) are not, as that would teach rspamd to
+#       agree with SpamAssassin.
+#   * Each item is learned once, as spam if any of its recipients
+#       confirmed it as spam.
+#   * Each item gets a line in the log at the 'info' level, whatever
+#       comes of it:
+#         rspamd-learn: mail_id=61 spam: learned
+#   * An item rspamd could not learn is not kept for another try. After
+#       three failures in a row, a worker stops asking rspamd for the
+#       rest of the run.
+
+# $rspamd_controller_url = 'http://127.0.0.1:11334';
+
+# Password ($rspamd_password)
+#   * The password of rspamd's controller (its enable_password, or its
+#       password if it has no enable_password), if it asks for one. rspamd
+#       asks none of the addresses in its secure_ip, by default the local
+#       host's.
+
+# $rspamd_password = '';
+
+# Timeout ($rspamd_timeout)
+#   * The number of seconds to wait for rspamd at each step of a request.
+
+$rspamd_timeout = 10;
+
 # Reporting options (add values together as desired):
 #    0 = none (don't report spam)
 #    1 = report to Razor

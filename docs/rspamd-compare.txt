@@ -7,8 +7,12 @@ how rspamd would do on your own mail before anything depends on it.
 
 It is for comparison only. SpamAssassin's score alone decides what happens
 to a message, as before: nothing rspamd says changes that, and neither does
-an rspamd which is slow, away or answers nonsense. rspamd is not trained by
-Maia, and nothing of it shows in the web interface.
+an rspamd which is slow, away or answers nonsense. Nothing of it shows in
+the web interface.
+
+process-quarantine.pl can teach rspamd what users confirm, so that rspamd
+learns from the same confirmations as SpamAssassin's Bayes database: see
+"Teaching rspamd what users confirm" below.
 
 The client follows the one in amavis (Amavis::SpamControl::RspamdClient, by
 Ralph Seichter), which makes rspamd one of amavis's spam scanners.
@@ -140,3 +144,67 @@ an rspamd whose name no longer resolves from costing more than that.
 rspamd makes its own DNS lookups for its blocklist and sender checks, and
 has the same need as SpamAssassin for a resolver that the blocklists
 answer.
+
+
+Teaching rspamd what users confirm
+----------------------------------
+
+rspamd's Bayes classifier learns nothing from Maia unless it is told. With
+$rspamd_controller_url set in maia.conf, process-quarantine.pl teaches
+rspamd every item a user confirmed, as spam or not spam, when it learns
+the confirmations itself:
+
+  $rspamd_controller_url = 'http://127.0.0.1:11334';
+  $rspamd_password = '';    # if the controller asks for one
+  $rspamd_timeout = 10;
+
+The address is that of rspamd's controller worker, port 11334 by default,
+not the scan worker maiad asks. Learning has to be enabled in maia.conf
+($learning_options) or on the command line (--learn); otherwise, and for
+an address or setting that cannot be used, the script says at its start
+that rspamd is not taught, and why.
+
+rspamd's controller asks for a password from any address not in its
+secure_ip setting, which by default holds the local host's: so for an
+rspamd on the same host none is needed, and from another host the
+controller's password is (its enable_password, if it has one). The
+password is sent in rspamd's Password header and not written to the log.
+
+- Only items a user confirmed are taught. Items process-quarantine.pl
+  learns by their score alone ($autolearn_ham_threshold,
+  $autolearn_spam_threshold) are not: rspamd would learn to agree with
+  SpamAssassin.
+
+- Each item is taught once, as spam if any of its recipients confirmed it
+  as spam, and as not spam otherwise. rspamd (3.8, at least) takes a
+  message learned as one thing and then as the other as a correction, and
+  makes that correction again at each further request of the same kind: an
+  item that one recipient confirmed as spam and two others as not spam
+  must not come to it more than once.
+
+- rspamd's Bayes is one for the whole site. A Bayes database for each
+  account ($sa_per_user_bayes) has no counterpart in rspamd here.
+
+- Items larger than $default_max_size (or --max-size) are not taught, as
+  SpamAssassin does not learn them either.
+
+For each item the log has a line at the 'info' level, whatever comes of it:
+
+  rspamd-learn: mail_id=61 spam: learned
+  rspamd-learn: mail_id=62 ham: learned already
+  rspamd-learn: mail_id=63 spam: not learned: HTTP status 503 Service
+    Unavailable
+
+"learned already" is rspamd's answer for a message it had learned as that
+before, by itself (its own autolearning) or from an earlier request. The
+mail_id is the item's number, as in maiad's rspamd-compare lines; the item
+is deleted once processed, so these lines are the record of what users
+confirmed.
+
+An item rspamd could not learn is not kept for another try: it is dealt
+with and deleted as before. After three failures in a row a worker does
+not ask rspamd again in that run, and says so once; the items left are
+logged as not learned. The run's summary adds a line:
+
+  rspamd: 12 learned as spam, 3 learned as ham, 1 learned already,
+    0 not learned
