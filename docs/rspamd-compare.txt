@@ -120,8 +120,12 @@ and the first answer after that is announced with
 
   rspamd-compare: rspamd answers again
 
-Each maiad process counts for itself, so with several processes these
-lines appear once for each.
+When the 60 seconds are over, rspamd is asked about the next message; if
+that fails as well, it is left alone for another 60.
+
+The failures are counted for all maiad processes together, in a small
+file in maiad's work directory ($TEMPBASE/rspamd-compare.state). It is
+there only while rspamd fails, and a start of maiad begins the count anew.
 
 What it costs
 -------------

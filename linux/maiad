@@ -14561,7 +14561,7 @@ use Mail::SpamAssassin;
 
 BEGIN {
   import Amavis::Conf qw(:platform :sa $daemon_user $myproduct_name
-                         c cr ca);
+                         $TEMPBASE c cr ca);
   import Amavis::Util qw(ll do_log retcode exit_status_str run_command
                          prolong_timer);
   import Amavis::rfc2821_2822_Tools;
@@ -14751,24 +14751,64 @@ sub bayes_runs($$$) {
 # looked at, and its answer is logged next to SpamAssassin's score. Nothing
 # rspamd says, and no failure of it to say anything, changes what happens
 # to a message.
-#   $rspamd_in_use      true if rspamd is asked
-#   $rspamd_failures    requests in a row without a usable answer, counted
-#                       by each maiad process for itself
-#   $rspamd_wait_until  no request before this time: after
-#                       RSPAMD_MAX_FAILURES failures in a row rspamd is
-#                       left alone for RSPAMD_WAIT seconds, so that an
-#                       rspamd which is away does not hold up every message
-use vars qw($rspamd_in_use $rspamd_failures $rspamd_wait_until);
+#   $rspamd_in_use  true if rspamd is asked
+# After RSPAMD_MAX_FAILURES requests in a row without a usable answer,
+# rspamd is left alone for RSPAMD_WAIT seconds, so that an rspamd which is
+# away does not hold up every message.
+use vars qw($rspamd_in_use);
 sub RSPAMD_MAX_FAILURES() { 3 }
 sub RSPAMD_WAIT()         { 60 }
 
 # is rspamd asked as well?
 sub rspamd_in_use() { $rspamd_in_use }
 
+# The failures in a row, and the time before which rspamd is not asked
+# again, are kept for all maiad processes together, in a small file in
+# maiad's work directory: a process serves $max_requests messages and then
+# makes way for a new one, so that one counting for itself would seldom
+# get as far as RSPAMD_MAX_FAILURES. The file is there only while rspamd
+# fails. Two processes that fail at the same moment may count one failure
+# between them, which does no harm.
+sub rspamd_state_file() { "$TEMPBASE/rspamd-compare.state" }
+
+# Returns the failures in a row and the time before which rspamd is not
+# asked again (0 if there is none): 0 and 0 without the file.
+sub rspamd_state() {
+  my($fh) = IO::File->new;
+  $fh->open(rspamd_state_file(),'<') or return (0,0);
+  my($line) = $fh->getline;
+  $fh->close;
+  local($1,$2);
+  defined $line && $line =~ /^([0-9]{1,9}) ([0-9]{1,12})$/ ? ($1+0,$2+0)
+                                                            : (0,0);
+}
+
+# Counts one more failure, and returns what rspamd_state would now.
+sub rspamd_state_failure() {
+  my($failures,$wait_until) = rspamd_state();
+  $failures++;
+  $wait_until = $failures >= RSPAMD_MAX_FAILURES ? time + RSPAMD_WAIT : 0;
+  my($file) = rspamd_state_file();
+  my($new) = "$file.$$";
+  my($fh) = IO::File->new;
+  if (!$fh->open($new,'>')) {
+    do_log(2, "rspamd-compare: can't write $new: $!");
+  } else {
+    my($done) = $fh->print("$failures $wait_until\n");
+    $done = 0  if !$fh->close;
+    $done = 0  if $done && !rename($new,$file);
+    if (!$done) {
+      do_log(2, "rspamd-compare: can't write $file: $!");
+      unlink($new);
+    }
+  }
+  ($failures,$wait_until);
+}
+
 # Checks $rspamd_url and $rspamd_timeout. Called at startup, before the
 # main fork.
 sub rspamd_setup() {
-  $rspamd_in_use = 0;  $rspamd_failures = 0;  $rspamd_wait_until = 0;
+  $rspamd_in_use = 0;
   return  if !defined $rspamd_url || $rspamd_url eq '';
   my($why_not);
   if ($rspamd_url !~ m{^https?://[\041-\176]+\z}i) {
@@ -14786,6 +14826,7 @@ sub rspamd_setup() {
                "rspamd is NOT asked: $why_not");
   } else {
     $rspamd_in_use = 1;
+    unlink(rspamd_state_file());  # failures are counted anew
     do_log(1, "SpamControl: rspamd at $shown is asked about each message ".
               "as well, for comparison only");
   }
@@ -14811,9 +14852,10 @@ sub rspamd_header_value($) {
 sub rspamd_ask($$$) {
   my($msginfo,$lines,$skip) = @_;
   my($started) = Time::HiRes::time;
-  if ($started < $rspamd_wait_until) {
+  my($failures,$wait_until) = rspamd_state();
+  if ($started < $wait_until) {
     do_log(3, "rspamd-compare: rspamd not asked, waiting after ".
-              "$rspamd_failures failures in a row");
+              "$failures failures in a row");
     return undef;
   }
   my($remaining_time) = alarm(0);  # what this message has left
@@ -14890,21 +14932,20 @@ sub rspamd_ask($$$) {
   prolong_timer('rspamd', $remaining_time);  # restart the timer
   section_time('rspamd');
   if (defined $answer) {
-    do_log(0, "rspamd-compare: rspamd answers again")
-      if $rspamd_failures >= RSPAMD_MAX_FAILURES;
-    $rspamd_failures = 0;
     $answer->{time} = Time::HiRes::time - $started;
+    if ($failures > 0) {  # none in a row any more
+      unlink(rspamd_state_file());
+      do_log(0, "rspamd-compare: rspamd answers again")
+        if $failures >= RSPAMD_MAX_FAILURES;
+    }
   } else {
     chomp($err);
     $err = "no answer within $rspamd_timeout s"  if $err eq 'timed out';
-    $rspamd_failures++;
+    ($failures,$wait_until) = rspamd_state_failure();
     my($msg) = "rspamd-compare: rspamd was asked and gave no usable ".
                "answer: $err";
-    if ($rspamd_failures >= RSPAMD_MAX_FAILURES) {
-      $rspamd_wait_until = Time::HiRes::time + RSPAMD_WAIT;
-      $msg .= sprintf("; that is %d in a row, it is not asked again ".
-                      "for %d s", $rspamd_failures, RSPAMD_WAIT);
-    }
+    $msg .= sprintf("; that is %d in a row, it is not asked again for %d s",
+                    $failures, RSPAMD_WAIT)  if $wait_until;
     do_log(0, $msg);
   }
   $answer;
