@@ -128,6 +128,8 @@ What it does not look at
 
 - Mail with no recipient, and references to mail that no longer exists:
   expire-quarantine-cache.pl removes them every night.
+- The Bayes data of deleted accounts: maiadbtool.pl --expire-bayes removes
+  it.
 - The layout of the tables: maiadbtool.pl --check-layout.
 
 
