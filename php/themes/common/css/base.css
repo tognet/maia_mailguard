@@ -650,6 +650,38 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .set-multi { width: 100%; max-width: 420px; }
 .set-help { font-size: 13px; font-weight: 600; }
 
+/* ---- Statistics ---------------------------------------------------------------- */
+
+.stats { display: flex; flex-direction: column; gap: 14px; }
+.stats-head p { margin: 2px 0 0; font-size: 14px; }
+.stats .tab[aria-current="page"] { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--primary-text); }
+.stats-card { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; }
+.stats-card h2, .stats-card .stats-figures, .stats-card .stats-note { margin: 0 18px; }
+.stats-card h2 { margin-top: 16px; }
+.stats-card .stats-figures, .stats-card .stats-note { margin-bottom: 16px; }
+.stats-list { display: flex; flex-direction: column; gap: 10px; }
+.stats-scroll { overflow-x: auto; }
+.stats-table { font-size: 14px; }
+.stats-table th, .stats-table td { padding: 6px 10px; white-space: nowrap; }
+.stats-table tbody th { border-bottom: 1px solid var(--wb-line); background: none; color: inherit; font-size: 14px; font-weight: 600; text-align: left; }
+.stats-table tbody tr:last-child th { border-bottom: 0; }
+.stats-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.stats-table .stats-group { border-left: 1px solid var(--wb-line); }
+.stats-table td:not(.num):not(.stats-share):not(.rule-name) { white-space: normal; min-width: 220px; }
+.stats-table .rule-name { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.stats-share { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.stats-share .num { min-width: 48px; }
+/* The share of a type as a bar, in its mail list's colour. */
+.stats-bar { flex: none; width: 90px; height: 10px; border: 1px solid var(--seg-border); border-radius: 5px; background: var(--seg-bg); overflow: hidden; }
+.stats-bar span { display: block; height: 100%; min-width: 1px; background: var(--muted); }
+[data-list] > .stats-share .stats-bar span { background: var(--cat-bg); box-shadow: inset 0 0 0 5px var(--cat-bg); }
+.stats-chart { text-align: center; background: #FFFFFF; }
+.stats-chart img { max-width: 100%; height: auto; }
+.stats-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.stats-figures div { padding: 10px 12px; border: 1px solid var(--panel-line); border-radius: 8px; }
+.stats-figures dt { color: var(--muted); font-size: 13px; font-weight: 600; }
+.stats-figures dd { margin: 2px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 /* ---- Pages shown before login: login, logout, failed login --------------- */
 
 .auth {
@@ -763,4 +795,7 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .set-row .seg label, .set-row .seg span { flex: 1; justify-content: center; min-height: 40px; }
     .set-buttons .btn { flex: 1 1 100%; min-height: 44px; }
     .set .tab { min-height: 44px; }
+
+    .stats .tab { min-height: 44px; }
+    .stats-bar { width: 48px; }
 }

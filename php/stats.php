@@ -133,6 +133,11 @@ if ($id > 0) {
     $header = $lang['header_systemwide'];
 }
     $smarty->assign("header", $header);
+    // The tabs of the statistics pages, and which one this is: the
+    // account's own figures, everyone's, or (for an administrator looking
+    // at another account) neither.
+    $smarty->assign("stats_tabs", stats_tabs());
+    $smarty->assign("stats_tab", ($id == 0) ? "system" : (($id == $euid) ? "personal" : ""));
     $smarty->assign("currency_label", $currency_label);
     $smarty->assign("is_a_visitor", false);
     $smarty->assign("msid", $msid);
