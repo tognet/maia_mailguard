@@ -277,6 +277,24 @@ function theme_has_own_page($template)
 }
 
     /*
+     * language_or_default(): $code if it names a language Maia has (two
+     *                        letters with a folder under locale/), else
+     *                        the default display language. For a language
+     *                        asked for in a page's address, whose files the
+     *                        page then loads.
+     */
+function language_or_default($code)
+{
+    global $default_display_language;
+
+    $code = is_string($code) ? strtolower(trim($code)) : "";
+    if (preg_match('/^[a-z]{2}$/', $code) && is_file(dirname(__FILE__) . "/../locale/" . $code . "/display.php")) {
+        return $code;
+    }
+    return $default_display_language;
+}
+
+    /*
      * language_label(): A language's name from maia_languages as plain
      *                   text. The names are stored with HTML entities
      *                   (&#x0420;..., Fran&ccedil;ais), which the legacy
