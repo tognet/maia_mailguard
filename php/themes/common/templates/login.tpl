@@ -42,7 +42,7 @@
 
 {if $languages}
 <nav class="auth-langs">
-{foreach from=$languages key=key item=language}
+{foreach from=$language_labels key=key item=language}
 <a href="login.php?lang={$key|escape:'url'}">{$language|escape:'html':'UTF-8'}</a>
 {/foreach}
 </nav>

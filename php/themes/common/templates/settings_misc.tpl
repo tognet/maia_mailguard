@@ -55,7 +55,7 @@
 <div class="set-row">
 <label class="set-label" for="language">{$lang.text_language}</label>
 <select id="language" name="language">
-{foreach from=$opt_lang key=abbrev item=language_option}
+{foreach from=$opt_lang_labels key=abbrev item=language_option}
 <option value="{$abbrev|escape:'html':'UTF-8'}"{if $abbrev == $language} selected{/if}>{$language_option|escape:'html':'UTF-8'}</option>
 {/foreach}
 </select>

@@ -291,6 +291,7 @@ if (!$super) {
     $smarty->assign('del_user', $del_user);
     $smarty->assign('del_users', count($del_user));
 
+    assign_admin_tabs($smarty, $uid, "users");
     $smarty->display('adminusers.tpl');
     
 ?>

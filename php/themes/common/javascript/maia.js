@@ -255,10 +255,12 @@
             };
             // What was being looked at is kept over a change to a rule,
             // which loads the page again, and only over that.
+            // (kept per page: several pages have such a list)
+            var wbKey = "maia-wb:" + window.location.pathname;
             var wbSaved = null;
             try {
-                wbSaved = JSON.parse(window.sessionStorage.getItem("maia-wb") || "null");
-                window.sessionStorage.removeItem("maia-wb");
+                wbSaved = JSON.parse(window.sessionStorage.getItem(wbKey) || "null");
+                window.sessionStorage.removeItem(wbKey);
             } catch (e) {
                 wbSaved = null;
             }
@@ -320,7 +322,7 @@
             if (wbForm) {
                 wbForm.addEventListener("submit", function () {
                     try {
-                        window.sessionStorage.setItem("maia-wb", JSON.stringify({
+                        window.sessionStorage.setItem(wbKey, JSON.stringify({
                             find: wbFind ? wbFind.value : "",
                             kind: wbKind(),
                             limit: wbLimit,

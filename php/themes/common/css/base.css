@@ -172,6 +172,7 @@ input[type="text"], input[type="password"], input[type="email"], input[type="sea
 
 .card { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px; padding: 18px; }
 .notice { background: var(--flag-bg); border-radius: 8px; padding: 12px 14px; }
+.notice-error { border-left: 4px solid var(--spam); }
 
 /* Shown only when the script is running (it sets data-mode on <html>). */
 html:not([data-mode]) [data-needs-js] { display: none; }
@@ -698,6 +699,31 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .help-text h3 { margin: 20px 0 6px; font-size: 16px; }
 .help-text p { margin: 0 0 12px; }
 
+/* ---- Administration ----------------------------------------------------------- */
+
+.adm { display: flex; flex-direction: column; gap: 14px; }
+.adm .tab[aria-current="page"] { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--primary-text); }
+.adm form { display: flex; flex-direction: column; gap: 12px; }
+.adm-cards { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.adm-card { display: flex; flex-direction: column; gap: 6px; }
+.adm-card a { font-size: 17px; font-weight: 700; }
+.adm-card p { margin: 0; font-size: 14px; }
+.adm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.adm-list { display: flex; flex-direction: column; gap: 10px; }
+.adm-list > p { margin: 0; }
+.adm-find { justify-content: flex-start; }
+.adm-table td { padding: 6px 12px; }
+.adm-table .num { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.adm-tick-cell { width: 1%; white-space: nowrap; }
+.adm-tick { display: inline-flex; width: 26px; vertical-align: middle; }
+.adm-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.adm-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.adm-pick { align-items: flex-start; }
+.adm-pick .set-multi { flex: 1 1 280px; max-width: none; }
+.adm-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.adm-sentence select { width: auto; max-width: 100%; }
+.adm .set-row > select { flex: 0 1 auto; max-width: 100%; }   /* as wide as its longest name */
+
 /* ---- Pages shown before login: login, logout, failed login --------------- */
 
 .auth {
@@ -820,4 +846,20 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .help-toc ul { flex-direction: row; flex-wrap: wrap; gap: 4px; }
     .help-toc a { padding: 10px 12px; border: 1px solid var(--panel-line); background: var(--panel); }
     .help-text { padding: 16px; }
+
+    .adm .tab { min-height: 44px; }
+    .adm-sentence select { width: 100%; min-height: 44px; }
+    .adm .set-row > select { flex-basis: 100%; }
+    .adm-actions .btn { width: 100%; min-height: 44px; }
+    /* accounts: the name on its own line, then each count with its column's name */
+    .wb-card .adm-table tbody tr { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    .wb-card .adm-table .wb-addr { flex-basis: 100%; }
+    .wb-card .adm-table td.num { width: auto; text-align: left; white-space: nowrap; }
+    .adm-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 400; }
+    /* aliases: the box, then the alias over the virus it stands for */
+    .adm-stack, .adm-stack tbody { display: block; }
+    .adm-stack thead { display: none; }
+    .adm-stack tbody tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--wb-line); }
+    .adm-stack td { display: block; width: auto; padding: 0; border: 0; }
+    .adm-stack .adm-tick-cell { grid-row: span 2; }
 }

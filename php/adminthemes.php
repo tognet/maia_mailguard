@@ -149,6 +149,7 @@ while ($row = $sth->fetch()) {
     $smarty->assign("themes_installed", $installed_themes);
     $smarty->assign("atleastone", $atleastone);
 
+    assign_admin_tabs($smarty, $uid, "themes");
     $smarty->display('adminthemes.tpl');
 
 

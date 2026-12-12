@@ -18,7 +18,7 @@
 <h2>{$rcount} {$lang.text_rules} &middot; {$total}</h2>
 <div class="wb-tools" data-needs-js>
 <label for="statsfind">{$lang.text_find}</label>
-<input type="search" id="statsfind" data-wb-find autocomplete="off" autocapitalize="none" spellcheck="false">
+<input type="search" id="statsfind" data-wb-find placeholder="{$lang.text_find|escape:'html':'UTF-8'}" autocomplete="off" autocapitalize="none" spellcheck="false">
 </div>
 </div>
 <div class="card wb-card">

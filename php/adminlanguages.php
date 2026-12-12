@@ -114,6 +114,7 @@ if ($uid != $euid) {
     while ($row = $sth->fetch()) {
         $languages[] = array(
             'language_name' => $row["language_name"],
+            'language_label' => language_label($row["language_name"]),
             'language_abbrev' => strtolower($row["abbreviation"]),
             'language_id' => $row["id"]
         );
@@ -135,7 +136,8 @@ if ($uid != $euid) {
             }
             $dirlist[$f] = array(
                 'language_abbrev' => $f,
-                'language_name' => $name
+                'language_name' => $name,
+                'language_label' => language_label($name)
             );
             $phlist[] = '?';
         }
@@ -155,6 +157,7 @@ if ($uid != $euid) {
         while ($row = $sth->fetch()) {
             $dirlist[$row["abbreviation"]] = array(
                 'language_name' => $row["language_name"],
+                'language_label' => language_label($row["language_name"]),
                 'language_abbrev' => strtolower($row["abbreviation"]),
             );
         }
@@ -179,5 +182,6 @@ if ($uid != $euid) {
     }
     $smarty->assign('atleastone', sizeof($dirlist));
 
+    assign_admin_tabs($smarty, $uid, "languages");
     $smarty->display('adminlanguages.tpl');
     ?>

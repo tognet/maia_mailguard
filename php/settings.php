@@ -315,6 +315,7 @@
             $opt_lang[$row['abbreviation']] = $row['language_name'];
         }
         $smarty->assign('opt_lang', $opt_lang);
+        $smarty->assign('opt_lang_labels', array_map('language_label', $opt_lang));
     }
 
 

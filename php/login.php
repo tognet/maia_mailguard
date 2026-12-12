@@ -151,6 +151,7 @@ if ($sth->rowcount() > 0) {
 } 
    
    $smarty->assign("languages", $languages);
+   $smarty->assign("language_labels", array_map('language_label', $languages));
    $smarty->assign("display_language", $display_language);
    $smarty->assign("display_language_is_default", $display_language_is_default);
    $smarty->display("login.tpl");
