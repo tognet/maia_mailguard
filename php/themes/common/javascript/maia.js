@@ -385,6 +385,19 @@
             })(charts[c]);
         }
 
+        // ---- System Configuration: a colour's code follows its picker.
+        var pickers = document.querySelectorAll('input[type="color"][data-hex]');
+        for (var p = 0; p < pickers.length; p++) {
+            (function (picker) {
+                var code = document.getElementById(picker.getAttribute("data-hex"));
+                if (code) {
+                    picker.addEventListener("input", function () {
+                        code.textContent = picker.value;
+                    });
+                }
+            })(pickers[p]);
+        }
+
         // ---- Login form: the difference between the server's clock and
         // this browser's, in seconds, sent along with the login.
         var forms = document.querySelectorAll("form[data-server-time]");
