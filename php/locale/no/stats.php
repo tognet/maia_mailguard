@@ -79,4 +79,7 @@
     // A Bayes database for each account: how far the user's own has learned
     $lang['text_bayes_own_learning'] = "Personal spam filter: learning. %d of %d legitimate and %d of %d spam messages learned.";
     $lang['text_bayes_own_active']   = "Personal spam filter: active. %d legitimate and %d spam messages learned.";
+
+    // Not translated yet.
+    $lang['text_as_of'] = "As of:";
 ?>

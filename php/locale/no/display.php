@@ -290,4 +290,11 @@
     $lang['text_no_description'] = "(No description provided)";
     $lang['menu_welcome'] = "Welcome";
 
+    // The redesigned statistics pages. Not translated yet.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
 ?>

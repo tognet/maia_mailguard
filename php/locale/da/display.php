@@ -294,4 +294,25 @@
     // Not translated yet
     $lang['text_no_description'] = "(No description provided)";
 
+    // Not translated yet.
+    $lang['header_bandwidth'] = "Bandwidth";
+    $lang['header_cost'] = "Cost";
+    $lang['header_items'] = "Items";
+    $lang['header_size'] = "Size";
+    $lang['text_false_negative'] = "False Negative";
+    $lang['text_false_positive'] = "False Positive";
+
+    // The redesigned statistics pages. Not translated yet.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
+
+    // Mail types this language's list lacked. Not translated yet.
+    $lang['array_header']['suspected_ham'] = 'Unconfirmed Non-spam';
+    $lang['array_header']['suspected_spam'] = 'Suspected Spam';
+    $lang['array_header']['banned_file'] = 'Banned Attachments';
+    $lang['array_header']['oversized'] = 'Oversized Items';
 ?>

@@ -213,6 +213,7 @@
             var wbNoMatch = wbList.querySelector("[data-wb-nomatch]");
             var wbShowing = wbList.getAttribute("data-wb-showing") || "";
             var wbStep = parseInt(wbList.getAttribute("data-wb-step"), 10) || 50;
+            var wbWhole = wbList.hasAttribute("data-wb-whole");
             var wbLimit = wbStep;
             var wbKind = function () {
                 for (var i = 0; i < wbKinds.length; i++) {
@@ -228,7 +229,8 @@
                 var matched = 0;
                 var shown = 0;
                 for (var i = 0; i < wbRows.length; i++) {
-                    var address = wbRows[i].cells[0].textContent.toLowerCase();
+                    // (the address; or all of the row, where the list asks for that)
+                    var address = (wbWhole ? wbRows[i] : wbRows[i].cells[0]).textContent.toLowerCase();
                     var match = (kind === "all" || wbRows[i].getAttribute("data-rule") === kind)
                         && (words === "" || address.indexOf(words) !== -1);
                     if (match) {
@@ -361,6 +363,24 @@
                 });
                 table.parentNode.insertBefore(button, table.nextSibling);
             })(wbShort[t]);
+        }
+
+        // ---- Statistics: a chart that cannot be drawn (the chart pages need
+        // libraries a site may not have) takes its frame away with it.
+        var charts = document.querySelectorAll(".stats-chart img");
+        for (var c = 0; c < charts.length; c++) {
+            (function (image) {
+                var hide = function () {
+                    var card = image.closest ? image.closest(".stats-chart") : null;
+                    if (card) {
+                        card.hidden = true;
+                    }
+                };
+                image.addEventListener("error", hide);
+                if (image.complete && image.naturalWidth === 0) {
+                    hide();
+                }
+            })(charts[c]);
         }
 
         // ---- Login form: the difference between the server's clock and

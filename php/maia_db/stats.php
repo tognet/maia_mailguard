@@ -872,3 +872,30 @@ function get_filter_stats($user_id)
     return array($ppv_pct, $npv_pct, $sensitivity_pct, $specificity_pct,
                       $efficiency_pct, $fp_pct, $fn_pct);
 }
+
+    /*
+     * stats_tabs(): The statistics pages as tabs, for the redesigned themes:
+     *               the account's own figures, everyone's, and the virus
+     *               and SpamAssassin rule tables where those checks are
+     *               switched on. Each is array(name, href, label).
+     */
+function stats_tabs()
+{
+    global $dbh, $lang, $sid, $msid;
+
+    $tabs = array(
+        array('name' => 'personal', 'href' => "stats.php$sid", 'label' => $lang['link_personal']),
+        array('name' => 'system', 'href' => "stats.php{$msid}id=0", 'label' => $lang['link_systemwide'])
+    );
+    $sth = $dbh->prepare("SELECT enable_virus_scanning, enable_spam_filtering FROM maia_config WHERE id = 0");
+    $sth->execute();
+    if ($row = $sth->fetch()) {
+        if ($row["enable_virus_scanning"] == 'Y') {
+            $tabs[] = array('name' => 'viruses', 'href' => "virusstats.php$sid", 'label' => $lang['link_viruses']);
+        }
+        if ($row["enable_spam_filtering"] == 'Y') {
+            $tabs[] = array('name' => 'rules', 'href' => "rulestats.php$sid", 'label' => $lang['link_rules']);
+        }
+    }
+    return $tabs;
+}
