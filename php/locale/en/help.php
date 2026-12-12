@@ -97,26 +97,26 @@
                                 "coloquially known as \"spam\".  To get the most out of this system " .
                                 "you'll want to read this document in full.";
 
-    $lang['help_introduction_2'] =  "Maia Mailguard is your interface for controlling the way the mail " .
-                                "server processes your mail.  As you're aware by now, you login using " .
-                                "your e-mail address and the same password you use to check your mail. " .
-                                "You remain \"logged in\" for up to <b><i>%d minutes</i></b> between " .
-                                "page accesses (each time you access one of the Maia Mailguard pages " .
-                                "this timer is reset).  If you let this expire you'll be logged out " .
-                                "automatically, and will have to login to access your mail filter " .
-                                "controls again.  If you want to logout explicitly when you're done, of " .
-                                "course, you can click the [%s] link on the toolbar above, or simply " .
-                                "close your browser.";
+    $lang['help_introduction_2'] = "Maia Mailguard is your interface for controlling the way the mail server " .
+        "processes your mail.  As you're aware by now, you login using your e-mail " .
+        "address and the same password you use to check your mail.  You remain " .
+        "\"logged in\" for up to <b><i>%d minutes</i></b> between page accesses (each " .
+        "time you access one of the Maia Mailguard pages this timer is reset).  If " .
+        "you let this expire you'll be logged out automatically, and will have to " .
+        "login to access your mail filter controls again.  If you want to logout " .
+        "explicitly when you're done, of course, you can use the [%s] link that every" .
+        " page has, or simply close your browser.";
     // Welcome page
-    $lang['help_welcome_1'] ="This page is the first page you see when logging into Maia.  It contains a quick overview " .
-                             "of all the activity Maia has done on your behalf.  It also has a simple way to select various " .
-                             "levels of protection for your email account.  <p>These levels have been chosen by your " .
-                             "system administrator for the needs of your own site, but it should be safe to choose \"High\" " .
-                             "and hit Submit.  Once this is done, Maia will begin to filter your email. " .
-                             "Look at the Settings page below for more information on how to check the exact scoring of email.<p> ".
-                             "A list of all the categories of email Maia scans for is listed, along with how many items ".
-                             "are suspected to be in that category. This is where you can help fight against unwanted email. ".
-                             "More information about these categories can be found below.";
+    $lang['help_welcome_1'] = "This page is the first page you see when logging into Maia.  It shows how " .
+        "many items are waiting for you in each of your mail lists, with a button to " .
+        "each list, and how much Maia has blocked so far.  This is where you can help" .
+        " fight against unwanted email.  More information about the lists can be " .
+        "found below. <p>It also has a simple way to select a level of protection for" .
+        " your email account.  These levels have been chosen by your system " .
+        "administrator for the needs of your own site, but it should be safe to " .
+        "choose \"High\" and press the button beside the levels.  Once this is done, " .
+        "Maia will begin to filter your email.  Look at the Settings section below " .
+        "for more information on how to check the exact scoring of email.";
                              
 
     // Statistics
@@ -361,17 +361,14 @@
                           "should <i>never</i> be delivered to you, under <i>any</i> circumstances. " .
                           "Senders on this list will be blocked, regardless of the content of their mail.";
 
-    $lang['help_wblist_3'] =  "Initially, your whitelist and blacklist are both empty.  To add an address " .
-                          "to either list, go to your %s page and enter the address (either in " .
-                          "\"user@domain\" form for a specific sender, or \"@domain\" or \"domain\" for " .
-                          "an entire domain), select the list (%s or %s) and click the " .
-                          "<b>%s</b> button.  When you reload your %s page you should see the new entry " .
-                          "in the table.";
+    $lang['help_wblist_3'] = "Initially, your list is empty.  To add an address, go to your %1\$s page, " .
+        "enter the address (either in \"user@domain\" form for a specific sender, or " .
+        "\"@domain\" or \"domain\" for an entire domain) and press <b>%2\$s</b> or " .
+        "<b>%3\$s</b>.  The new rule then appears in the list on that page.";
 
-    $lang['help_wblist_4'] =  "Once you've got an address in your whitelist or blacklist, you can move it " .
-                          "from one to the other, or remove it completely just by making the appropriate " .
-                          "selection in the table, and clicking the <b>%s</b> button at the bottom of the " .
-                          "table.  The changes will appear the next time you reload the %s page.";
+    $lang['help_wblist_4'] = "Once an address is in your list, the two buttons beside it switch it between" .
+        " allowed and blocked, and <b>%1\$s</b> takes it out of the list.  Each change" .
+        " is made as soon as you press the button.";
 
     $lang['help_wblist_5'] =  "<b>TIP:</b> Don't add your own e-mail address (<b><i>you@yourdomain</i></b>) " .
                           "or your entire domain (<b><i>@yourdomain</i></b>) to your whitelist.  Spammers " .
@@ -387,20 +384,19 @@
                           "entire domain) to your whitelist.";
 
     // False Positives
-    $lang['help_quarantine_1'] =  "Your quarantine area is where any captured spam and virus files will be " .
-                              "stored, awaiting your review, along with any banned file attachments or " .
-                              "mail items with invalid mail headers.  These are broken down into several " .
-                              "tables by type:";
+    $lang['help_quarantine_1'] = "Your quarantine area is where any captured spam and virus files will be " .
+        "stored, awaiting your review, along with any banned file attachments or mail" .
+        " items with invalid mail headers.  Each type has a list of its own, and the " .
+        "lists are tabs at the top of the page:";
 
-    $lang['help_quarantine_2'] =  "<b>Suspected Spam</b> items (if any) are listed first on the page.  The " .
-                              "list of potential spam items is sorted by score in ascending order, so " .
-                              "that the items most likely to be legitimate mail are near the top of the " .
-                              "list, and the items near the bottom are almost certainly spam.  The list " .
-                              "contains the sender's (supposed) e-mail address and the subject line of " .
-                              "each item, so you can often spot legitimate mail on the basis of a " .
-                              "quick scan, but if you aren't quite sure, you can click on the subject " .
-                              "field and take a look at the contents of the mail, using the " .
-                              "<a href=\"%s\">Mail Viewer</a>.";
+    $lang['help_quarantine_2'] = "<b>Suspected Spam</b> items (if any) have a tab of their own.  The list of " .
+        "potential spam items is sorted by score in ascending order, so that the " .
+        "items most likely to be legitimate mail are near the top of the list, and " .
+        "the items near the bottom are almost certainly spam.  The list contains the " .
+        "sender's (supposed) e-mail address and the subject line of each item, so you" .
+        " can often spot legitimate mail on the basis of a quick scan, but if you " .
+        "aren't quite sure, you can click on the subject field and take a look at the" .
+        " contents of the mail, using the <a href=\"%s\">Mail Viewer</a>.";
 
     $lang['help_quarantine_9'] =  "Each row in the quarantine area represents one mail item.  At the " .
                               "right-hand-side you'll see that Maia has already guessed that these items " .
@@ -410,35 +406,34 @@
                               "At the bottom of the page, you can then confirm the status of all the " .
                               "items on the page by pressing the <b>[%s]</b> button.";
 
-    $lang['help_quarantine_3'] =  "<b>Virus/Malware</b> items (if any) are listed after any spam items.  This " .
-                              "list is sorted by date, and includes the name of the virus(es) that were " .
-                              "found in the mail, along with the sender's (supposed) e-mail address and " .
-                              "the subject line.  The <a href=\"%s\">Mail Viewer</a> is safe to use if " .
-                              "you want to look at the text portion of the e-mail, since it will only " .
-                              "decode text and HTML elements, not binary attachments.  There <i>is</i> " .
-                              "a <b>[%s]</b> option in case you really, really want the virus-infected " .
-                              "mail sent to your computer (presumably for special processing of some " .
-                              "sort).  Obviously use the <b>[%s]</b> option with great caution, or not at " .
-                              "all.  Generally all you should be doing with these virus items is clicking " .
-                              "the <b>[%s]</b> button at the bottom of the page.";
+    $lang['help_quarantine_3'] = "<b>Virus/Malware</b> items (if any) have a tab of their own.  This list is " .
+        "sorted by date, and includes the name of the virus(es) that were found in " .
+        "the mail, along with the sender's (supposed) e-mail address and the subject " .
+        "line.  The <a href=\"%s\">Mail Viewer</a> is safe to use if you want to look " .
+        "at the text portion of the e-mail, since it will only decode text and HTML " .
+        "elements, not binary attachments.  There <i>is</i> a <b>[%s]</b> option in " .
+        "case you really, really want the virus-infected mail sent to your computer " .
+        "(presumably for special processing of some sort).  Obviously use the " .
+        "<b>[%s]</b> option with great caution, or not at all.  Generally all you " .
+        "should be doing with these virus items is clicking the <b>[%s]</b> button at" .
+        " the bottom of the page.";
 
-    $lang['help_quarantine_4'] =  "<b>Banned File Attachments</b> (if any) are listed after any virus items. " .
-                              "This list is sorted by date, and includes the names of the file attachments " .
-                              "that were found in the mail, along with the sender's (supposed) e-mail " .
-                              "address and the subject line.  You can use the <a href=\"%s\">Mail Viewer</a> " .
-                              "by clicking on the subject line of the mail, if you want to check out the " .
-                              "contents of the mail itself, and you can use the <b>[%s]</b> option to have " .
-                              "the item redelivered if you wish.  The <b>[%s]</b> button at the bottom " .
-                              "will clear the list for you, and rescue all of the items you requested.";
+    $lang['help_quarantine_4'] = "<b>Banned File Attachments</b> (if any) have a tab of their own. This list " .
+        "is sorted by date, and includes the names of the file attachments that were " .
+        "found in the mail, along with the sender's (supposed) e-mail address and the" .
+        " subject line.  You can use the <a href=\"%s\">Mail Viewer</a> by clicking on " .
+        "the subject line of the mail, if you want to check out the contents of the " .
+        "mail itself, and you can use the <b>[%s]</b> option to have the item " .
+        "redelivered if you wish.  The <b>[%s]</b> button at the bottom will clear " .
+        "the list for you, and rescue all of the items you requested.";
 
-    $lang['help_quarantine_5'] =  "<b>Invalid Mail Headers</b> (if any) are listed after any banned file " .
-                              "attachments. This list is sorted by date, and simply lists the sender's " .
-                              "(supposed) e-mail address and subject line.  You can use the " .
-                              "<a href=\"%s\">Mail Viewer</a> by clicking on the subject line of the " .
-                              "mail, if you want to check out the contents of the mail itself, and you " .
-                              "can use the <b>[%s]</b> option to have the item redelivered if you wish. " .
-                              "The <b>[%s]</b> button at the bottom will clear the list for you, and " .
-                              "rescue all of the items you requested.";
+    $lang['help_quarantine_5'] = "<b>Invalid Mail Headers</b> (if any) have a tab of their own. This list is " .
+        "sorted by date, and simply lists the sender's (supposed) e-mail address and " .
+        "subject line.  You can use the <a href=\"%s\">Mail Viewer</a> by clicking on " .
+        "the subject line of the mail, if you want to check out the contents of the " .
+        "mail itself, and you can use the <b>[%s]</b> option to have the item " .
+        "redelivered if you wish. The <b>[%s]</b> button at the bottom will clear the" .
+        " list for you, and rescue all of the items you requested.";
 
     $lang['help_quarantine_6'] =  "As a footnote, when you \"confirm spam\", you're not just deleting the " .
                               "mail, you're effectively helping to prevent others from receiving that " .
@@ -456,13 +451,13 @@
                               "to the learning engines</i></b>, so please try to keep your quarantine area " .
                               "up-to-date.";
 
-    $lang['help_quarantine_8'] =  "If you don't have time to confirm the items in your quarantine area, or " .
-                              "there are simply too many of them to bother with (e.g. you just got back " .
-                              "from a two-week vacation and there are thousands of items waiting to be " .
-                              "confirmed, etc.), you can use the <b>[%s]</b> button to delete all the items " .
-                              "in the quarantine area without reporting them.  Obviously this isn't very " .
-                              "helpful to Maia's learning process, but it's better to just delete items " .
-                              "than to \"confirm\" items blindly and have Maia learn the wrong things.";
+    $lang['help_quarantine_8'] = "If you don't have time to confirm the items in your quarantine area, or " .
+        "there are simply too many of them to bother with (e.g. you just got back " .
+        "from a two-week vacation and there are thousands of items waiting to be " .
+        "confirmed, etc.), you can delete everything in your lists at once from the " .
+        "Welcome page, without reporting anything.  Obviously this isn't very helpful" .
+        " to Maia's learning process, but it's better to just delete items than to " .
+        "\"confirm\" items blindly and have Maia learn the wrong things.";
 
     // False Negatives
     $lang['help_fn_1'] =  "While Maia quarantines \"bad\" or \"suspicious\" things like viruses, spam, " .
@@ -477,10 +472,10 @@
                       "in the opposite order--higher scores are listed first in the list, since these " .
                       "are the most likely to be \"false negatives\" (spam that got through the filter).";
 
-    $lang['help_fn_3'] =  "You can use the <a href=\"%s\">Mail Viewer</a> to look at a mail item, the same way things " .
-                      "work in the quarantine area, but this time your options are simpler--if any of the " .
-                      "items in the list are actually spam, report them by clicking on the <b>[%s]</b> " .
-                      "link for the offending items.";
+    $lang['help_fn_3'] = "You can use the <a href=\"%s\">Mail Viewer</a> to look at a mail item, the " .
+        "same way things work in the quarantine area, but this time your options are " .
+        "simpler--if any of the items in the list are actually spam, mark them as " .
+        "spam.";
 
     $lang['help_fn_6'] =  "Each row in the non-spam cache represents one mail item.  At the right-hand-side you'll " .
                       "see that Maia has already guessed that these items are non-spam, but if she's made a " .
@@ -492,13 +487,13 @@
                       "these items are not confirmed, they cannot be used to train Maia's learning engine, " .
                       "so please try to inspect these items regularly.";
 
-    $lang['help_fn_5'] =  "If you don't have time to confirm the items in your non-spam cache, or there are simply " .
-                      "too many of them to bother with (e.g. you just got back from a two-week vacation " .
-                      "and there are thousands of items waiting to be confirmed, etc.), you can use the " .
-                      "<b>[%s]</b> button to delete all the items in the non-spam cache without reporting them. " .
-                      "Obviously this isn't very helpful to Maia's learning process, but it's better to " .
-                      "just delete items than to \"confirm\" items blindly and have Maia learn the wrong " .
-                      "things.";
+    $lang['help_fn_5'] = "If you don't have time to confirm the items in your non-spam cache, or there" .
+        " are simply too many of them to bother with (e.g. you just got back from a " .
+        "two-week vacation and there are thousands of items waiting to be confirmed, " .
+        "etc.), you can delete everything in your lists at once from the Welcome " .
+        "page, without reporting anything.  Obviously this isn't very helpful to " .
+        "Maia's learning process, but it's better to just delete items than to " .
+        "\"confirm\" items blindly and have Maia learn the wrong things.";
 
     $lang['help_mail_viewer_1'] =  "The <b>Mail Viewer</b> lets you take a look at a quarantined or cached " .
                                "mail item, either in its \"raw\" form or in its decoded HTML form.  The " .
@@ -506,11 +501,11 @@
                                "<b>[%s]</b> link to switch to Raw Mode, and the <b>[%s]</b> link " .
                                "returns to Decoded Mode.";
 
-    $lang['help_mail_viewer_2'] =  "At the top of the page, you'll see a report that lists all of the " .
-                               "spam-testing rules that were triggered when the mail was scanned.  This " .
-                               "helps you understand why a particular mail item was (or wasn't) flagged " .
-                               "as spam.  The rules are sorted in descending order by score, so the ones " .
-                               "at the top of the list had the most influence on Maia's decision.";
+    $lang['help_mail_viewer_2'] = "With the message, you'll see a report that lists the spam-testing rules that" .
+        " were triggered when the mail was scanned.  This helps you understand why a " .
+        "particular mail item was (or wasn't) flagged as spam.  The rules are sorted " .
+        "in descending order by score, so the ones at the top of the list had the " .
+        "most influence on Maia's decision.";
 
     $lang['help_mail_viewer_3'] =  "The <b>Mail Viewer</b> is safe to use for all types of mail--even mail " .
                                "that contains viruses, since Maia only decodes text and HTML attachments. " .
