@@ -385,6 +385,33 @@ $sa_per_user_bayes = 0;
 
 $sa_per_user_bayes_max_runs = 3;
 
+# Ask rspamd as well, for comparison? ($rspamd_url)
+#   * Set to the address of an rspamd scan worker, such as
+#       'http://127.0.0.1:11333/checkv2', to have maiad ask rspamd about
+#       each message SpamAssassin has looked at, and log what the two
+#       made of it side by side:
+#         rspamd-compare: mail_id=61 sa=7.31 rspamd=11.20/15.00
+#           action="add header" time=0.212s
+#       (one line; at $log_level 2 the symbols rspamd gave follow).
+#   * For comparison only. SpamAssassin's score alone decides what
+#       happens to a message, whatever rspamd says and whether or not it
+#       answers. An rspamd that does not answer is noted in the log, and
+#       after three failures in a row it is left alone for a minute.
+#   * rspamd is told the client's address and HELO name, the sender and
+#       the recipients, and is sent the whole message: use an rspamd of
+#       your own.
+#   * Needs no Perl module beyond those which come with Perl (HTTP::Tiny,
+#       JSON::PP); an https:// address needs IO::Socket::SSL and
+#       Net::SSLeay.
+#   * See docs/rspamd-compare.txt.
+
+# $rspamd_url = 'http://127.0.0.1:11333/checkv2';
+
+# Timeout ($rspamd_timeout)
+#   * The number of seconds to wait for rspamd's answer about a message.
+
+$rspamd_timeout = 10;
+
 
 ###########################################################################
 #                                                                         #
