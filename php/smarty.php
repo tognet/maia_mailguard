@@ -176,34 +176,12 @@ if ($showmenu) {
     $admin = false;
 }
     
-    $sth = $dbh->prepare(
-        "SELECT maia_users.id, user_name, maia_themes.path ".
-              "FROM maia_users ".
-              "LEFT JOIN maia_themes ON maia_users.theme_id = maia_themes.id ".
-              "WHERE maia_users.id = ? OR maia_users.user_name = '@.' ".
-        "ORDER BY maia_users.id DESC"
-    );
-
-    $sth->execute([$uid]);
-
     // The account's own theme is tried first, then the default account's
     // ("@."), then the two themes that come with Maia. A theme whose
     // folder is gone (it was removed from disk while still chosen) is
     // passed over, so that the account gets a working page instead of an
     // error it cannot get past.
-    $own_theme = array();
-    $other_themes = array();
-    while ($row = $sth->fetch()) {
-        if ($uid && $row['id'] == $uid) {
-            $own_theme[] = $row['path'];
-        } else {
-            $other_themes[] = $row['path'];
-        }
-    }
-    $path = usable_theme_path(
-        array_merge($own_theme, $other_themes, array('ocean_surf', 'desert_sand')),
-        dirname(__FILE__)."/themes"
-    );
+    $path = current_theme_path($uid);
     if ($path === false) {
         exit($lang['error_themes']);
     }
