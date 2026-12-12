@@ -171,4 +171,10 @@
 
     // Links
     $lang['link_admin_menu'] =  "Tilbage til administrations menuen";
+
+    // The redesigned System Configuration page. Not translated yet.
+    $lang['header_accounts_login'] = "Accounts &amp; Login";
+    $lang['header_mail_checks'] = "Mail Checks";
+    $lang['text_system_saved'] = "The system configuration has been saved.";
+    $lang['text_system_not_saved'] = "Nothing has been saved. Please check: %s";
 ?>

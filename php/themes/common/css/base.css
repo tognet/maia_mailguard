@@ -724,6 +724,20 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .adm-sentence select { width: auto; max-width: 100%; }
 .adm .set-row > select { flex: 0 1 auto; max-width: 100%; }   /* as wide as its longest name */
 
+/* System Configuration: the groups beside their list, one Save button that
+   stays in view at the bottom of the window */
+.sys-layout { display: grid; grid-template-columns: 220px minmax(0, 880px); gap: 20px; align-items: start; }
+.sys-card { scroll-margin-top: 16px; }
+.sys-card h2 { margin: 0; font-size: 18px; }
+.set-row > input.sys-number { flex: none; width: 150px; padding: 6px 10px; }
+.set-row > input.sys-wide { flex: 0 1 440px; }
+.sys-colour { display: inline-flex; align-items: center; gap: 10px; }
+.sys-colour input[type="color"] { width: 52px; height: 34px; padding: 2px; border: 1px solid var(--panel-line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.sys-colour code { font-size: 13px; min-width: 7ch; }
+.sys-invalid .set-label, .sys-invalid .set-label label { color: var(--spam); }
+.sys-invalid input, .sys-invalid select, .sys-invalid .seg { outline: 2px solid var(--spam); outline-offset: 1px; }
+.sys-save { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--panel-line); }
+
 /* ---- Pages shown before login: login, logout, failed login --------------- */
 
 .auth {
@@ -841,7 +855,7 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .stats .tab { min-height: 44px; }
     .stats-bar { width: 48px; }
 
-    .help-layout { grid-template-columns: minmax(0, 1fr); }
+    .help-layout, .sys-layout { grid-template-columns: minmax(0, 1fr); }
     .help-toc { position: static; }
     .help-toc ul { flex-direction: row; flex-wrap: wrap; gap: 4px; }
     .help-toc a { padding: 10px 12px; border: 1px solid var(--panel-line); background: var(--panel); }
@@ -850,6 +864,8 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .adm .tab { min-height: 44px; }
     .adm-sentence select { width: 100%; min-height: 44px; }
     .adm .set-row > select { flex-basis: 100%; }
+    .set-row > input.sys-wide { flex-basis: 100%; }
+    .sys-save .btn { width: 100%; min-height: 44px; }
     .adm-actions .btn { width: 100%; min-height: 44px; }
     /* accounts: the name on its own line, then each count with its column's name */
     .wb-card .adm-table tbody tr { display: flex; flex-wrap: wrap; gap: 4px 14px; }

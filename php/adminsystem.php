@@ -229,6 +229,48 @@ if ($row = $sth->fetch()) {
     $smarty->assign('reporter_password', $row["reporter_password"]);
 }
 
+    // The same values as one array, for the shared template: the on/off
+    // settings as true or false, the others as they are stored.
+    $cfg = array();
+foreach (array("enable_user_autocreation", "internal_auth", "enable_address_linking",
+               "enable_username_changes", "enable_privacy_invasion",
+               "enable_virus_scanning", "user_virus_scanning", "enable_spam_filtering",
+               "user_spam_filtering", "enable_banned_files_checking", "user_banned_files_checking",
+               "enable_bad_header_checking", "user_bad_header_checking", "enable_spamtraps",
+               "enable_false_negative_management", "system_default_user_is_local",
+               "size_limit", "oversize_policy",
+               "expiry_period", "ham_cache_expiry_period", "reminder_threshold_count",
+               "reminder_threshold_size", "reminder_template_file", "reminder_login_url",
+               "admin_email", "smtp_server", "smtp_port", "key_file", "newuser_template_file",
+               "banner_title", "use_icons", "use_logo", "logo_file", "logo_alt_text", "logo_url",
+               "virus_info_url", "virus_lookup", "currency_label", "bandwidth_cost",
+               "enable_stats_tracking", "enable_charts", "chart_ham_colour", "chart_spam_colour",
+               "chart_virus_colour", "chart_fp_colour", "chart_fn_colour",
+               "chart_suspected_ham_colour", "chart_suspected_spam_colour", "chart_wl_colour",
+               "chart_bl_colour", "chart_background_colour", "chart_font_colour") as $name) {
+    $cfg[$name] = $smarty->getTemplateVars($name);
+}
+
+    // After a save with something wrong in it (see xadminsystem.php):
+    // nothing was saved, so the form shows what was entered, with the
+    // wrong fields marked.
+    $invalid = array();
+if (isset($_SESSION["adminsystem_form"]) && is_array($_SESSION["adminsystem_form"])) {
+    foreach ($_SESSION["adminsystem_form"] as $name => $value) {
+        if (array_key_exists($name, $cfg)) {
+            $cfg[$name] = is_bool($cfg[$name]) ? ($value == 'Y') : $value;
+            $smarty->assign($name, $cfg[$name]);
+        }
+    }
+    foreach ($_SESSION["adminsystem_invalid"] as $name) {
+        $invalid[$name] = true;
+    }
+}
+    unset($_SESSION["adminsystem_form"], $_SESSION["adminsystem_invalid"]);
+    $smarty->assign('cfg', $cfg);
+    $smarty->assign('invalid', $invalid);
+
+    assign_admin_tabs($smarty, $uid, "system");
     $smarty->display('adminsystem.tpl');
     
 ?>
