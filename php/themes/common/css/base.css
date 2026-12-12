@@ -744,7 +744,22 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .sys-invalid input, .sys-invalid select, .sys-invalid .seg { outline: 2px solid var(--spam); outline-offset: 1px; }
 .sys-save { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--panel-line); }
 
-/* ---- Pages shown before login: login, logout, failed login --------------- */
+/* ---- Digest link confirmation (rescue.php, confirm.php) ------------------ */
+
+.dc { max-width: 960px; }
+.dc-card { display: flex; flex-direction: column; gap: 14px; }
+.dc-card h1 { font-size: 20px; }
+.dc-table { font-size: 14px; }
+.dc-table td { padding: 6px 12px; vertical-align: top; }
+.dc-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dc-from, .dc-subject { overflow-wrap: anywhere; }
+.dc-counts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dc-count { display: inline-block; min-width: 3ch; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.dc-card form { display: flex; flex-direction: column; gap: 14px; }
+.dc-wblist { display: flex; align-items: center; gap: 8px; }
+.dc-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- Pages shown before login: login, logout, failed login, setup ---------- */
 
 .auth {
     min-height: 100vh;
@@ -769,6 +784,7 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .auth-box { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
 .auth-box form { display: flex; flex-direction: column; gap: 14px; }
 .auth-box .btn { min-height: 44px; }
+.auth-box.auth-wide { max-width: 560px; }
 .auth-langs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; font-size: 14px; }
 .auth-foot { margin-top: auto; padding-top: 12px; }
 
@@ -867,6 +883,15 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .help-toc a { padding: 10px 12px; border: 1px solid var(--panel-line); background: var(--panel); }
     .help-toc ul ul { display: none; }   /* on a phone, the main parts only */
     .help-text { padding: 16px; }
+
+    /* digest confirmation: each mail as a block, date and sender over the subject */
+    .dc-table, .dc-table tbody { display: block; }
+    .dc-table thead { display: none; }
+    .dc-table tbody tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--wb-line); background: none; }
+    .dc-table td { display: block; padding: 0; border: 0; }
+    .dc-table .dc-subject { flex-basis: 100%; font-weight: 600; }
+    .dc-buttons .btn { flex: 1 1 100%; min-height: 44px; }
+    .dc-wblist { min-height: 44px; }
 
     .adm .tab { min-height: 44px; }
     .adm-sentence select { width: 100%; min-height: 44px; }
