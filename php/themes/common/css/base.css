@@ -682,6 +682,22 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 .stats-figures dt { color: var(--muted); font-size: 13px; font-weight: 600; }
 .stats-figures dd { margin: 2px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
+/* ---- Help ------------------------------------------------------------------------ */
+
+.help { display: flex; flex-direction: column; gap: 14px; }
+.help-layout { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 20px; align-items: start; }
+.help-toc { position: sticky; top: 16px; font-size: 14px; font-weight: 600; }
+.help-toc ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.help-toc a { display: block; padding: 6px 10px; border-radius: 6px; text-decoration: none; }
+.help-toc a:hover { background: var(--panel); text-decoration: underline; }
+.help-text { padding: 22px 26px; line-height: 1.6; }
+.help-text > :first-child { margin-top: 0; }
+.help-text > :last-child { margin-bottom: 0; }
+.help-text h2 { margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--panel-line); font-size: 20px; scroll-margin-top: 16px; }
+.help-text h2:first-of-type { margin-top: 18px; }
+.help-text h3 { margin: 20px 0 6px; font-size: 16px; }
+.help-text p { margin: 0 0 12px; }
+
 /* ---- Pages shown before login: login, logout, failed login --------------- */
 
 .auth {
@@ -798,4 +814,10 @@ h2.set-label { font-size: 17px; font-weight: 700; }
 
     .stats .tab { min-height: 44px; }
     .stats-bar { width: 48px; }
+
+    .help-layout { grid-template-columns: minmax(0, 1fr); }
+    .help-toc { position: static; }
+    .help-toc ul { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .help-toc a { padding: 10px 12px; border: 1px solid var(--panel-line); background: var(--panel); }
+    .help-text { padding: 16px; }
 }

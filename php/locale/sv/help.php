@@ -530,4 +530,7 @@
     $lang['help_credits_1'] =  "<b><i>%s</i></b> skrevs av %s, som ett webbaserat e-postfiltreringssystem " .
                            "baserat på %s och %s.  Virusskanning utför med %s, %s, och %s.";
 
+    // Not translated yet.
+    $lang['heading_welcome'] = "Welcome Page";
+    $lang['help_welcome_1'] = "This page is the first page you see when logging into Maia.  It shows how many items are waiting for you in each of your mail lists, with a button to each list, and how much Maia has blocked so far.  This is where you can help fight against unwanted email.  More information about the lists can be found below. <p>It also has a simple way to select a level of protection for your email account.  These levels have been chosen by your system administrator for the needs of your own site, but it should be safe to choose \"High\" and press the button beside the levels.  Once this is done, Maia will begin to filter your email.  Look at the Settings section below for more information on how to check the exact scoring of email.";
 ?>
