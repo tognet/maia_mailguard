@@ -145,4 +145,7 @@
 
     // Links
     $lang['link_settings'] =  "Return to Your Settings Page";
+
+    // The redesigned page.
+    $lang['text_spam_level_hint'] = "From this score up, mail is spam and is handled as chosen above.";
 ?>

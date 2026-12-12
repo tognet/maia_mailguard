@@ -140,4 +140,30 @@
 
     // Links
     $lang['link_settings'] =  "Tilbake til dine innstilinger side";
+
+    // The names of this page's tabs, from this language's own headings.
+    $lang['tab_addresses'] = $lang['header_addresses'];
+    $lang['tab_misc_settings'] = $lang['header_miscellaneous'];
+    $lang['tab_change_login'] = $lang['header_login_info'];
+
+    // Not translated yet.
+    $lang['button_transport'] = "Set SMTP Transport";
+    $lang['header_add_email'] = "Add New Email Address/Alias";
+    $lang['header_transport'] = "Set SMTP Transport Host";
+    $lang['tab_domain_settings'] = "Thresholds";
+    $lang['tab_transport'] = "Domain Transport";
+    $lang['text_digest_interval'] = "Email Digest interval? (0 to deactivate, in hours)";
+    $lang['text_domain_digest_interval'] = "Default Email Digest interval? (0 to deactivate, in hours)";
+    $lang['text_domain_theme'] = "Default theme for this domain?";
+    $lang['text_invalid_transport_form'] = "Invalid form for transport request";
+    $lang['text_routing_domain'] = "Routing domain name (example.com)";
+    $lang['text_theme'] = "Theme";
+    $lang['text_transport'] = "Transport Host (format: smtp:[domain])";
+    $lang['text_transport_error'] = "Error setting transport: %s";
+    $lang['text_transport_set'] = "Transport has been updated";
+    $lang['text_truncate_email'] = "Trim email lines to: (characters)";
+    $lang['text_truncate_subject'] = "Trim non-email lines to: (characters)";
+
+    // The redesigned page. Not translated yet.
+    $lang['text_spam_level_hint'] = "From this score up, mail is spam and is handled as chosen above.";
 ?>

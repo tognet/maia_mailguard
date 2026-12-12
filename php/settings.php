@@ -125,6 +125,13 @@
          $domain_name = "";
          $domain_id ="";
     }
+    // An account's own page uses the wording of settings.php where the two
+    // files name the same string (the page's title, "settings updated"):
+    // domainsettings.php, read after it, would give a domain's wording.
+    if (!$domain_user) {
+        include "./locale/$display_language/settings.php";
+        $smarty->assign("lang", $lang);
+    }
     $smarty->assign('domain_user', $domain_user);
     $smarty->assign('domain_name', $domain_name);
     $smarty->assign('domain_id', $domain_id);
@@ -148,11 +155,28 @@
     }
     $smarty->assign('address_id', $address_id);
 
-    if (isset($_GET['tab'])) {
-        $smarty->assign('tab', $_GET['tab']);
+    // The part of the page to show. A domain's page has its thresholds,
+    // the miscellaneous settings and, for a superadministrator, its
+    // administrators and transport; an account's own page has its
+    // addresses, the miscellaneous settings and, where Maia keeps the
+    // passwords, the login. Anything else asked for gives the first.
+    if ($domain_user) {
+        $tabs = array('thresholds', 'misc');
+        if ($super && $address_id != 1) {
+            $tabs[] = 'admins';
+        }
+        if ($super) {
+            $tabs[] = 'transport';
+        }
     } else {
-        $smarty->assign('tab', 0);
+        $tabs = array('addresses', 'misc');
+        if ($auth_method == "internal") {
+            $tabs[] = 'login';
+        }
     }
+    $tab = (isset($_GET['tab']) && is_string($_GET['tab']) && in_array($_GET['tab'], $tabs, true)) ? $_GET['tab'] : $tabs[0];
+    $smarty->assign('tabs', $tabs);
+    $smarty->assign('tab', $tab);
 
     if ($address_id == 0) {  // for user addresslist display only - domains now have this set nonzero, ie, this also means domain_user == false
         $smarty->assign("auth_method", $auth_method);
@@ -419,7 +443,7 @@
                 $smarty->assign('s_q_checked', "");
                 $smarty->assign('s_d_checked', "");
             } else {
-                $smarty->assign('s_l_checked', "checked");
+                $smarty->assign('s_l_checked', "");
                 if ($row["discard_spam"] == 'Y') {
                     $smarty->assign('s_q_checked', "");
                     $smarty->assign('s_d_checked', "checked");
@@ -433,7 +457,7 @@
                 $smarty->assign('b_q_checked', "");
                 $smarty->assign('b_d_checked', "");
             } else {
-                $smarty->assign('b_l_checked', "checked");
+                $smarty->assign('b_l_checked', "");
                 if ($row["discard_banned_files"] == 'Y') {
                     $smarty->assign('b_q_checked', "");
                     $smarty->assign('b_d_checked', "checked");
@@ -447,7 +471,7 @@
                 $smarty->assign('h_q_checked', "");
                 $smarty->assign('h_d_checked', "");
             } else {
-                $smarty->assign('h_l_checked', "checked");
+                $smarty->assign('h_l_checked', "");
                 if ($row["discard_bad_headers"] == 'Y') {
                     $smarty->assign('h_q_checked', "");
                     $smarty->assign('h_d_checked', "checked");
