@@ -157,4 +157,7 @@
 
     // Links
     $lang['link_settings'] =  "メールフィルタの設定に戻る";
+
+    // The redesigned page. Not translated yet.
+    $lang['text_spam_level_hint'] = "From this score up, mail is spam and is handled as chosen above.";
 ?>
