@@ -136,9 +136,10 @@ if (isset($_POST["add"])) {
 
 } elseif (isset($_POST["delete"])) {
 
-    // The aliases ticked: as aliases[] ("virus id:alias name"), or, from
-    // the legacy themes' page, a field named after each alias (PHP turns
-    // its dots and spaces into underscores) whose value is its virus's id.
+    // The aliases ticked: as aliases[] ("virus id:alias name"), or, as the
+    // original themes' page sends them, a field named after each alias (PHP
+    // turns its dots and spaces into underscores) whose value is its
+    // virus's id.
     $ticked = array();
     if (isset($_POST["aliases"]) && is_array($_POST["aliases"])) {
         foreach ($_POST["aliases"] as $value) {
