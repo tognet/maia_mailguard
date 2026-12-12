@@ -24,7 +24,7 @@
 {/if}
 </section>
 <section class="card set-card">
-<h2>{$lang.header_install_language} <a class="set-help" href="adminhelp.php{$sid}#install_language">[?]</a></h2>
+<h2>{$lang.header_install_language} <a class="set-help" href="adminhelp.php{$sid}#install_languages">[?]</a></h2>
 {if $atleastone && $dirlist}
 {form action="xadminlanguages.php$sid" name="adminlanguages_install"}
 <div class="set-row">

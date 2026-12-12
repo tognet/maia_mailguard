@@ -1,6 +1,6 @@
 {* A domain's routing domain and SMTP transport, for a superadministrator. *}
 <section class="card set-card">
-<h2>{$lang.header_transport} <a class="set-help" href="adminhelp.php{$sid}#domain_tranport" target="_blank" rel="noopener">[?]</a></h2>
+<h2>{$lang.header_transport} <a class="set-help" href="adminhelp.php{$sid}#domain_transport" target="_blank" rel="noopener">[?]</a></h2>
 {form action="xsettings.php$sid" name="domaintransport"}
 <input type="hidden" name="domain_id" value="{$domain_id}">
 <div class="set-row">

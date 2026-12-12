@@ -97,4 +97,7 @@
     $lang['text_hint_system'] = "Settings for the whole site: mail, quarantine, reminders, statistics and paths.";
     $lang['text_hint_statistics'] = "Clear the mail, virus and SpamAssassin rule statistics.";
     $lang['text_hint_help'] = "How the administration pages work.";
+
+    // Missing from this language: in English until translated.
+    $lang['menu_themes'] = 'Themes';
 ?>
