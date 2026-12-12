@@ -114,9 +114,9 @@ if (isset($_POST["install"])) {
 
 } elseif (isset($_POST["uninstall"])) {
 
-    // The languages ticked: as languages[] (their ids), or, from the
-    // legacy themes' page, a field named after each language's code
-    // whose value is its id.
+    // The languages ticked: as languages[] (their ids), or, as the
+    // original themes' page sends them, a field named after each
+    // language's code whose value is its id.
     $ticked = array();
     if (isset($_POST["languages"]) && is_array($_POST["languages"])) {
         foreach ($_POST["languages"] as $value) {
