@@ -96,6 +96,7 @@ function find_path($path_list, $file)
     define('WARN', "warn");
     define('ERROR', "error");
     define('UPDATE', "update");
+    define('NOTE', "note");
 
 function print_row($left, $right, $err = OK)
 {
@@ -108,6 +109,10 @@ function print_row($left, $right, $err = OK)
         $status = "<b>SKIPPED</b>";
     case UPDATE:
         $color = "#DDDD00";
+        break;
+    case NOTE:
+        $color = "#DDDD00";
+        $status = "<b>NOTE</b>";
         break;
     case ERROR:
         $color = "#FE899B";
@@ -662,6 +667,60 @@ if (!function_exists("gd_info")) {
     }
 
     print_row("mcrypt", $result, $status);
+
+    // Files left from before the redesign. Ocean Surf and Desert Sand take
+    // every page from themes/common now (they have css/theme.css), and
+    // Maia no longer reads their own templates/ or code/smarty.php, so
+    // files an upgrade left there change nothing; they can be deleted.
+    // (The legacy themes keep all of theirs.)
+    $old_files = array("templates", "code/smarty.php", "css/style.css", "css/jquery-ui-1.7.1.custom.css",
+                       "css/images", "javascript");
+    $old_images = array("Add.png", "Cancel.png", "Delete.png", "admin-int.png", "bad-header.png",
+                        "banned-file.png", "blockallow.png", "blocked.jpg", "buttonbg.gif", "delete-item.png",
+                        "edit.png", "ham.png", "help.png", "highprotection.png", "logout.png",
+                        "lowprotection.png", "quarantine.png", "redgreenballs.png", "redo.png",
+                        "report-spam.png", "rescue-item.png", "settings.png", "spam.png",
+                        "square-gray-decoded.gif", "square-gray-delete.gif", "square-gray-ham.gif",
+                        "square-gray-left.gif", "square-gray-raw.gif", "square-gray-resend.gif",
+                        "square-gray-right.gif", "square-gray-spam.gif", "square-gray-sprite.png",
+                        "stats.png", "view-decoded.png", "view-raw.png", "virus.png", "welcome.png",
+                        "white-black-list.png");
+    $left = array();
+    $themes_dir = dirname(__FILE__) . "/../themes";
+    foreach ((array) glob($themes_dir . "/*", GLOB_ONLYDIR) as $theme_dir) {
+        $theme = basename($theme_dir);
+        if ($theme == "common" || !is_file($theme_dir . "/css/theme.css") || !is_dir($themes_dir . "/common/templates")) {
+            continue;   // (as theme_takes_shared_pages() in maia_db/util.php)
+        }
+        $theme_left = array();
+        foreach ($old_files as $old) {
+            if (file_exists($theme_dir . "/" . $old)) {
+                $theme_left[] = $old . (is_dir($theme_dir . "/" . $old) ? "/" : "");
+            }
+        }
+        $images = 0;
+        foreach ($old_images as $old) {
+            if (file_exists($theme_dir . "/images/" . $old)) {
+                $images++;
+            }
+        }
+        if ($images > 0) {
+            $theme_left[] = $images . " of the old icons in images/";
+        }
+        if ($theme_left) {
+            $left[] = "themes/" . htmlspecialchars($theme) . ": " . htmlspecialchars(implode(", ", $theme_left));
+        }
+    }
+    if ($left) {
+        $result = "These were left from before the redesign, probably by an upgrade copied over an " .
+                  "older Maia. They are no longer used and can be deleted (the logo images in " .
+                  "images/ are still used):<br>" . implode("<br>", $left);
+        $status = NOTE;
+    } else {
+        $result = "None left from before the redesign.";
+        $status = OK;
+    }
+    print_row("Old theme files", $result, $status);
 
     print("</table></div>\n");
 

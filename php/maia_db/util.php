@@ -256,6 +256,24 @@ function current_theme_path($user_id)
 }
 
     /*
+     * theme_takes_shared_pages(): True for a theme made for the pages all
+     *                             themes share (themes/common), which it
+     *                             styles with its css/theme.css: Ocean Surf
+     *                             and Desert Sand since the redesign. Its
+     *                             own templates/ folder and code/smarty.php
+     *                             are not used, so that files an upgrade
+     *                             left from before the redesign cannot
+     *                             bring old pages back. A theme without
+     *                             css/theme.css (the legacy themes, or one
+     *                             made in the old way) brings its own pages.
+     */
+function theme_takes_shared_pages($theme_dir)
+{
+    return is_file(rtrim($theme_dir, "/") . "/css/theme.css")
+        && is_dir(dirname(__FILE__) . "/../themes/common/templates");
+}
+
+    /*
      * theme_has_own_page(): True if the theme the logged-in account sees
      *                       brings this page itself (themes/<theme>/
      *                       templates/<template>) instead of taking the one
@@ -273,7 +291,8 @@ function theme_has_own_page($template)
     if ($path === null) {
         $path = current_theme_path(isset($uid) ? $uid : 0);
     }
-    return $path !== false && is_file(dirname(__FILE__) . "/../themes/" . $path . "/templates/" . $template);
+    $theme_dir = dirname(__FILE__) . "/../themes/" . $path;
+    return $path !== false && !theme_takes_shared_pages($theme_dir) && is_file($theme_dir . "/templates/" . $template);
 }
 
     /*

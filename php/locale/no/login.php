@@ -84,4 +84,7 @@
 
     // Buttons
     $lang['button_login'] =  "Logg inn";
+
+    // Missing from this language: in English until translated.
+    $lang['about'] = 'A Virus and Spam Management Solution for Email';
 ?>

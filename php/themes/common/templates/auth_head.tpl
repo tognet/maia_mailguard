@@ -1,6 +1,8 @@
 <!DOCTYPE html>
-{* The top of the pages shown before login: login, logout and failed login.
-   They end with auth_foot.tpl. *}
+{* The top of the pages shown before login: login, logout, failed login
+   and the first-run setup. They end with auth_foot.tpl.
+       {include file="auth_head.tpl" wide=true}
+   gives a wider column, for a form with long labels. *}
 <html lang="{$display_language|escape:'html':'UTF-8'}">
 <head>
 <meta charset="{$html_charset}">
@@ -18,4 +20,4 @@
 <h1 class="auth-title">{$banner_title|escape:'html':'UTF-8'}</h1>
 <p class="auth-about">{$lang.about}</p>
 </div>
-<main class="auth-box">
+<main class="auth-box{if isset($wide) && $wide} auth-wide{/if}">
