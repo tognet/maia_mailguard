@@ -1,7 +1,8 @@
 name: copies
 
-# Checks that the copies of maiad and of Maia's scripts kept for each
-# platform (linux/, freebsd/, files/ and maia_scripts/) say the same thing,
+# Checks that the copies of maiad, of Maia's scripts and of the installers'
+# shared messages kept for each platform (linux/, freebsd/, files/ and
+# maia_scripts/) say the same thing,
 # apart from the paths that differ between Linux and FreeBSD. A fix made to
 # one copy and not to the others fails here. See tests/check-copies.sh,
 # which can also be run by hand.
@@ -18,6 +19,8 @@ on:
       - 'maia_scripts/**'
       - 'linux/maia_scripts/**'
       - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
       - 'tests/check-copies.sh'
       - '.github/workflows/copies.yml'
   push:
@@ -29,6 +32,8 @@ on:
       - 'maia_scripts/**'
       - 'linux/maia_scripts/**'
       - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
       - 'tests/check-copies.sh'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
