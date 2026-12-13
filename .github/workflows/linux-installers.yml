@@ -17,7 +17,7 @@ name: linux-installers
 # pull requests into maiad-hardening and pushes to it. A change to one
 # installer tests that installer; a change to what they share (linux/scripts,
 # linux/extras, linux/etc, linux/cfg_tpl, tests/linux, this file) tests them
-# all. A run started by hand tests one installer, or all.
+# all. A run started by hand tests the installers named for it, or all.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -44,10 +44,11 @@ on:
   workflow_dispatch:
     inputs:
       installer:
-        description: Installer to test
-        type: choice
-        options: ['all', 'almalinux-9', 'almalinux-10', 'arch', 'centos-10', 'debian-11',
-                  'debian-12', 'debian-13', 'fedora-42', 'rocky-9', 'rocky-10', 'ubuntu-24']
+        description: >-
+          Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
+          centos-10 debian-11 debian-12 debian-13 fedora-42 rocky-9 rocky-10
+          ubuntu-24), or all
+        type: string
         default: 'all'
 
 permissions:
@@ -78,7 +79,17 @@ jobs:
         run: |
           all="almalinux-9 almalinux-10 arch centos-10 debian-11 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
           if [ "$EVENT" = workflow_dispatch ]; then
-            if [ "$CHOSEN" = all ]; then list=$all; else list=$CHOSEN; fi
+            if [ "$CHOSEN" = all ]; then
+              list=$all
+            else
+              list=
+              for installer in $CHOSEN; do
+                case " $all " in
+                  *" $installer "*) list="$list $installer" ;;
+                  *) echo "::error::there is no tested installer named $installer"; exit 1 ;;
+                esac
+              done
+            fi
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             echo "what changed is not known: every installer is tested"
             list=$all
