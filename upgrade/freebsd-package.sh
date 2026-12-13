@@ -97,14 +97,15 @@ package_remove() {
             cp -Rp "$d" "$backup/files$d"
         fi
     done
-    # what it depends on stays
+    # what it depends on stays: each one installed only for the package is
+    # marked as wanted (the list is in the backup folder)
     : >"$backup/packages-marked.txt"
-    pkg query '%dn' maia | while read -r dep; do
+    for dep in $(pkg query '%dn' maia); do
         if [ "$(pkg query '%a' "$dep" 2>/dev/null)" = 1 ]; then
-            pkg set -y -A 0 "$dep" >/dev/null && echo "$dep" >>"$backup/packages-marked.txt"
+            pkg set -y -A 0 "$dep" </dev/null >/dev/null && echo "$dep" >>"$backup/packages-marked.txt"
         fi
     done
-    ok "the packages it depends on are marked as wanted ($(wc -l <"$backup/packages-marked.txt" | tr -d ' ') were not)"
+    ok "the $pkg_deps_count packages it depends on are marked as wanted ($(wc -l <"$backup/packages-marked.txt" | tr -d ' ') of them had been installed only for it)"
     if ! pkg delete -y maia; then
         fail "pkg delete maia failed"
         return 1

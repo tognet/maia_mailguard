@@ -472,8 +472,12 @@ fi
 echo "  - whatever is replaced is copied first to $backup,"
 echo "    where rollback.sh puts it back"
 [ -n "$daemon_user" ] && echo "  - the daemon account $daemon_user and its home stay as they are"
-echo "Packages are not installed or updated: configtest.pl, at the end, reports anything"
-echo "this version needs that is missing."
+if [ "$from_package" = 1 ]; then
+    echo "configtest.pl, at the end, reports anything this version needs that is missing."
+else
+    echo "Packages are not installed or updated: configtest.pl, at the end, reports anything"
+    echo "this version needs that is missing."
+fi
 if [ "$UNATTENDED" != 1 ] && ! confirm "Upgrade now? (y/N)"; then
     fail "nothing was changed"
     exit 1

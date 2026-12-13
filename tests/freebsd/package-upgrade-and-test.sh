@@ -125,7 +125,11 @@ else
     exit 1
 fi
 # what it depends on, as if pkg had installed it for the package
-for d in postfix clamav spamassassin; do pkg set -y -A 1 "$d" >/dev/null; done
+for d in postfix clamav spamassassin; do
+    pkg set -y -A 1 "$d" </dev/null >/dev/null
+    [ "$(pkg query '%a' "$d")" = 1 ] || fail "$d could not be marked as installed for the package"
+done
+echo "postfix, clamav and spamassassin are marked as installed only for it"
 service maiad onestart >/dev/null 2>&1
 sleep 5
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs on /usr/local/etc/maia/maiad.conf" \
