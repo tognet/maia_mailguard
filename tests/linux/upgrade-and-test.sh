@@ -3,7 +3,8 @@
 # as a site would, and upgrades it with this tree's installer, unattended (see
 # docs/upgrade.txt). Then it checks what the upgrade did, tests the upgraded
 # install as install-and-test.sh tests a new one, and upgrades once more to
-# see that nothing more changes.
+# see that nothing more changes, and lastly puts the earlier version back
+# with the rollback.sh the upgrade wrote.
 #
 # For a fresh system that is thrown away afterwards, such as the container of
 # the "linux-installers" workflow. Run as root, from the top of the source
@@ -139,6 +140,19 @@ fi
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
+
+note "rollback.sh puts the earlier version back"
+sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+[ -f /var/lib/maia/maiad ] && [ ! -L /var/lib/maia/maiad ] && cmp -s /var/lib/maia/maiad /tmp/maiad.before \
+    && ok "/var/lib/maia/maiad is the earlier version's again" || fail "/var/lib/maia/maiad is not the earlier version's"
+[ ! -e /usr/local/sbin/maiad ] && ok "/usr/local/sbin/maiad, new in the upgrade, is gone" \
+    || fail "/usr/local/sbin/maiad is still there"
+[ ! -e /var/lib/maia/templates/digest.tpl.pkgnew ] && grep -q "this site's own change" /var/lib/maia/templates/digest.tpl \
+    && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
+cmp -s "$old/linux/extras/maiad.service" /etc/systemd/system/maiad.service \
+    && ok "maiad.service is the earlier version's again" || fail "maiad.service is not the earlier version's"
+for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
 
 echo
 if [ "$failures" -gt 0 ]; then

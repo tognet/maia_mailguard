@@ -3,7 +3,8 @@
 # as a site would, and upgrades it with this tree's installer, unattended (see
 # docs/upgrade.txt). Then it checks what the upgrade did, tests the upgraded
 # install as install-and-test.sh tests a new one, and upgrades once more to
-# see that nothing more changes.
+# see that nothing more changes, and lastly puts the earlier version back
+# with the rollback.sh the upgrade wrote.
 #
 # For a fresh system that is thrown away afterwards, such as the virtual
 # machine of the "freebsd" workflow. Run as root, from the top of the source
@@ -134,6 +135,17 @@ fi
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
+
+note "rollback.sh puts the earlier version back"
+sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is the earlier version's again" \
+    || fail "/usr/local/sbin/maiad is not the earlier version's"
+[ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \
+    && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
+cmp -s "$old/php/stats.php" "$web/stats.php" && ok "stats.php is the earlier version's again" \
+    || fail "stats.php is not the earlier version's"
+for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 
 echo
 if [ "$failures" -gt 0 ]; then
