@@ -8,10 +8,12 @@ name: linux-installers
 # Each system is a container of the distribution's own image with systemd
 # running in it, as on a real host (tests/linux/start-system.sh).
 #
-# Tested: almalinux-9, almalinux-10, arch, centos-10, debian-11, debian-12,
-# debian-13, fedora-42, rocky-9, rocky-10 and ubuntu-24. Not tested: rhel-9
-# and rhel-10, whose packages need a Red Hat subscription, and
-# debian-13-web-only, which installs no mail filter to send mail through.
+# Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
+# fedora-42, rocky-9, rocky-10 and ubuntu-24. Not tested: rhel-9 and rhel-10,
+# whose packages need a Red Hat subscription; debian-13-web-only, which
+# installs no mail filter to send mail through; and debian-11, whose long-term
+# support ended on 31 August 2026 and whose packages the mirrors no longer
+# all serve.
 #
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one
@@ -46,8 +48,8 @@ on:
       installer:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
-          centos-10 debian-11 debian-12 debian-13 fedora-42 rocky-9 rocky-10
-          ubuntu-24), or all
+          centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24),
+          or all
         type: string
         default: 'all'
 
@@ -77,7 +79,7 @@ jobs:
           CHOSEN: ${{ inputs.installer }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all="almalinux-9 almalinux-10 arch centos-10 debian-11 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
+          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$CHOSEN" = all ]; then
               list=$all
@@ -130,7 +132,6 @@ jobs:
             almalinux-10) image=almalinux:10 ;;
             arch)         image=archlinux:latest ;;
             centos-10)    image=quay.io/centos/centos:stream10 ;;
-            debian-11)    image=debian:11 ;;
             debian-12)    image=debian:12 ;;
             debian-13)    image=debian:13 ;;
             fedora-42)    image=fedora:42 ;;
