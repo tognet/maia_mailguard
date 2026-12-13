@@ -194,7 +194,6 @@ if (isset($_POST["submit"]) && count($wrong) > 0) {
     if (empty($new_user_id)) {
         $smarty->assign("error", "This superuser account already exists. It must be removed from the database before recreating.");
     } else {
-    $smarty->assign("created", true);
 
     // Generate a random password and assign it to the new user
     list($password, $digest) = generate_random_password();
@@ -212,6 +211,8 @@ if (isset($_POST["submit"]) && count($wrong) > 0) {
         $result = smtp_send($admin_email, $new_email, $body);
         if (strncmp($result, "2", 1) != 0) {
             $smarty->assign("error", htmlspecialchars($result, ENT_QUOTES));    // (the mail server's answer)
+        } else {
+            $smarty->assign("created", true);    // (the instructions say the login was mailed)
         }
     } else {
         $smarty->assign("error", "Unable to open newuser.tpl template file: Please check you path and permissions."); 
