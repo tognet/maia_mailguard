@@ -289,9 +289,9 @@ if (isset($_POST["upone"])
     $bad_header_lover = ($headers_destiny == "label" ? "Y" : "N");
     $discard_bad_headers = ($headers_destiny == "discard" ? "Y" : "N");
     $spam_modifies_subj = ($modify_subject == "yes" ? "Y" : "N");
-    $spam_tag_level = (double) $level1;
-    $spam_tag2_level = (double) $level2;
-    $spam_kill_level = (double) $level3;
+    $spam_tag_level = (float) $level1;
+    $spam_tag2_level = (float) $level2;
+    $spam_kill_level = (float) $level3;
 
     // Enforce tag_level <= tag2_level <= kill_level
     if ($spam_tag2_level > $spam_kill_level) {
@@ -434,8 +434,11 @@ if (isset($_POST["upone"])
         $sth->execute(array($quarantine_digest_interval, $euid));
 
     }
-    if (isset($_POST["language"])) {
-        $language = trim($_POST["language"]);
+    // Only a language Maia has: every page loads the files of the language
+    // kept here, and any other code made them stop with an error.
+    if (isset($_POST["language"]) && is_string($_POST["language"])
+        && language_or_default($_POST["language"]) == strtolower(trim($_POST["language"]))) {
+        $language = strtolower(trim($_POST["language"]));
         $sth = $dbh->prepare("UPDATE maia_users SET language = ? WHERE id = ?");
         $sth->execute(array($language, $euid));
 
