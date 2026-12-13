@@ -85,6 +85,7 @@ if (isset($smarty_path)) {
 class ThemeSmarty extends Smarty
 {
     var $_basedir = '';
+    var $_shared_pages = false;    // (see theme_takes_shared_pages())
         
     // function ThemeSmarty($theme = 'default', $spath = '') {
     function __construct($theme = 'default', $spath = '')
@@ -94,9 +95,12 @@ class ThemeSmarty extends Smarty
         // A page is looked for in the theme's own templates first, then
         // in the set shared by all themes (themes/common). A theme can
         // so replace any page, and a theme that brings every page of its
-        // own never uses the shared set.
+        // own never uses the shared set. A theme made for the shared set
+        // (it has css/theme.css: see theme_takes_shared_pages()) takes
+        // every page from it, whatever an upgrade left in its templates/.
+        $this->_shared_pages = theme_takes_shared_pages($this->_basedir);
         $template_dirs = array();
-        if (is_dir($this->_basedir.'templates')) {
+        if (!$this->_shared_pages && is_dir($this->_basedir.'templates')) {
             $template_dirs[] = $this->_basedir.'templates/';
         }
         if (is_dir(dirname(__FILE__).'/themes/common/templates')) {
@@ -119,6 +123,11 @@ class ThemeSmarty extends Smarty
     function getBaseDir()
     {
         return $this->_basedir;
+    }
+
+    function takesSharedPages()
+    {
+        return $this->_shared_pages;
     }
     function gettemplate_dir()
     {
@@ -198,8 +207,10 @@ if ($showmenu) {
         $smarty = new ThemeSmarty($path);
     }
     
+    // (not for a theme made for the shared pages: an old theme's
+    // code/smarty.php, left by an upgrade, set things only its pages used)
     $include = $smarty->getBaseDir()."code/smarty.php";
-    if(file_exists($include) && is_readable($include)) {
+    if (!$smarty->takesSharedPages() && file_exists($include) && is_readable($include)) {
         include_once $include;
     }
     
