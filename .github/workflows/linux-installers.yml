@@ -15,11 +15,18 @@ name: linux-installers
 # support ended on 31 August 2026 and whose packages the mirrors no longer
 # all serve.
 #
+# It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
+# earlier Maia on Debian 12, with the installer of that version, changes a
+# few files as a site would, upgrades it with this version's installer and
+# checks the result. See tests/linux/upgrade-and-test.sh.
+#
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one
 # installer tests that installer; a change to what they share (linux/scripts,
 # linux/extras, linux/etc, linux/cfg_tpl, tests/linux, this file) tests them
-# all. A run started by hand tests the installers named for it, or all.
+# all. The upgrade is tested when the upgrade (upgrade/), what the installers
+# share, or the Debian 12 installer changes. A run started by hand tests the
+# installers named for it, and the upgrade when "upgrade" is named, or all.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -31,6 +38,7 @@ on:
       - 'linux/etc/**'
       - 'linux/cfg_tpl/**'
       - 'tests/linux/**'
+      - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   push:
     branches: [maiad-hardening]
@@ -42,6 +50,7 @@ on:
       - 'linux/etc/**'
       - 'linux/cfg_tpl/**'
       - 'tests/linux/**'
+      - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   workflow_dispatch:
     inputs:
@@ -49,7 +58,7 @@ on:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
           centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24),
-          or all
+          and upgrade for the upgrade test; or all
         type: string
         default: 'all'
 
@@ -61,12 +70,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Which installers this run tests.
+  # Which installers this run tests, and whether it tests the upgrade.
   which:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       installers: ${{ steps.pick.outputs.installers }}
+      upgrade: ${{ steps.pick.outputs.upgrade }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -80,12 +90,18 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
+          upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$CHOSEN" = all ]; then
               list=$all
+              upgrade=true
             else
               list=
               for installer in $CHOSEN; do
+                if [ "$installer" = upgrade ]; then
+                  upgrade=true
+                  continue
+                fi
                 case " $all " in
                   *" $installer "*) list="$list $installer" ;;
                   *) echo "::error::there is no tested installer named $installer"; exit 1 ;;
@@ -93,8 +109,9 @@ jobs:
               done
             fi
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
-            echo "what changed is not known: every installer is tested"
+            echo "what changed is not known: every installer, and the upgrade, are tested"
             list=$all
+            upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
             if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|\.github/workflows/linux-installers\.yml$)'; then
@@ -108,9 +125,13 @@ jobs:
                 fi
               done
             fi
+            if echo "$changed" | grep -q -E '^(upgrade/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|installers/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+              upgrade=true
+            fi
           fi
-          echo "tested: ${list:-none}"
+          echo "tested: ${list:-none}; the upgrade: $upgrade"
           echo "installers=$(printf '%s\n' $list | jq -R . | jq -s -c 'map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+          echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
 
   install:
     needs: which
@@ -144,3 +165,27 @@ jobs:
 
       - name: Install with installers/${{ matrix.installer }}.sh, then send mail through it
         run: docker exec -w /root/maia maia-test bash tests/linux/install-and-test.sh "${{ matrix.installer }}"
+
+  upgrade:
+    needs: which
+    if: ${{ needs.which.outputs.upgrade == 'true' }}
+    name: upgrade (debian-12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The earlier version: einheit's master just before maiad moved to
+      # /usr/local/sbin, with an installer that has no unattended mode.
+      UPGRADE_FROM: 6225f220227f03b3731d11ce04546a3ff15efe5b
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The earlier version's source tree
+        run: mkdir upgrade-from && git archive "$UPGRADE_FROM" | tar -x -C upgrade-from
+
+      - name: A fresh Debian 12, with systemd
+        run: bash tests/linux/start-system.sh debian:12
+
+      - name: Install the earlier version, upgrade it, and test the upgrade
+        run: docker exec -w /root/maia maia-test bash tests/linux/upgrade-and-test.sh upgrade-from debian-12

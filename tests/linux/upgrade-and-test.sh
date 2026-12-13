@@ -1,0 +1,148 @@
+#!/bin/bash
+# Installs an earlier Maia with its own installer, changes a few of its files
+# as a site would, and upgrades it with this tree's installer, unattended (see
+# docs/upgrade.txt). Then it checks what the upgrade did, tests the upgraded
+# install as install-and-test.sh tests a new one, and upgrades once more to
+# see that nothing more changes.
+#
+# For a fresh system that is thrown away afterwards, such as the container of
+# the "linux-installers" workflow. Run as root, from the top of the source
+# tree, naming the earlier version's source tree and the installer:
+#
+#   bash tests/linux/upgrade-and-test.sh OLD-TREE [debian-12]
+#
+# The workflow unpacks OLD-TREE from git, at the commit it names.
+set -u
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+[ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+old=${1:?"name the earlier version's source tree"}
+installer=${2:-debian-12}
+[ -f "$old/installers/$installer.sh" ] || { echo "$old has no installers/$installer.sh" >&2; exit 2; }
+new=$(pwd)
+
+host=mx
+domain=maia.test
+fqdn=$host.$domain
+password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+backups() { ls -d /var/backups/maia-upgrade-* 2>/dev/null | wc -l; }
+
+note "the earlier version: installers/$installer.sh from $old"
+cd "$old" || exit 2
+if grep -q MAIA_INSTALL_UNATTENDED linux/scripts/get-info.sh; then
+    cat >installer.tmpl <<TMPL
+HOST=$host
+FQDN=$fqdn
+DOMAIN=$domain
+DBSERVER=localhost
+DBUSER=maia
+DBNAME=maia
+MAIAPASS=$password
+WEBSRV=$fqdn
+DB_INSTALL
+TMPL
+    MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/old-install.log 2>&1
+else
+    # Its answers, in the order it asks: Enter to start; a local database
+    # server, its name, account and password; no relay host; Continue;
+    # Enter to proceed; and Enter for anything else.
+    printf '\ny\n\n\n%s\n\n\n\n\n\n\n\n' "$password" \
+        | bash "installers/$installer.sh" >/tmp/old-install.log 2>&1
+fi
+status=$?
+cd "$new" || exit 2
+tail -n 30 /tmp/old-install.log | cut -c1-200
+if [ "$status" = 0 ] && [ -f /etc/maia/maiad.conf ] && [ -f /var/www/html/maia/config.php ]; then
+    ok "the earlier version is installed"
+else
+    fail "the earlier version's installer stopped with status $status"
+    exit 1
+fi
+systemctl is-active -q maiad && ok "its maiad runs" || fail "its maiad does not run"
+
+note "changes a site would make"
+echo "<!-- this site's own change -->" >>/var/lib/maia/templates/digest.tpl
+theme_file=themes/ocean_surf/templates/login.tpl
+echo "<!-- this site's own change -->" >>"/var/www/html/maia/$theme_file"
+echo "# this site's own setting" >>/etc/maia/maia.conf
+echo "changed digest.tpl, $theme_file and maia.conf"
+
+note "without UPGRADE in installer.tmpl, the upgrade stops and changes nothing"
+cp /usr/local/sbin/maiad /tmp/maiad.before 2>/dev/null || cp /var/lib/maia/maiad /tmp/maiad.before
+: >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/no-upgrade.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' /tmp/no-upgrade.log
+if [ "$(backups)" = 0 ] && cmp -s "$(readlink -f /var/lib/maia/maiad)" /tmp/maiad.before; then
+    ok "nothing was changed"
+else
+    fail "something was changed"
+fi
+
+note "the upgrade"
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+cat /tmp/upgrade.log
+backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
+
+note "what the upgrade did"
+cmp -s linux/maiad /usr/local/sbin/maiad && ok "/usr/local/sbin/maiad is this version's" \
+    || fail "/usr/local/sbin/maiad is not this version's"
+[ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ] && ok "/var/lib/maia/maiad is a link to it" \
+    || fail "/var/lib/maia/maiad is not a link to /usr/local/sbin/maiad: $(ls -l /var/lib/maia/maiad)"
+cmp -s linux/extras/maiad.service /etc/systemd/system/maiad.service \
+    && ok "maiad.service, as shipped before, is this version's now" || fail "maiad.service was not replaced"
+differ=0
+for f in linux/maia_scripts/*; do cmp -s "$f" "/var/lib/maia/scripts/$(basename "$f")" || differ=$((differ + 1)); done
+[ "$differ" = 0 ] && ok "every script is this version's" || fail "$differ scripts are not this version's"
+for f in maia_templates/*.tpl; do
+    t=/var/lib/maia/templates/$(basename "$f")
+    [ "$t" = /var/lib/maia/templates/digest.tpl ] && continue
+    cmp -s "$f" "$t" && ok "$t is this version's" || fail "$t is not this version's"
+done
+grep -q "this site's own change" /var/lib/maia/templates/digest.tpl \
+    && cmp -s maia_templates/digest.tpl /var/lib/maia/templates/digest.tpl.pkgnew \
+    && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" \
+    || fail "the changed digest.tpl is not kept with a .pkgnew"
+grep -q "this site's own change" "/var/www/html/maia/$theme_file" \
+    && cmp -s "php/$theme_file" "/var/www/html/maia/$theme_file.pkgnew" \
+    && ok "the changed $theme_file is kept, with a .pkgnew" || fail "the changed $theme_file is not kept with a .pkgnew"
+[ -s "$backup/diffs/var/lib/maia/templates/digest.tpl.diff" ] && ok "the difference for digest.tpl is saved" \
+    || fail "no difference saved for digest.tpl"
+cmp -s php/login.php /var/www/html/maia/login.php && ok "the web interface's code is this version's" \
+    || fail "login.php is not this version's"
+grep -q "this site's own setting" /etc/maia/maia.conf && ok "maia.conf is unchanged" || fail "maia.conf was changed"
+[ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
+systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
+
+note "the upgraded install, tested as a new one is"
+MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer" || fail "install-and-test.sh found problems, above"
+
+note "upgrading again changes nothing"
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-again.log 2>&1; then
+    ok "the second upgrade ran to its end"
+else
+    fail "the second upgrade stopped with status $?"
+fi
+sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
+grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
+    && ok "nothing was changed" || fail "the second upgrade changed something"
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "$failures check(s) failed upgrading with installers/$installer.sh"
+    exit 1
+fi
+echo "all checks passed upgrading with installers/$installer.sh"

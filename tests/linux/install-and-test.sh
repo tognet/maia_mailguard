@@ -10,6 +10,9 @@
 #   bash tests/linux/install-and-test.sh [debian-12|rocky-9|arch|...]
 #
 # Needs python3 besides what the installer brings.
+#
+# With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
+# there: tests/linux/upgrade-and-test.sh tests an upgraded one so.
 set -u
 
 failures=0
@@ -55,8 +58,13 @@ domain=maia.test
 fqdn=$host.$domain
 password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 
-note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
-cat >installer.tmpl <<TMPL
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    # tests/linux/upgrade-and-test.sh: the install is there already, upgraded
+    note "$(. /etc/os-release; echo "$PRETTY_NAME"): the install that is here"
+    password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /etc/maia/maia.conf)
+else
+    note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
+    cat >installer.tmpl <<TMPL
 HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
@@ -67,18 +75,19 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
-if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install.log 2>&1; then
-    ok "the installer ran to its end"
-else
-    fail "the installer stopped with status $?"
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install.log 2>&1; then
+        ok "the installer ran to its end"
+    else
+        fail "the installer stopped with status $?"
+    fi
+    echo "--- what the installer reported as a problem"
+    grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
+        | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60
+    echo "--- the installer's output, without the package managers' progress"
+    grep -v -E -e '^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up|Processing triggers|Reading|Building|Downloading|Installing|Verifying|Running scriptlet|Complete!|Dependencies resolved|Transaction|Upgrading|Cleanup|  Installing|  Verifying|  Running|  Preparing|  Cleanup)' \
+        -e '^\(Reading database' -e '^$' -e '^-->' -e '^\[' /tmp/install.log | cut -c1-240 | tail -n 150
+    echo "--- end of the installer's output"
 fi
-echo "--- what the installer reported as a problem"
-grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
-    | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60
-echo "--- the installer's output, without the package managers' progress"
-grep -v -E -e '^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up|Processing triggers|Reading|Building|Downloading|Installing|Verifying|Running scriptlet|Complete!|Dependencies resolved|Transaction|Upgrading|Cleanup|  Installing|  Verifying|  Running|  Preparing|  Cleanup)' \
-    -e '^\(Reading database' -e '^$' -e '^-->' -e '^\[' /tmp/install.log | cut -c1-240 | tail -n 150
-echo "--- end of the installer's output"
 
 note "what the installer left behind"
 for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf \
@@ -100,6 +109,8 @@ else
 fi
 if command -v 7zz >/dev/null || command -v 7z >/dev/null || command -v 7za >/dev/null; then
     ok "7-Zip is installed"
+elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    echo "7-Zip is not installed: the version upgraded from did not install it, and an upgrade installs no packages"
 else
     fail "7-Zip is not installed"
 fi

@@ -10,6 +10,9 @@
 #   sh tests/freebsd/install-and-test.sh
 #
 # Needs python3 besides what the installer brings.
+#
+# With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
+# there: tests/freebsd/upgrade-and-test.sh tests an upgraded one so.
 set -u
 
 failures=0
@@ -43,8 +46,13 @@ domain=maia.test
 fqdn=$host.$domain
 password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 
-note "FreeBSD $release: $installer, unattended"
-cat >installer.tmpl <<TMPL
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    # tests/freebsd/upgrade-and-test.sh: the install is there already, upgraded
+    note "FreeBSD $release: the install that is here"
+    password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /usr/local/etc/maia-mailguard/maia.conf)
+else
+    note "FreeBSD $release: $installer, unattended"
+    cat >installer.tmpl <<TMPL
 HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
@@ -55,15 +63,16 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
-if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
-    ok "the installer ran to its end"
-else
-    fail "the installer stopped with status $?"
+    if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
+        ok "the installer ran to its end"
+    else
+        fail "the installer stopped with status $?"
+    fi
+    echo "--- the installer's output, without pkg's progress"
+    grep -v -e '^\[[0-9]*/[0-9]*\]' -e '^Fetching ' -e '^Extracting ' -e '^Installing ' -e '^Checking integrity' \
+        -e '^Proceed with ' -e '^$' /tmp/install.log | cut -c1-240 | tail -n 400
+    echo "--- end of the installer's output"
 fi
-echo "--- the installer's output, without pkg's progress"
-grep -v -e '^\[[0-9]*/[0-9]*\]' -e '^Fetching ' -e '^Extracting ' -e '^Installing ' -e '^Checking integrity' \
-    -e '^Proceed with ' -e '^$' /tmp/install.log | cut -c1-240 | tail -n 400
-echo "--- end of the installer's output"
 
 note "what the installer left behind"
 pkg info -x '^mysql|^mariadb|^php[0-9]+-[0-9]|^apache24|^postfix|^clamav|^spamassassin|^perl5|^7-zip|^unrar|^rar-' 2>/dev/null \
