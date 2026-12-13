@@ -3046,9 +3046,9 @@ sub maia_connect() {
 sub maia_disconnect($) {
     my($dbh) = @_;
 
-    # When maia_connect() failed, no connection was made, so there is none to
-    # close. And a connection that broke must not stop the message's answer
-    # from going out.
+    # When maia_connect() failed,
+    # no connection was made, so there is none to close. And a connection
+    # that broke must not stop the message's answer from going out.
     return  if !defined($dbh);
     do_log(3, "Maia: [disconnect] Disconnecting from SQL database");
     eval { $dbh->disconnect(); 1 }
