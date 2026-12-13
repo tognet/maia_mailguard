@@ -41,9 +41,15 @@ export PATH
 # set selinux to warn mode
 setenforce 0
 
+# EPEL and CRB hold packages Maia needs, ClamAV, 7-Zip and several Perl
+# modules among them; a fresh AlmaLinux has neither enabled
+yum install -y epel-release dnf-plugins-core
+dnf config-manager --set-enabled crb
+
 stage "Installing the base packages"
 # basic dependencies - 
-yum install -y curl wget make gcc sudo net-tools less which rsync git
+# (--allowerasing: a minimal install has curl-minimal, which curl replaces)
+yum install -y --allowerasing curl wget make gcc sudo net-tools less which rsync git
 
 # get the info, write params to file
 get-info.sh || exit 1
@@ -122,6 +128,7 @@ cpanm Crypt::Blowfish
 
 
 stage "Installing ClamAV"
+# clamav 
 yum install -y clamav 
 yum install -y clamav-update 
 yum install -y clamav-data 
@@ -129,6 +136,10 @@ yum install -y clamav-server
 
 cp -a /etc/clamd.d/scan.conf /etc/clamd.d/scan.conf-`date +%F`
 cp ${OS}/extras/scan.conf-rocky-9 /etc/clamd.d/scan.conf
+# scan.conf puts clamd's socket in /run/clamav, which nothing else makes;
+# /run is emptied at every boot, so systemd makes it each time
+echo 'd /run/clamav 0755 clamscan virusgroup -' > /etc/tmpfiles.d/clamd-maia.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/clamd-maia.conf
 
 yum install -y httpd httpd-tools
 systemctl enable httpd
@@ -173,7 +184,10 @@ yum install -y p7zip p7zip-plugins || warn "7-Zip not found"
 stage "Installing maiad's helper programs"
 # maiad helpers
 #yum install -y arc
-yum install -y arj cabextract cpio lzop unzoo
+yum install -y arj cabextract cpio lzop
+# unzoo is not packaged for every release; on a line of its own, so that
+# the others are installed without it
+yum install -y unzoo
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
@@ -190,7 +204,7 @@ cp -r php/* /var/www/html/maia
 # enable services
 systemctl enable maiad.service
 systemctl enable clamd@scan.service
-systemctl enable freshclam.service
+systemctl enable clamav-freshclam.service
 
 # install mysql client to begin with - 
 yum install -y mariadb 
@@ -298,7 +312,7 @@ systemctl restart httpd
 
 # fix up Mail_mimeDecode
 stage "Fixing up Mail_mimeDecode"
-fixup-Mail_mimeDecode.sh /usr/share/pear/Mail
+${OS}/scripts/fixup-Mail_mimeDecode.sh /usr/share/pear/Mail
 supply-mcrypt.sh /usr/share/pear
 
 ok "stage 2 complete"
