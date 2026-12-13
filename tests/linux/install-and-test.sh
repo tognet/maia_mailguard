@@ -111,19 +111,26 @@ else
     fail "the maia account cannot log in to the database"
 fi
 
-# clamd's unit: whichever of the names the distributions use the installer
-# enabled (clamd@scan on Rocky Linux 9, clamd on the EL 10 systems,
-# clamav-daemon on Debian, Ubuntu and Arch).
+# clamd's unit, by whichever of the distributions' names for it is running,
+# or else set to start at boot: clamd@scan on Rocky Linux 9, clamd on the
+# EL 10 systems, clamav-daemon on Debian, Ubuntu and Arch.
 clamd_unit=
 for unit in clamd@scan clamd clamav-daemon; do
-    if [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ]; then clamd_unit=$unit; break; fi
+    if systemctl -q is-active "$unit" 2>/dev/null; then clamd_unit=$unit; break; fi
 done
 if [ -z "$clamd_unit" ]; then
-    fail "the installer enabled none of clamd@scan, clamd and clamav-daemon"
+    for unit in clamd@scan clamd clamav-daemon; do
+        case "$(systemctl is-enabled "$unit" 2>/dev/null)" in
+            enabled|enabled-runtime|static|indirect|alias) clamd_unit=$unit; break ;;
+        esac
+    done
+fi
+if [ -z "$clamd_unit" ]; then
+    fail "none of clamd@scan, clamd and clamav-daemon is running or set to start"
     clamd_unit=clamav-daemon
     [ "$family" = rhel ] && clamd_unit=clamd@scan
 fi
-echo "clamd's unit: $clamd_unit"
+echo "clamd's unit: $clamd_unit ($(systemctl is-enabled "$clamd_unit" 2>&1) at boot)"
 
 # ClamAV: freshclam needs the Internet and is sometimes refused. Without its
 # signatures, a signature for the EICAR test file alone lets clamd start,

@@ -36,13 +36,19 @@ case "$image" in
         echo "no recipe for $image" >&2; exit 2 ;;
 esac
 
-docker build -q -t maia-test-system - <<DOCKERFILE
+# Quiet, unless preparing the image fails: then what the package manager said.
+if ! docker build --progress=plain -t maia-test-system - >/tmp/maia-test-system.log 2>&1 <<DOCKERFILE
 FROM $image
 ENV container=docker
 RUN $prepare
 STOPSIGNAL SIGRTMIN+3
 CMD ["$init"]
 DOCKERFILE
+then
+    tail -n 40 /tmp/maia-test-system.log
+    echo "the system could not be prepared from $image" >&2
+    exit 1
+fi
 
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --hostname "$hostname" \
