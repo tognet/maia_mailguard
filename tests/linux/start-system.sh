@@ -24,9 +24,14 @@ case "$image" in
                    systemd systemd-sysv dbus python3 procps ca-certificates \
             && apt-get clean"
         init=/sbin/init ;;
-    *rocky*|*alma*|*rhel*)
+    *rocky*|*alma*|*rhel*|*centos*|fedora:*)
         prepare="dnf -y install systemd python3 procps-ng hostname && dnf clean all"
         init=/usr/sbin/init ;;
+    archlinux:*)
+        # An Arch system is kept up to date as a whole; the image's package
+        # lists are old by the time it is used.
+        prepare="pacman -Syu --noconfirm systemd python procps-ng inetutils && pacman -Scc --noconfirm"
+        init=/usr/lib/systemd/systemd ;;
     *)
         echo "no recipe for $image" >&2; exit 2 ;;
 esac

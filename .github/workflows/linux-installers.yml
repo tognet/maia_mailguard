@@ -1,24 +1,29 @@
 name: linux-installers
 
-# Installs Maia Mailguard on a fresh Debian 12, Debian 13, Ubuntu 24.04 and
-# Rocky Linux 9 with the installer for each, unattended, and sends mail
-# through it: clean, spam, and the EICAR test file plain and in ZIP and 7z
-# archives. See tests/linux/install-and-test.sh.
+# Installs Maia Mailguard with a Linux installer, unattended, on a fresh
+# system of its distribution, and sends mail through it: clean, spam, and the
+# EICAR test file plain and in ZIP and 7z archives. See
+# tests/linux/install-and-test.sh.
 #
 # Each system is a container of the distribution's own image with systemd
 # running in it, as on a real host (tests/linux/start-system.sh).
 #
-# Only changes to the Linux installers and the files they install from start
-# it: pull requests into maiad-hardening and pushes to it. A run started by
-# hand tests one installer, or all.
+# Tested: almalinux-9, almalinux-10, arch, centos-10, debian-11, debian-12,
+# debian-13, fedora-42, rocky-9, rocky-10 and ubuntu-24. Not tested: rhel-9
+# and rhel-10, whose packages need a Red Hat subscription, and
+# debian-13-web-only, which installs no mail filter to send mail through.
+#
+# Only changes to the Linux installers and the files they share start it:
+# pull requests into maiad-hardening and pushes to it. A change to one
+# installer tests that installer; a change to what they share (linux/scripts,
+# linux/extras, linux/etc, linux/cfg_tpl, tests/linux, this file) tests them
+# all. A run started by hand tests one installer, or all.
 on:
   pull_request:
     branches: [maiad-hardening]
     paths:
-      - 'installers/debian-12.sh'
-      - 'installers/debian-13.sh'
-      - 'installers/ubuntu-24.sh'
-      - 'installers/rocky-9.sh'
+      - 'installers/*.sh'
+      - '!installers/freebsd-*.sh'
       - 'linux/scripts/**'
       - 'linux/extras/**'
       - 'linux/etc/**'
@@ -28,10 +33,8 @@ on:
   push:
     branches: [maiad-hardening]
     paths:
-      - 'installers/debian-12.sh'
-      - 'installers/debian-13.sh'
-      - 'installers/ubuntu-24.sh'
-      - 'installers/rocky-9.sh'
+      - 'installers/*.sh'
+      - '!installers/freebsd-*.sh'
       - 'linux/scripts/**'
       - 'linux/extras/**'
       - 'linux/etc/**'
@@ -43,7 +46,8 @@ on:
       installer:
         description: Installer to test
         type: choice
-        options: ['all', 'debian-12', 'debian-13', 'ubuntu-24', 'rocky-9']
+        options: ['all', 'almalinux-9', 'almalinux-10', 'arch', 'centos-10', 'debian-11',
+                  'debian-12', 'debian-13', 'fedora-42', 'rocky-9', 'rocky-10', 'ubuntu-24']
         default: 'all'
 
 permissions:
@@ -54,26 +58,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which installers this run tests.
+  which:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      installers: ${{ steps.pick.outputs.installers }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The installers to test
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          CHOSEN: ${{ inputs.installer }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          all="almalinux-9 almalinux-10 arch centos-10 debian-11 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$CHOSEN" = all ]; then list=$all; else list=$CHOSEN; fi
+          elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
+            echo "what changed is not known: every installer is tested"
+            list=$all
+          else
+            echo "changed:"; echo "$changed" | sed 's/^/  /'
+            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|\.github/workflows/linux-installers\.yml$)'; then
+              echo "something every installer uses changed: every installer is tested"
+              list=$all
+            else
+              list=
+              for installer in $all; do
+                if echo "$changed" | grep -q -x "installers/$installer.sh"; then
+                  list="$list $installer"
+                fi
+              done
+            fi
+          fi
+          echo "tested: ${list:-none}"
+          echo "installers=$(printf '%s\n' $list | jq -R . | jq -s -c 'map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
   install:
+    needs: which
+    if: ${{ needs.which.outputs.installers != '[]' }}
     name: ${{ matrix.installer }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # A run started by hand tests only the installer chosen for it,
-        # unless that is "all".
-        installer: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.installer != 'all') && format('["{0}"]', inputs.installer) || '["debian-12", "debian-13", "ubuntu-24", "rocky-9"]') }}
+        installer: ${{ fromJSON(needs.which.outputs.installers) }}
     steps:
       - uses: actions/checkout@v5
 
       - name: A fresh system for installers/${{ matrix.installer }}.sh, with systemd
         run: |
           case "${{ matrix.installer }}" in
-            debian-12) image=debian:12 ;;
-            debian-13) image=debian:13 ;;
-            ubuntu-24) image=ubuntu:24.04 ;;
-            rocky-9)   image=rockylinux/rockylinux:9 ;;
+            almalinux-9)  image=almalinux:9 ;;
+            almalinux-10) image=almalinux:10 ;;
+            arch)         image=archlinux:latest ;;
+            centos-10)    image=quay.io/centos/centos:stream10 ;;
+            debian-11)    image=debian:11 ;;
+            debian-12)    image=debian:12 ;;
+            debian-13)    image=debian:13 ;;
+            fedora-42)    image=fedora:42 ;;
+            rocky-9)      image=rockylinux/rockylinux:9 ;;
+            rocky-10)     image=rockylinux/rockylinux:10 ;;
+            ubuntu-24)    image=ubuntu:24.04 ;;
+            *) echo "no image for ${{ matrix.installer }}"; exit 1 ;;
           esac
           bash tests/linux/start-system.sh "$image"
 
