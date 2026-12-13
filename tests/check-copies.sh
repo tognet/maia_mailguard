@@ -1,12 +1,13 @@
 #!/bin/bash
-# Checks that the copies of maiad and of Maia's scripts kept for each
-# platform say the same thing.
+# Checks that the copies of maiad, of Maia's scripts and of the installers'
+# shared messages kept for each platform say the same thing.
 #
-# maiad and the scripts in maia_scripts/ exist in several copies:
+# These exist in several copies:
 #
 #   linux/maiad           files/maiad           freebsd/sbin/maiad
 #   maia_scripts/*        linux/maia_scripts/*  freebsd/maia_scripts/*
 #   freebsd/sbin/configtest.pl (a copy of freebsd/maia_scripts/configtest.pl)
+#   linux/scripts/installer-lib.sh  freebsd/scripts/installer-lib.sh
 #
 # A fix made to one copy has to be made to the others. This script finds
 # the copies that differ. Before comparing, it maps what is meant to
@@ -96,6 +97,10 @@ for platform in linux freebsd; do
     done
 done
 same freebsd/maia_scripts/configtest.pl freebsd/sbin/configtest.pl
+
+echo
+echo "=== the installers' shared messages"
+same linux/scripts/installer-lib.sh freebsd/scripts/installer-lib.sh
 
 echo
 echo "=== lines only one platform has"

@@ -7,7 +7,7 @@
 # Apache, and creates a database and an account. Run as root, from the top of
 # the source tree, naming the installer or letting /etc/os-release pick it:
 #
-#   bash tests/linux/install-and-test.sh [debian-12|debian-13|ubuntu-24|rocky-9]
+#   bash tests/linux/install-and-test.sh [debian-12|rocky-9|arch|...]
 #
 # Needs python3 besides what the installer brings.
 set -u
@@ -38,16 +38,16 @@ if [ $# -gt 0 ]; then
 else
     . /etc/os-release
     case "$ID" in
-        debian) installer=debian-${VERSION_ID%%.*} ;;
-        ubuntu) installer=ubuntu-${VERSION_ID%%.*} ;;
-        rocky)  installer=rocky-${VERSION_ID%%.*} ;;
+        arch)   installer=arch ;;
         *)      installer=$ID-${VERSION_ID%%.*} ;;
     esac
 fi
 [ -f "installers/$installer.sh" ] || { echo "there is no installer installers/$installer.sh" >&2; exit 2; }
 case "$installer" in
-    rocky-*) family=rhel;   clamd_unit=clamd@scan;    clamd_group=virusgroup; web_user=apache ;;
-    *)       family=debian; clamd_unit=clamav-daemon; clamd_group=clamav;     web_user=www-data ;;
+    rocky-*|almalinux-*|centos-*|rhel-*|fedora-*)
+             family=rhel;   clamd_group=virusgroup; web_user=apache ;;
+    arch)    family=arch;   clamd_group=clamav;     web_user=http ;;
+    *)       family=debian; clamd_group=clamav;     web_user=www-data ;;
 esac
 
 host=mx
@@ -110,6 +110,27 @@ if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" ma
 else
     fail "the maia account cannot log in to the database"
 fi
+
+# clamd's unit, by whichever of the distributions' names for it is running,
+# or else set to start at boot: clamd@scan on Rocky Linux 9, clamd on the
+# EL 10 systems, clamav-daemon on Debian, Ubuntu and Arch.
+clamd_unit=
+for unit in clamd@scan clamd clamav-daemon; do
+    if systemctl -q is-active "$unit" 2>/dev/null; then clamd_unit=$unit; break; fi
+done
+if [ -z "$clamd_unit" ]; then
+    for unit in clamd@scan clamd clamav-daemon; do
+        case "$(systemctl is-enabled "$unit" 2>/dev/null)" in
+            enabled|enabled-runtime|static|indirect|alias) clamd_unit=$unit; break ;;
+        esac
+    done
+fi
+if [ -z "$clamd_unit" ]; then
+    fail "none of clamd@scan, clamd and clamav-daemon is running or set to start"
+    clamd_unit=clamav-daemon
+    [ "$family" = rhel ] && clamd_unit=clamd@scan
+fi
+echo "clamd's unit: $clamd_unit ($(systemctl is-enabled "$clamd_unit" 2>&1) at boot)"
 
 # ClamAV: freshclam needs the Internet and is sometimes refused. Without its
 # signatures, a signature for the EICAR test file alone lets clamd start,
