@@ -49,7 +49,7 @@ jobs:
             perl -e 'print "perl $^V\n"'
             cat /etc/installurl
             ls /etc/rc.d | tr '\n' ' '; echo
-            id _smtpd _clamav _spamd _mysql www 2>&1
+            for u in _smtpd _clamav _spamd _mysql www; do id "$u" || true; done
             url="$(cat /etc/installurl)/$(uname -r)/packages/$(machine -a)/index.txt"
             ftp -o openbsd-index.txt "$url"
             wc -l openbsd-index.txt
