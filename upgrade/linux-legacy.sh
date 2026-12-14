@@ -229,7 +229,6 @@ legacy_announce() {
     fi
     [ -n "$lg_web" ] && echo "  - the web interface in $lg_web is left as it is: its config.php is from before"
     [ -n "$lg_web" ] && echo "    1.05, and the 1.05 web interface is installed separately (docs/upgrade.txt)"
-    echo "  - the daemon account ${lg_user:-} and its home stay as they are"
     echo "  - if the new maiad does not answer, the upgrade offers to put the old one back"
 }
 lg_dropin_name=from-earlier-maia.conf
