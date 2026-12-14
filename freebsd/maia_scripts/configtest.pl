@@ -455,7 +455,10 @@
             eval {
                 local $SIG{__WARN__} = sub {};
                 require ExtUtils::MakeMaker;
-                $version = MM->parse_version("$dir/$file.pm");
+                # (a string: for qv() it is a version object, which can not
+                # be compared with '')
+                my $parsed = MM->parse_version("$dir/$file.pm");
+                $version = "$parsed" if (defined($parsed));
             };
             last;
         }
