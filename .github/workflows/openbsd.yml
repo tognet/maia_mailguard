@@ -53,17 +53,11 @@ jobs:
             url="$(cat /etc/installurl)/$(uname -r)/packages/$(machine -a)/index.txt"
             ftp -o openbsd-index.txt "$url"
             wc -l openbsd-index.txt
-            echo "== postfix, no flavor"
-            pkg_add -I postfix-- 2>&1 | tail -n 15 || true
-            echo "== the scanner's packages"
-            pkg_add -I clamav mariadb-server p5-Mail-SpamAssassin p5-DBD-MariaDB p5-DBD-mysql 2>&1 | tail -n 5
-            for r in clamav mariadb-server p5-Mail-SpamAssassin; do
-              echo "== pkg-readme $r"; cat "/usr/local/share/doc/pkg-readmes/$r" 2>&1 | head -n 80
+            for s in 'postfix--%stable' 'postfix--%snapshot' 'postfix--%3.11' 'postfix--%3.5' 'postfix%stable' 'python%3' 'python--%3' 'python%3.13' 'python%3.14' 'python3'; do
+              echo "== pkg_add -n $s"; pkg_add -n -I "$s" 2>&1 | tail -n 3 || true
             done
-            for f in /etc/clamd.conf /etc/freshclam.conf /etc/my.cnf; do
-              echo "== $f, without comments"; grep -v '^[#;]' "$f" 2>&1 | grep . | head -n 40
-            done
-            echo "== rc.d"; ls /etc/rc.d | grep -i -e clam -e mysql -e maria -e postfix -e php
-            for u in _clamav _mysql _postfix; do id "$u" || true; done
-            echo "== spamassassin"; ls -la /etc/mail/spamassassin; command -v sa-update spamassassin
-            ls /var/db/spamassassin 2>&1 | head
+            echo "== pkg-readme postfix, after installing the newest"
+            pkg_add -I postfix--%stable >/dev/null 2>&1 || true
+            pkg_info -I 'postfix*' 2>&1 | head -n 3
+            ls /usr/local/share/doc/pkg-readmes | grep -i postfix
+            cat /usr/local/share/doc/pkg-readmes/postfix* 2>&1 | head -n 60
