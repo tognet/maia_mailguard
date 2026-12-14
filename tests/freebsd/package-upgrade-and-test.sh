@@ -307,10 +307,13 @@ MAIA_TEST_INSTALLED=1 MAIA_TEST_WEB_URL=http://127.0.0.1/maia sh tests/freebsd/i
 note "second pass: upgrading again changes nothing"
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-web-again.log 2>&1; then
     ok "the second upgrade ran to its end"
+    sed -n '/The upgrade is done/,$p' /tmp/upgrade-web-again.log
 else
     fail "the second upgrade stopped with status $?"
+    cat /tmp/upgrade-web-again.log
+    service maiad onestatus
+    tail -n 40 /var/log/maillog
 fi
-sed -n '/The upgrade is done/,$p' /tmp/upgrade-web-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-web-again.log && [ "$(backups)" = 2 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
