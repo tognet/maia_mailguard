@@ -1,8 +1,8 @@
 name: openbsd
 
-# OpenBSD: for now, a probe of what each supported release's packages
-# offer, for the installer being written (installers/openbsd.sh). Each
-# release's package names are listed in the log.
+# Installs Maia on fresh OpenBSD 7.9 and 8.0 systems with
+# installers/openbsd.sh, unattended, and sends mail through it:
+# tests/openbsd/install-and-test.sh.
 
 on:
   push:
@@ -16,14 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
-    name: OpenBSD ${{ matrix.release }}, what its packages offer
+  install:
+    name: OpenBSD ${{ matrix.release }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        release: ['7.9', '8.0']
+        release: ['8.0', '7.9']
     steps:
       - uses: actions/checkout@v5
 
@@ -40,24 +40,12 @@ jobs:
           done
           exit 1
 
-      - name: The release, its Perl, and its package index
+      - name: Install on a fresh OpenBSD, then send mail through it
         uses: vmactions/openbsd-vm@v1
         with:
           release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
           run: |
-            uname -a
-            perl -e 'print "perl $^V\n"'
-            cat /etc/installurl
-            ls /etc/rc.d | tr '\n' ' '; echo
-            for u in _smtpd _clamav _spamd _mysql www; do id "$u" || true; done
-            url="$(cat /etc/installurl)/$(uname -r)/packages/$(machine -a)/index.txt"
-            ftp -o openbsd-index.txt "$url"
-            wc -l openbsd-index.txt
-            for s in 'postfix--%stable' 'postfix--%snapshot' 'postfix--%3.11' 'postfix--%3.5' 'postfix%stable' 'python%3' 'python--%3' 'python%3.13' 'python%3.14' 'python3'; do
-              echo "== pkg_add -n $s"; pkg_add -n -I "$s" 2>&1 | tail -n 3 || true
-            done
-            echo "== pkg-readme postfix, after installing the newest"
-            pkg_add -I postfix--%stable >/dev/null 2>&1 || true
-            pkg_info -I 'postfix*' 2>&1 | head -n 3
-            ls /usr/local/share/doc/pkg-readmes | grep -i postfix
-            cat /usr/local/share/doc/pkg-readmes/postfix* 2>&1 | head -n 60
+            sh tests/openbsd/install-and-test.sh
