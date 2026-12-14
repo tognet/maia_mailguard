@@ -8,6 +8,12 @@
 # use has to stop it. Then it upgrades again to see that nothing more
 # changes, and puts the package back with rollback.sh.
 #
+# A second pass does it all again with the package's web interface in use:
+# Apache serves /usr/local/www/maia at /maia, and its config.php is from
+# before 1.05. This version's web interface has to go in
+# /usr/local/www/maia-mailguard, with its config.php converted and a link at
+# /usr/local/www/maia, and work at the same address.
+#
 # The package no longer exists in FreeBSD's repositories, so the test makes
 # one like it. It installs an earlier Maia with that version's installer, for
 # a host that works, then lays it out as the package did, rewriting the paths
@@ -255,6 +261,64 @@ pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "t
 cmp -s /tmp/maiad.before /usr/local/sbin/maiad && ok "maiad is the package's again" || fail "maiad is not the package's"
 for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
+note "second pass: the package's web interface in use, with a config.php from before 1.05"
+oldweb=/usr/local/www/maia
+sed -i '' -e "s|^\( *\)\$maia_sql_dsn = .*|\1\$maia_sql_dsn = \"mysql://maia:$password@tcp(localhost:3306)/maia\";|" \
+    -e '/^ *\$maia_dbuser = /d' -e '/^ *\$maia_dbuser_pass = /d' \
+    -e 's|^\( *\)\$default_session_timeout = .*|\1$default_session_timeout = 45;|' "$oldweb/config.php"
+cp "$oldweb/config.php" /tmp/config.php.before
+cat >/usr/local/etc/apache24/Includes/maia-1.0.4.conf <<'APACHE'
+# the maia package's web interface, as its pkg-message said to serve it
+Alias /maia "/usr/local/www/maia"
+<Directory "/usr/local/www/maia">
+    Require all granted
+</Directory>
+APACHE
+service apache24 restart >/dev/null 2>&1
+grep -q maia_sql_dsn "$oldweb/config.php" && fetch -q -o /dev/null "http://127.0.0.1/maia/login.php" 2>/dev/null \
+    && ok "Apache serves $oldweb at /maia" || fail "Apache does not serve $oldweb at /maia"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-web.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+cat /tmp/upgrade-web.log
+backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | grep -v -x "$backup" | head -n 1)
+role_shown /tmp/upgrade-web.log web 'in use' "$oldweb: apache24 serves it"
+pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
+[ "$(readlink "$oldweb")" = /usr/local/www/maia-mailguard ] && ok "$oldweb is a link to /usr/local/www/maia-mailguard" \
+    || fail "$oldweb is not a link to /usr/local/www/maia-mailguard: $(ls -ld "$oldweb" 2>&1)"
+cmp -s php/login.php /usr/local/www/maia-mailguard/login.php && ok "/usr/local/www/maia-mailguard has this version's code" \
+    || fail "/usr/local/www/maia-mailguard does not have this version's code"
+newcfg=/usr/local/www/maia-mailguard/config.php
+grep -q "^ *\$maia_sql_dsn = 'mysql:host=localhost;port=3306;dbname=maia';" "$newcfg" \
+    && grep -q "^ *\$maia_dbuser_pass = '$password';" "$newcfg" && grep -q '^ *\$default_session_timeout = 45;' "$newcfg" \
+    && ok "its config.php is converted, with the site's setting" || fail "its config.php is not converted: $(grep -e maia_sql_dsn -e session_timeout "$newcfg" 2>&1)"
+cmp -s /tmp/config.php.before "$backup2/files$oldweb/config.php" && ok "the old config.php is in the backup folder" \
+    || fail "the old config.php is not in the backup folder"
+
+note "the upgraded host, tested as a new one is, with the web interface at /maia"
+MAIA_TEST_INSTALLED=1 MAIA_TEST_WEB_URL=http://127.0.0.1/maia sh tests/freebsd/install-and-test.sh \
+    || fail "install-and-test.sh found problems, above"
+
+note "second pass: upgrading again changes nothing"
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-web-again.log 2>&1; then
+    ok "the second upgrade ran to its end"
+else
+    fail "the second upgrade stopped with status $?"
+fi
+sed -n '/The upgrade is done/,$p' /tmp/upgrade-web-again.log
+grep -q 'nothing needed changing' /tmp/upgrade-web-again.log && [ "$(backups)" = 2 ] \
+    && ok "nothing was changed" || fail "the second upgrade changed something"
+
+note "second pass: rollback.sh puts the package and its web interface back"
+sh "$backup2/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "the maia package is not installed"
+[ -d "$oldweb" ] && [ ! -L "$oldweb" ] && cmp -s /tmp/config.php.before "$oldweb/config.php" \
+    && ok "$oldweb is a folder again, with its config.php as it was" || fail "$oldweb is not as it was"
+[ ! -e /usr/local/www/maia-mailguard ] && ok "/usr/local/www/maia-mailguard is gone" || fail "/usr/local/www/maia-mailguard is still there"
 
 echo
 if [ "$failures" -gt 0 ]; then

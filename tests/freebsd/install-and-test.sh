@@ -14,9 +14,13 @@
 # With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
 # there: tests/freebsd/upgrade-and-test.sh tests an upgraded one so. With
 # MAIA_TEST_NO_WEB=1 as well it leaves out the web interface, for a host
-# that has only the scanner (tests/freebsd/package-upgrade-and-test.sh).
+# that has only the scanner (tests/freebsd/package-upgrade-and-test.sh);
+# MAIA_TEST_WEB_URL gives the web interface's address, if it is not
+# http://127.0.0.1/maia-mailguard.
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
+# where the web interface is served: MAIA_TEST_WEB_URL for another place
+web_url=${MAIA_TEST_WEB_URL:-http://127.0.0.1/maia-mailguard}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -236,13 +240,13 @@ echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r
 
 if [ "$no_web" != 1 ]; then
     note "the web interface"
-    page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/login.php" 2>&1)
+    page=$(fetch -q -o - "$web_url/login.php" 2>&1)
     if echo "$page" | grep -q 'id="loginform"'; then
         ok "the login page is served"
     else
-        fail "no login form at http://127.0.0.1/maia-mailguard/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+        fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
-    if page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/admin/configtest.php" 2>&1); then :; else
+    if page=$(fetch -q -o - "$web_url/admin/configtest.php" 2>&1); then :; else
         fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
     fi
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
