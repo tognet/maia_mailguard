@@ -178,7 +178,8 @@ PKG
 
 # pkg_verdict STOP: what the plan means. Packages pkg would remove stop the
 # upgrade (maia aside, in package mode: the upgrade removes it anyway, and
-# has saved it). So do locked packages it would have to change, unless they
+# has saved it). So do locked packages that make pkg install refuse the
+# line (it asks for them by name, or would have to change them), unless they
 # may be unlocked for the install and locked again afterwards
 # (pkg_unlock_ok): asked, or, unattended, a line UPGRADE_UNLOCK in
 # installer.tmpl. Left locked, they would make pkg install refuse the whole
@@ -198,11 +199,11 @@ pkg_verdict() {
         exit 1
     fi
     if [ -n "$_locked" ] && [ "$pkg_unlock_ok" = 0 ]; then
-        warn "These packages are locked (pkg lock), and pkg install would have to change them:"
+        warn "These packages are locked (pkg lock), and pkg install would not go on with them locked:"
         echo "$_locked" | sed 's/^/  /'
-        echo "Locked, they would make pkg install refuse the whole package line. The upgrade"
-        echo "can unlock them for the install and lock them again right after, at their new"
-        echo "versions."
+        echo "pkg install would refuse the whole package line (it asks for them, or would"
+        echo "have to change them). The upgrade can unlock them for the install and lock"
+        echo "them again right after, at the versions they have then."
         if [ "$UNATTENDED" = 1 ]; then
             if in_tmpl UPGRADE_UNLOCK; then
                 pkg_unlock_ok=1
