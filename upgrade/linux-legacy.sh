@@ -225,6 +225,7 @@ legacy_move() {
         [ -n "$p" ] || continue
         mkdir -p "$backup/files$(dirname "$p")"
         cp -Rp "$p" "$backup/files$p"
+        [ -d "$p" ] && echo "$p" >>"$backup/dirs.txt"
     done
     # each moves; the old place becomes a link
     move_to() {

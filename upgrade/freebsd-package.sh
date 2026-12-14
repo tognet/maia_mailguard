@@ -81,6 +81,7 @@ package_remove() {
         if [ -d "$d" ] && [ ! -L "$d" ]; then
             mkdir -p "$backup/files$(dirname "$d")"
             cp -Rp "$d" "$backup/files$d"
+            echo "$d" >>"$backup/dirs.txt"
         fi
     done
     # what it depends on stays: each one installed only for the package is

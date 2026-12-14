@@ -251,7 +251,7 @@ grep -q '^ *\$default_session_timeout = 45;' "$web/config.php" && ok "the site's
 grep -q "^ *\$site_banner = \"this site's banner\";" "$web/config.php" && ok "the site's own \$site_banner is added at the end" \
     || fail "the site's own \$site_banner is not there"
 grep -q 'sa_per_user_bayes' "$web/config.php" && ok "config.php has this version's new settings" || fail "config.php lacks this version's new settings"
-[ -s "$backup/diffs$web/config.php.diff" ] && ok "the difference from the old config.php is saved" || fail "no difference saved for config.php"
+[ -s "$backup/diffs$web/config.php.converted.diff" ] && ok "the difference from the old config.php is saved" || fail "no difference saved for config.php"
 [ "$(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled")" = "$(stat -c '%U:%G %a' "$old/themes/ocean_surf/compiled")" ] \
     && ok "the themes' compiled folders are as the old ones were ($(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled"))" \
     || fail "the compiled folders are $(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled" 2>&1), not as the old ones"
@@ -303,7 +303,7 @@ else
     tail -n 40 /tmp/upgrade-move.log
 fi
 role_shown /tmp/upgrade-move.log web 'dormant[*]' 'apache2 serves it'
-backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | grep -v -x "$backup" | head -n 1)
+backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
 [ ! -e /var/www/html/maia ] && cmp -s /tmp/config.php.before "$backup2/moved/var/www/html/maia/config.php" \
     && ok "the web interface from before 1.05 is in $backup2/moved, as it was" \
     || fail "the web interface from before 1.05 was not moved to $backup2/moved as it was"

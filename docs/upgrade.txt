@@ -229,8 +229,10 @@ connect, leaves the web interface as it is.
     stays, its config.php is replaced by the converted one, and its code is
     upgraded as usual.
   The old config.php is in the backup folder, with the difference
-  (diffs/.../config.php.diff) and what the conversion did
-  (config.php-conversion.txt).
+  (diffs/.../config.php.converted.diff) and what the conversion did
+  (config.php-conversion.txt). Like any config.php, the converted one gets
+  this version's beside it as .pkgnew where its settings differ from this
+  version's defaults.
 - An unused one (web is not a role of the host) is old code, with the
   database password in its config.php, in a folder a web server could
   serve. The upgrade asks whether to leave it where it is, which is what

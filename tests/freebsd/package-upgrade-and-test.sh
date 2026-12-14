@@ -4,8 +4,8 @@
 # mail host without the web interface, and checks the result: what moved,
 # what was kept, the package gone and what it depended on still there, mail
 # going through the upgraded maiad, and the roles it found. Before that, a
-# ROLES line in installer.tmpl that says the package's web interface is in
-# use has to stop it. Then it upgrades again to see that nothing more
+# ROLES=none line in installer.tmpl, which leaves the package without a
+# use, has to stop it. Then it upgrades again to see that nothing more
 # changes, and puts the package back with rollback.sh.
 #
 # A second pass does it all again with the package's web interface in use:
@@ -172,15 +172,16 @@ else
     fail "something was changed"
 fi
 
-note "with ROLES=scan web in installer.tmpl, its web interface is in use: the upgrade stops and changes nothing"
-printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nROLES=scan web\n' >installer.tmpl
-if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/web-roles.log 2>&1; then
+note "with ROLES=none in installer.tmpl, the package is not in use: the upgrade stops and changes nothing"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nROLES=none\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/no-roles.log 2>&1; then
     fail "the installer ran to its end"
 else
     ok "the installer stopped (status $?)"
 fi
-grep -e 'error:' /tmp/web-roles.log
-role_shown /tmp/web-roles.log web 'in use[*]' '/usr/local/www/maia: no web server here serves it'
+grep -e 'error:' /tmp/no-roles.log
+role_shown /tmp/no-roles.log scan 'dormant[*]' '/usr/local/etc/maia/maiad.conf: set to start at boot'
+grep -q 'It is not in use here' /tmp/no-roles.log && ok "it says the package is not in use" || fail "it does not say the package is not in use"
 if [ "$(backups)" = 0 ] && pkg info -e maia && cmp -s /usr/local/sbin/maiad /tmp/maiad.before; then
     ok "nothing was changed"
 else
@@ -285,7 +286,7 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade-web.log
-backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | grep -v -x "$backup" | head -n 1)
+backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
 role_shown /tmp/upgrade-web.log web 'in use' "$oldweb: apache24 serves it"
 pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
 [ "$(readlink "$oldweb")" = /usr/local/www/maia-mailguard ] && ok "$oldweb is a link to /usr/local/www/maia-mailguard" \

@@ -411,6 +411,15 @@ done <moved.txt
     mkdir -p "\$(dirname "\$f")"
     cp -Pp "files\$f" "\$f"
 done
+# the folders of what was copied whole, with their owner and mode, empty
+# ones too
+[ -f dirs.txt ] && while read -r d; do
+    ( cd "files\$d" && find . -type d ) | sed 's|^\\.||' | while read -r sub; do
+        mkdir -p "\$d\$sub"
+        chown "\$($( [ "$OS" = freebsd ] && echo "stat -f '%u:%g'" || echo "stat -c '%u:%g'") "files\$d\$sub")" "\$d\$sub"
+        chmod "\$($( [ "$OS" = freebsd ] && echo "stat -f '%Lp'" || echo "stat -c '%a'") "files\$d\$sub")" "\$d\$sub"
+    done
+done <dirs.txt
 for p in maia-*.pkg; do
     [ -f "\$p" ] && pkg add -M "\$p"
 done
@@ -1050,11 +1059,8 @@ if [ -n "$conv_from" ]; then
         ( cd "$old" && find . -type f -name '.*' ) | sed 's|^\./||' | while read -r f; do
             put "$old/$f" "$conv_to/$f" && echo "$conv_to/$f" >>"$backup/new.txt"
         done
-        # the folder the themes are compiled in: as the old ones were
+        # the folders the themes are compiled in: as the old ones were
         compiled_from=$(ls -d "$old"/themes/*/compiled 2>/dev/null | head -n 1)
-        [ -z "$compiled_from" ] && compiled_from=$(ls -d "$old"/themes/*/ 2>/dev/null | head -n 1)
-        compiled_from=${compiled_from%/}
-        [ -z "$compiled_from" ] && warn "the old folder has no themes: make themes/*/compiled in $conv_to writable by the web server"
         cp "$web_cfg" "$conv_to/config.php" && chown "$(owner_of "$old/config.php")" "$conv_to/config.php" \
             && chmod "$(mode_of "$old/config.php")" "$conv_to/config.php"
         echo "$conv_to/config.php" >>"$backup/new.txt"
@@ -1072,7 +1078,7 @@ if [ -n "$conv_from" ]; then
         put "$web_cfg" "$conv_to/config.php" && echo "$conv_to/config.php" >>"$backup/replaced.txt"
     fi
     mkdir -p "$backup/diffs$conv_to"
-    diff -u "$old_cfg" "$conv_to/config.php" >"$backup/diffs$conv_to/config.php.diff"
+    diff -u "$old_cfg" "$conv_to/config.php" >"$backup/diffs$conv_to/config.php.converted.diff"
     cp "$tmp/convert.log" "$backup/config.php-conversion.txt"
     ok "$conv_to/config.php is converted from the one from before 1.05 (in $old_cfg)"
     sed 's/^/  /' "$tmp/convert.log"
@@ -1126,29 +1132,37 @@ if [ "$has_web" = 1 ]; then
         esac
     done <"$tmp/web"
     # a theme new in this version gets the folder Smarty compiles it in,
-    # like the others (in a new folder, like the old folder's); what the
-    # others have compiled is cleared
+    # like the others: in a new folder, like the old folder's, or else as
+    # the installers make them (the daemon account's, the web server's
+    # group, 775); what the others have compiled is cleared
     compiled=$(ls -d "$web_path"/themes/*/compiled 2>/dev/null | head -n 1)
     [ -z "$compiled" ] && compiled=$compiled_from
+    c_owner=; c_mode=
+    if [ -n "$compiled" ]; then
+        c_owner=$(owner_of "$compiled"); c_mode=$(mode_of "$compiled")
+    elif [ "$web_converted" = 1 ]; then
+        for g in www-data apache http www; do
+            getent group "$g" >/dev/null 2>&1 && { c_owner=${daemon_user:-root}:$g; c_mode=775; break; }
+        done
+        [ -z "$c_owner" ] && warn "no web server group found: make themes/*/compiled in $web_path writable by the web server"
+    fi
     for theme in "$web_path"/themes/*/; do
         theme=${theme%/}
-        if [ ! -d "$theme/compiled" ] && [ -n "$compiled" ]; then
-            mkdir "$theme/compiled" && chown "$(owner_of "$compiled")" "$theme/compiled" \
-                && chmod "$(mode_of "$compiled")" "$theme/compiled"
+        if [ ! -d "$theme/compiled" ] && [ -n "$c_owner" ]; then
+            mkdir "$theme/compiled" && chown "$c_owner" "$theme/compiled" && chmod "$c_mode" "$theme/compiled"
             make_backup; echo "$theme/compiled" >>"$backup/new.txt"
         fi
         [ -d "$theme/compiled" ] && find "$theme/compiled" -type f -delete
     done
-    # (a converted config.php is this version's already)
-    [ "$web_converted" = 1 ] || config "$cfg_tpl/config.php.tmpl" "$web_path/config.php"
+    config "$cfg_tpl/config.php.tmpl" "$web_path/config.php"
     # files of the web interface this version does not have
     ( cd "$web_path" && find . -type f -name '*.php' ) | sed 's|^\./||' | sort >"$tmp/web-here"
     comm -23 "$tmp/web-here" "$tmp/web" | grep -v -x -e config.php -e '.*\.pkgnew' >"$tmp/web-extra"
     # the folder HTML Purifier keeps its cache in, as a new install has it
     cache=$(setting "$web_path/config.php" purifier_cache)
-    if [ "$web_converted" = 1 ] && [ -n "$cache" ] && [ ! -d "$cache" ] && [ -n "$compiled" ]; then
+    if [ "$web_converted" = 1 ] && [ -n "$cache" ] && [ ! -d "$cache" ] && [ -n "$c_owner" ]; then
         make_dirs "$cache"
-        chown "$(owner_of "$compiled")" "$cache" && chmod 775 "$cache"
+        chown "$c_owner" "$cache" && chmod 775 "$cache"
         ok "made $cache, for HTML Purifier's cache"
     fi
 fi
@@ -1288,7 +1302,7 @@ fi
 if [ "$web_converted" = 1 ]; then
     echo "The web interface in $web_path is this version's now, with a config.php"
     echo "converted from the one from before 1.05: $backup/config.php-conversion.txt"
-    echo "says what came across, and $backup/diffs$web_path/config.php.diff"
+    echo "says what came across, and $backup/diffs$web_path/config.php.converted.diff"
     echo "shows the difference."
     if [ "$conv_fresh" = 1 ]; then
         echo "The old folder is in $old: only its dotfiles came across."
