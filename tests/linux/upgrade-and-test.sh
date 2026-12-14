@@ -4,7 +4,9 @@
 # docs/upgrade.txt). Then it checks what the upgrade did, tests the upgraded
 # install as install-and-test.sh tests a new one, and upgrades once more to
 # see that nothing more changes, and lastly puts the earlier version back
-# with the rollback.sh the upgrade wrote.
+# with the rollback.sh the upgrade wrote. It checks the roles the upgrade
+# finds (scan, web, cron, mx), and a ROLES line in installer.tmpl that
+# corrects them, or that names a role the host can not have.
 #
 # For a fresh system that is thrown away afterwards, such as the container of
 # the "linux-installers" workflow. Run as root, from the top of the source
@@ -19,6 +21,14 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# role_shown LOG ROLE STATE TEXT: the upgrade showed ROLE as STATE, saying TEXT
+role_shown() {
+    if grep -q -E "^  $2 +$3 +.*$4" "$1"; then
+        ok "$(grep -E "^  $2 +$3 +.*$4" "$1" | head -n 1 | sed 's/^ *//')"
+    else
+        fail "$2 is not shown as $3 ($4): $(grep -E "^  $2 " "$1" | head -n 1)"
+    fi
+}
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
@@ -88,6 +98,21 @@ else
     fail "something was changed"
 fi
 
+note "a ROLES line naming a role this host can not have stops the upgrade"
+printf 'UPGRADE\nUPGRADE_DB\nROLES=scan mail\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/bad-roles.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' /tmp/bad-roles.log
+grep -q 'ROLES=scan mail: mail is not a role' /tmp/bad-roles.log && ok "it says why" || fail "it does not say why"
+if [ "$(backups)" = 0 ] && cmp -s "$(readlink -f /var/lib/maia/maiad)" /tmp/maiad.before; then
+    ok "nothing was changed"
+else
+    fail "something was changed"
+fi
+
 note "the upgrade"
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade.log 2>&1; then
@@ -97,6 +122,14 @@ else
 fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
+
+note "the roles it found"
+role_shown /tmp/upgrade.log scan 'in use' 'maiad, /etc/maia/maiad.conf: set to start at boot'
+role_shown /tmp/upgrade.log web 'in use' '/var/www/html/maia: apache2 serves it'
+role_shown /tmp/upgrade.log cron dormant '/var/lib/maia/scripts: cron does not run them'
+role_shown /tmp/upgrade.log mx yes 'Postfix hands mail to maiad at 127.0.0.1:10024'
+grep -q '^The database is MySQL or MariaDB on localhost, as /etc/maia/maia.conf says' /tmp/upgrade.log \
+    && ok "the database is named" || fail "the database is not named"
 
 note "what the upgrade did"
 cmp -s linux/maiad /usr/local/sbin/maiad && ok "/usr/local/sbin/maiad is this version's" \
@@ -131,12 +164,17 @@ systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer" || fail "install-and-test.sh found problems, above"
 
-note "upgrading again changes nothing"
+note "upgrading again changes nothing, with the roles corrected by ROLES=scan cron"
+printf 'UPGRADE\nUPGRADE_DB\nROLES=scan cron\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-again.log 2>&1; then
     ok "the second upgrade ran to its end"
 else
     fail "the second upgrade stopped with status $?"
 fi
+sed -n '/What this host does/,/A dormant part/p' /tmp/upgrade-again.log
+role_shown /tmp/upgrade-again.log scan 'in use' 'maiad'
+role_shown /tmp/upgrade-again.log web 'dormant\*' 'apache2 serves it'
+role_shown /tmp/upgrade-again.log cron 'in use\*' 'cron does not run them'
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"

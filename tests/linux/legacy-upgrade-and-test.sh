@@ -14,7 +14,10 @@
 # scripts and templates in /var/amavisd/maia, the amavis account with its
 # home /var/amavisd and the pid file there, an amavisd.service that starts
 # it, and a web interface whose config.php is from before 1.05. It also
-# checks that the upgrade's own search finds these paths.
+# checks that the upgrade's own search finds these paths, and the roles it
+# finds. installer.tmpl corrects them with ROLES=scan, so that the web
+# interface is not in use, and OLD_WEB=move has it moved to the backup
+# folder.
 #
 # For a fresh system that is thrown away afterwards, such as the container of
 # the "linux-installers" workflow. Run as root, from the top of the source
@@ -27,6 +30,14 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# role_shown LOG ROLE STATE TEXT: the upgrade showed ROLE as STATE, saying TEXT
+role_shown() {
+    if grep -q -E "^  $2 +$3 +.*$4" "$1"; then
+        ok "$(grep -E "^  $2 +$3 +.*$4" "$1" | head -n 1 | sed 's/^ *//')"
+    else
+        fail "$2 is not shown as $3 ($4): $(grep -E "^  $2 " "$1" | head -n 1)"
+    fi
+}
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
@@ -143,6 +154,8 @@ note "the upgrade"
 {
     echo UPGRADE
     echo UPGRADE_DB
+    echo ROLES=scan
+    echo OLD_WEB=move
     sed 's/^\([a-z_]*\)=/LEGACY_\1=/' /tmp/expected.txt | awk -F= '{ printf "%s=%s\n", toupper($1), $2 }'
 } >installer.tmpl
 cat installer.tmpl
@@ -153,6 +166,15 @@ else
 fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
+
+note "the roles it found, and ROLES=scan"
+role_shown /tmp/upgrade.log scan 'in use' 'amavisd-maia [(]amavisd.service[)], /etc/amavisd.conf: set to start at boot, and running'
+role_shown /tmp/upgrade.log web 'in use' '/var/www/html/maia [(]from before 1.05[)]: apache2 serves it'
+role_shown /tmp/upgrade.log cron dormant '/var/amavisd/maia/scripts: cron does not run them'
+role_shown /tmp/upgrade.log mx yes 'Postfix hands mail to maiad at 127.0.0.1:10024'
+role_shown /tmp/upgrade.log web 'dormant[*]' 'apache2 serves it'
+grep -q '^The database is MySQL or MariaDB on localhost, as /etc/maia.conf says' /tmp/upgrade.log \
+    && ok "the database is named" || fail "the database is not named"
 
 note "what the upgrade did"
 cmp -s linux/maiad /usr/local/sbin/maiad && ok "/usr/local/sbin/maiad is this version's" || fail "/usr/local/sbin/maiad is not this version's"
@@ -181,8 +203,10 @@ grep -q 'chown -R amavis:amavis /var/run/maia' "$dropin" 2>/dev/null && grep -q 
 systemctl -q is-enabled maiad.service && ok "maiad.service is enabled" || fail "maiad.service is not enabled"
 systemctl -q is-active maiad.service && ok "maiad.service runs" || fail "maiad.service does not run"
 pgrep -u amavis >/dev/null && ok "maiad runs as amavis" || fail "maiad does not run as amavis"
-cmp -s /tmp/config.php.before /var/www/html/maia/config.php && cmp -s /tmp/login.php.before /var/www/html/maia/login.php \
-    && ok "the web interface from before 1.05 is left as it was" || fail "the web interface was changed"
+[ ! -e /var/www/html/maia ] && cmp -s /tmp/config.php.before "$backup/moved/var/www/html/maia/config.php" \
+    && cmp -s /tmp/login.php.before "$backup/moved/var/www/html/maia/login.php" \
+    && ok "the unused web interface from before 1.05 is in $backup/moved, as it was" \
+    || fail "the web interface from before 1.05 was not moved to $backup/moved as it was"
 
 note "the upgraded host, tested as a new one is, without the web interface"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 MAIA_TEST_USER=amavis MAIA_TEST_TMP=/var/amavisd/tmp \
@@ -207,6 +231,8 @@ sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh
     && ok "/etc/amavisd.conf is as it was" || fail "/etc/amavisd.conf is not as it was"
 [ -d /var/amavisd/maia/templates ] && [ ! -L /var/amavisd/maia/templates ] && ok "the templates are in /var/amavisd/maia again" \
     || fail "the templates are not in /var/amavisd/maia"
+cmp -s /tmp/config.php.before /var/www/html/maia/config.php && cmp -s /tmp/login.php.before /var/www/html/maia/login.php \
+    && ok "the web interface from before 1.05 is in /var/www/html/maia again" || fail "the web interface is not back in /var/www/html/maia"
 [ ! -e /etc/maia ] && [ ! -e /usr/local/sbin/maiad ] && ok "/etc/maia and /usr/local/sbin/maiad are gone" \
     || fail "/etc/maia or /usr/local/sbin/maiad is still there"
 for _ in $(seq 1 90); do systemctl -q is-active amavisd.service && break; sleep 1; done
