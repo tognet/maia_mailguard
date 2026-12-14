@@ -2,7 +2,7 @@ name: openbsd
 
 # OpenBSD: for now, a probe of what each supported release's packages
 # offer, for the installer being written (installers/openbsd.sh). Each
-# release's package index is kept as an artifact.
+# release's package names are listed in the log.
 
 on:
   push:
@@ -53,8 +53,4 @@ jobs:
             url="$(cat /etc/installurl)/$(uname -r)/packages/$(machine -a)/index.txt"
             ftp -o openbsd-index.txt "$url"
             wc -l openbsd-index.txt
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: openbsd-${{ matrix.release }}-index
-          path: openbsd-index.txt
+            awk '/\.tgz$/ { sub(/\.tgz$/, "", $NF); print "PKG " $NF }' openbsd-index.txt
