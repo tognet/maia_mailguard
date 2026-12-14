@@ -3,8 +3,10 @@
 # this tree's installer, unattended (see docs/upgrade.txt), on a scanner and
 # mail host without the web interface, and checks the result: what moved,
 # what was kept, the package gone and what it depended on still there, mail
-# going through the upgraded maiad. Then it upgrades again to see that
-# nothing more changes, and puts the package back with rollback.sh.
+# going through the upgraded maiad, and the roles it found. Before that, a
+# ROLES line in installer.tmpl that says the package's web interface is in
+# use has to stop it. Then it upgrades again to see that nothing more
+# changes, and puts the package back with rollback.sh.
 #
 # The package no longer exists in FreeBSD's repositories, so the test makes
 # one like it. It installs an earlier Maia with that version's installer, for
@@ -26,6 +28,14 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# role_shown LOG ROLE STATE TEXT: the upgrade showed ROLE as STATE, saying TEXT
+role_shown() {
+    if grep -q -E "^  $2 +$3 +.*$4" "$1"; then
+        ok "$(grep -E "^  $2 +$3 +.*$4" "$1" | head -n 1 | sed 's/^ *//')"
+    else
+        fail "$2 is not shown as $3 ($4): $(grep -E "^  $2 " "$1" | head -n 1)"
+    fi
+}
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
@@ -156,6 +166,21 @@ else
     fail "something was changed"
 fi
 
+note "with ROLES=scan web in installer.tmpl, its web interface is in use: the upgrade stops and changes nothing"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nROLES=scan web\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/web-roles.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' /tmp/web-roles.log
+role_shown /tmp/web-roles.log web 'in use[*]' '/usr/local/www/maia: no web server here serves it'
+if [ "$(backups)" = 0 ] && pkg info -e maia && cmp -s /usr/local/sbin/maiad /tmp/maiad.before; then
+    ok "nothing was changed"
+else
+    fail "something was changed"
+fi
+
 note "the upgrade"
 printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
@@ -165,6 +190,14 @@ else
 fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
+
+note "the roles it found"
+role_shown /tmp/upgrade.log scan 'in use' '/usr/local/etc/maia/maiad.conf: set to start at boot'
+role_shown /tmp/upgrade.log web dormant '/usr/local/www/maia: no web server here serves it'
+role_shown /tmp/upgrade.log cron dormant '/usr/local/share/maia/scripts: cron does not run them'
+role_shown /tmp/upgrade.log mx yes 'Postfix hands mail to maiad at 127.0.0.1:10024'
+grep -q '^The database is .* on localhost, as /usr/local/etc/maia/maia.conf says' /tmp/upgrade.log \
+    && ok "the database is named" || fail "the database is not named"
 
 note "what the upgrade did"
 pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
