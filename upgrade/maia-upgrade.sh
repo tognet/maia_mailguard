@@ -247,6 +247,19 @@ maiad_set_boot() {
         return 1
     fi
 }
+# port_free PORT: nothing listens on the port any more, within 60 seconds
+# (a stopped maiad's last processes can hold it while they finish a mail)
+port_free() {
+    perl -MIO::Socket::INET -e '
+        my ($port) = @ARGV;
+        for (1 .. 60) {
+            my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $port,
+                                          Listen => 1, ReuseAddr => 1);
+            if ($s) { close($s); exit 0; }
+            sleep 1;
+        }
+        exit 1;' "$1"
+}
 # maiad_answers PORT: maiad greets on its port within 90 seconds.
 maiad_answers() {
     perl -MIO::Socket::INET -e '
@@ -959,6 +972,8 @@ if [ "$has_scanner" = 1 ] && [ "$scan_running" = 1 ]; then
         stage "Stopping maiad"
         maiad_stop || warn "maiad did not stop cleanly"
     fi
+    _port=$(setting "$scan_conf" inet_socket_port)
+    port_free "${_port:-10024}" || warn "port ${_port:-10024} is still in use: maiad's last processes have not ended"
 fi
 
 if [ "$upgrade_db" = 1 ]; then
