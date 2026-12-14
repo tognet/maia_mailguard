@@ -441,6 +441,7 @@ done
         chmod "\$($( [ "$OS" = freebsd ] && echo "stat -f '%Lp'" || echo "stat -c '%a'") "files\$d\$sub")" "\$d\$sub"
     done
 done <dirs.txt
+# the maia package, if it was removed (-M: what it depends on may be missing)
 for p in maia-*.pkg; do
     [ -f "\$p" ] && ! pkg info -e maia && pkg add -M "\$p"
 done
@@ -507,7 +508,7 @@ if [ "$old_package" = 1 ] || [ "$old_layout" = 1 ]; then
     package_find
     if [ "$pkg_gone" = 1 ]; then
         warn "The maia package is no longer installed, but $pkg_old_conf has its configuration:"
-        warn "pkg removed it, maybe when it upgraded a package it depended on. The upgrade"
+        warn "pkg removed it, maybe when it installed or upgraded other packages. The upgrade"
         warn "carries on from what it left, as it would after removing the package itself."
     else
         echo "This is $(pkg query '%n-%v (%o)' maia), from the FreeBSD package."
@@ -952,6 +953,7 @@ if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
     packages_refresh
     pkg_guard install_scanner_packages
     install_scanner_packages
+    pkg_after
     [ "$from_package" = 1 ] || nothing="Maia is as it was; the packages installed stay"
     if [ "$need_scan" = 1 ]; then
         scan_missing "$db_conf"
@@ -972,6 +974,7 @@ if [ "$need_web" = 1 ]; then
     packages_refresh
     pkg_guard install_web_packages
     install_web_packages
+    pkg_after
     [ "$from_package" = 1 ] || nothing="Maia is as it was; the packages installed stay"
     web_restart
 fi
@@ -1399,6 +1402,11 @@ if [ "$from_package" = 1 ]; then
     echo "Maia is updated from now on by running the installer of a newer source tree."
 fi
 echo "Replaced: $count_replaced files; new: $count_new (listed in $backup)."
+if [ -s "$backup/packages-removed.txt" ]; then
+    echo
+    warn "pkg install removed these packages, which its dry run had not shown:"
+    sed 's/^/  /' "$backup/packages-removed.txt"
+fi
 if [ -s "$backup/kept.txt" ]; then
     echo
     warn "Kept as they are, with this version beside them as .pkgnew:"

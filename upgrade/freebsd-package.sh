@@ -15,9 +15,10 @@
 # create, copies its folders to the backup folder, and marks the packages it
 # depends on as wanted, so that pkg autoremove does not take Postfix, ClamAV,
 # SpamAssassin and the rest; a locked package is unlocked (rollback.sh locks
-# it again). pkg install may then remove the package itself (its port is
-# gone, so pkg can not upgrade it with what it depends on); otherwise the
-# upgrade removes it (pkg delete). It moves the configuration to
+# it again). pkg install may then remove the package itself: its port is
+# gone, and when pkg can not install something it depends on next to what
+# is installed (an old postgresql15-client, say), it drops the package
+# instead. Otherwise the upgrade removes it (pkg delete). It moves the configuration to
 # /usr/local/etc/maia-mailguard, leaves links at the old places, and
 # installs 1.05 for what the host uses.
 #
@@ -29,18 +30,24 @@ pkg_old_conf=/usr/local/etc/maia
 pkg_old_share=/usr/local/share/maia
 pkg_old_web=/usr/local/www/maia
 
-# package_find: what the package is. Sets pkg_label (maia-1.0.4_12) and
-# pkg_deps_count. The package has maiad and the scripts, which are upgraded
+# package_find: what the package is. Sets pkg_label (maia-1.0.4_12),
+# pkg_deps_count, and pkg_deps_missing, what it depends on that is not
+# installed (pkg upgrade can leave it so: a postgresql15-client replaced by a
+# newer one, while the package was locked). The package has maiad and the scripts, which are upgraded
 # whether they are in use or dormant (upgrade/roles.sh finds which); its web
 # interface is not upgraded (has_web=0): unused, it goes with the package.
 package_find() {
-    pkg_locked=0
+    pkg_locked=0; pkg_deps_missing=
     if [ "$pkg_gone" = 1 ]; then
         pkg_label="maia 1.0.4"; pkg_deps_count=0
     else
         pkg_label=$(pkg query '%n-%v' maia)
         pkg_deps_count=$(pkg query '%dn' maia | wc -l | tr -d ' ')
         [ "$(pkg query '%k' maia)" = 1 ] && pkg_locked=1
+        for _d in $(pkg query '%dn' maia); do
+            pkg info -e "$_d" || pkg_deps_missing="$pkg_deps_missing $_d"
+        done
+        pkg_deps_missing=${pkg_deps_missing# }
     fi
     has_scanner=1; has_scripts=1; has_web=0
     return 0
@@ -61,6 +68,13 @@ package_announce() {
             echo "  - It is locked (pkg lock): it is unlocked to be removed, and rollback.sh"
             echo "    locks it again."
         fi
+        if [ -n "$pkg_deps_missing" ]; then
+            echo "  - It depends on packages that are not installed: $pkg_deps_missing."
+            echo "    pkg install may try to install them, find that one clashes with a"
+            echo "    package installed, and remove the maia package instead; pkg's dry run"
+            echo "    does not show that. The upgrade carries on from the saved package"
+            echo "    either way."
+        fi
     fi
     echo "  - The FreeBSD port and package (security/maia) no longer exist: they were"
     echo "    removed from the ports tree, so the package can not be installed again"
@@ -74,7 +88,7 @@ package_announce() {
     else
         echo "  - The $pkg_deps_count packages it depends on, Postfix, ClamAV and SpamAssassin"
         echo "    among them, are marked as wanted (pkg set -A 0), so that pkg autoremove"
-        echo "    does not remove them with it."
+        echo "    does not remove them with it$( [ -n "$pkg_deps_missing" ] && echo ' (those installed)')."
     fi
     echo "  - The packages this version of maiad and its scripts need are installed"
     echo "    with pkg install (freebsd/scripts/scanner-packages.sh); that can upgrade"
@@ -134,7 +148,7 @@ package_save() {
         fi
     done
     ok "the $pkg_deps_count packages it depends on are marked as wanted ($(wc -l <"$backup/packages-marked.txt" | tr -d ' ') of them had been installed only for it)"
-    if [ "$pkg_locked" = 1 ]; then
+    if [ "$(pkg query '%k' maia)" = 1 ]; then
         pkg unlock -y maia >/dev/null && : >"$backup/maia-locked" \
             && ok "it is unlocked, to be removed (rollback.sh locks it again)"
     fi

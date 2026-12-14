@@ -17,10 +17,17 @@
 # The package is locked (pkg lock) in both passes, as a site may have it:
 # the upgrade has to unlock it to remove it, and rollback.sh lock it again.
 #
-# A third pass removes the package with pkg first, as pkg upgrade can when
-# it upgrades a package the maia package depends on, leaving its
-# configuration in /usr/local/etc/maia: the upgrade has to carry on from
-# there.
+# It also depends on a PostgreSQL client that is not installed, one other
+# than the client p5-DBD-Pg brings, as on a host where pkg upgrade replaced
+# the client while the package was locked. In the first pass p5-DBD-Pg is
+# recorded as older than it is, so that pkg install upgrades it, as on such
+# a host: pkg then plans to install the old client for the package, finds
+# after downloading it that it clashes with the client installed, and
+# removes the package. The upgrade has to carry on from the saved package.
+#
+# A third pass removes the package with pkg first, as pkg upgrade can,
+# leaving its configuration in /usr/local/etc/maia: the upgrade has to carry
+# on from there.
 #
 # The package no longer exists in FreeBSD's repositories, so the test makes
 # one like it. It installs an earlier Maia with that version's installer, for
@@ -123,8 +130,21 @@ echo "Maia Mailguard 1.0.4" >/usr/local/share/doc/maia/README
     find /usr/local/share/maia /usr/local/share/doc/maia -type f
     find /usr/local/www/maia -type f ! -name config.php ! -path '*/compiled/*'
 } | sort >/tmp/maia-plist
-deps=$(pkg query '  "%n": { origin: "%o", version: "%v" },' postfix clamav spamassassin p5-DBI p5-DBD-Pg p5-Net-Server \
-    | sed '$ s/,$//')
+# and a PostgreSQL client that is not installed, one the repository has
+pg_installed=$(pkg query '%n' | grep -x 'postgresql[0-9]*-client' | head -n 1)
+pg_old=
+for n in 15 16 17 14 13 18; do
+    [ "postgresql$n-client" = "$pg_installed" ] && continue
+    [ -n "$(pkg rquery '%v' "postgresql$n-client" 2>/dev/null)" ] && { pg_old=postgresql$n-client; break; }
+done
+if [ -n "$pg_installed" ] && [ -n "$pg_old" ]; then
+    echo "the package depends on $pg_old too, which is not installed ($pg_installed is)"
+else
+    fail "no PostgreSQL client to depend on: installed '$pg_installed', other '$pg_old'"
+    exit 1
+fi
+deps=$( { pkg query '  "%n": { origin: "%o", version: "%v" },' postfix clamav spamassassin p5-DBI p5-DBD-Pg p5-Net-Server
+          pkg rquery '  "%n": { origin: "%o", version: "%v" },' "$pg_old"; } | sed '$ s/,$//')
 cat >/tmp/maia-manifest <<MANIFEST
 name: maia
 version: "1.0.4_12"
@@ -142,7 +162,7 @@ scripts: {
 }
 MANIFEST
 rm -rf /tmp/maia-pkg && mkdir /tmp/maia-pkg
-if pkg create -M /tmp/maia-manifest -p /tmp/maia-plist -r / -o /tmp/maia-pkg && pkg add /tmp/maia-pkg/maia-1.0.4_12.pkg >/dev/null; then
+if pkg create -M /tmp/maia-manifest -p /tmp/maia-plist -r / -o /tmp/maia-pkg && pkg add -M /tmp/maia-pkg/maia-1.0.4_12.pkg >/dev/null; then
     ok "registered as $(pkg query '%n-%v (%o)' maia), $(wc -l </tmp/maia-plist | tr -d ' ') files"
 else
     fail "the package could not be made"
@@ -154,6 +174,12 @@ for d in postfix clamav spamassassin; do
     [ "$(pkg query '%a' "$d")" = 1 ] || fail "$d could not be marked as installed for the package"
 done
 echo "postfix, clamav and spamassassin are marked as installed only for it"
+pkg check -d maia 2>&1 </dev/null | grep -q "missing dependency: $pg_old" \
+    && ok "pkg finds $pg_old missing for it" || fail "pkg does not find $pg_old missing"
+dbdpg=$(pkg query '%v' p5-DBD-Pg)
+echo "UPDATE packages SET version = '1.0' WHERE name = 'p5-DBD-Pg';" | pkg shell
+[ "$(pkg query '%v' p5-DBD-Pg)" = 1.0 ] && ok "p5-DBD-Pg $dbdpg is recorded as 1.0, so that pkg install upgrades it" \
+    || fail "p5-DBD-Pg could not be recorded as older"
 service maiad onestart >/dev/null 2>&1
 sleep 5
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs on /usr/local/etc/maia/maiad.conf" \
@@ -253,6 +279,14 @@ grep -q 'it is unlocked, to be removed' /tmp/upgrade.log && ok "the locked packa
     || fail "the upgrade does not say it unlocked the package"
 grep -q 'What pkg would change' /tmp/upgrade.log && ok "it checked what pkg would change first" \
     || fail "it did not check what pkg would change"
+grep -q "It depends on packages that are not installed: $pg_old" /tmp/upgrade.log \
+    && ok "it said the package depends on $pg_old, which is not installed" || fail "it did not name $pg_old as missing"
+grep -q 'pkg install removed the maia package' /tmp/upgrade.log \
+    && ok "pkg install removed the package, and the upgrade said so" || fail "the upgrade did not say pkg install removed the package"
+pkg info -e "$pg_old" && fail "$pg_old is installed" || ok "$pg_old is not installed"
+[ "$(pkg query '%v' p5-DBD-Pg)" = "$dbdpg" ] && ok "p5-DBD-Pg is $dbdpg again" || fail "p5-DBD-Pg is $(pkg query '%v' p5-DBD-Pg)"
+grep -q 'which its dry run had not shown' /tmp/upgrade.log && fail "pkg install removed other packages" \
+    || ok "pkg install removed no other package"
 
 note "the upgraded host, tested as a new one is, without the web interface"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
