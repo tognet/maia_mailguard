@@ -184,7 +184,7 @@ stage "Setting up Postfix"
 # Postfix 3.11 ("stable"), without a flavour. postfix-enable points the
 # mail programs (/etc/mailer.conf) at it; OpenBSD's own smtpd is stopped.
 pkg_add -I postfix--%stable
-pkg_info -e 'postfix-3.*' >/dev/null 2>&1 || { fail "Postfix could not be installed"; needs_attention; }
+pkg_info -e 'postfix-*' >/dev/null 2>&1 || { fail "Postfix could not be installed"; needs_attention; }
 /usr/local/sbin/postfix-enable >/dev/null
 rcctl stop smtpd >/dev/null 2>&1
 rcctl disable smtpd
