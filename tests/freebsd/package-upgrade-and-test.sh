@@ -14,6 +14,14 @@
 # /usr/local/www/maia-mailguard, with its config.php converted and a link at
 # /usr/local/www/maia, and work at the same address.
 #
+# The package is locked (pkg lock) in both passes, as a site may have it:
+# the upgrade has to unlock it to remove it, and rollback.sh lock it again.
+#
+# A third pass removes the package with pkg first, as pkg upgrade can when
+# it upgrades a package the maia package depends on, leaving its
+# configuration in /usr/local/etc/maia: the upgrade has to carry on from
+# there.
+#
 # The package no longer exists in FreeBSD's repositories, so the test makes
 # one like it. It installs an earlier Maia with that version's installer, for
 # a host that works, then lays it out as the package did, rewriting the paths
@@ -157,6 +165,8 @@ echo "# this site's own setting" >>/usr/local/etc/maia/maiad.conf
 cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
 cp /usr/local/sbin/maiad /tmp/maiad.before
 echo "changed digest.tpl and maiad.conf"
+pkg lock -y maia >/dev/null && [ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked, as a site may have it" \
+    || fail "the package could not be locked"
 
 note "with UPGRADE but not UPGRADE_PACKAGE in installer.tmpl, the upgrade stops and changes nothing"
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
@@ -239,6 +249,10 @@ for f in freebsd/maia_scripts/*; do cmp -s "$f" "/usr/local/share/maia-mailguard
 [ -f "$backup/files/usr/local/etc/maia/maia.conf.bak" ] && ok "maia.conf.bak is in the backup folder" \
     || fail "maia.conf.bak is not in the backup folder"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+grep -q 'it is unlocked, to be removed' /tmp/upgrade.log && ok "the locked package was unlocked to be removed" \
+    || fail "the upgrade does not say it unlocked the package"
+grep -q 'What pkg would change' /tmp/upgrade.log && ok "it checked what pkg would change first" \
+    || fail "it did not check what pkg would change"
 
 note "the upgraded host, tested as a new one is, without the web interface"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
@@ -262,6 +276,7 @@ pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "t
 cmp -s /tmp/maiad.before /usr/local/sbin/maiad && ok "maiad is the package's again" || fail "maiad is not the package's"
 for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+[ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked again" || fail "the package is not locked again"
 
 note "second pass: the package's web interface in use, with a config.php from before 1.05"
 oldweb=/usr/local/www/maia
@@ -323,6 +338,43 @@ pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "t
 [ -d "$oldweb" ] && [ ! -L "$oldweb" ] && cmp -s /tmp/config.php.before "$oldweb/config.php" \
     && ok "$oldweb is a folder again, with its config.php as it was" || fail "$oldweb is not as it was"
 [ ! -e /usr/local/www/maia-mailguard ] && ok "/usr/local/www/maia-mailguard is gone" || fail "/usr/local/www/maia-mailguard is still there"
+[ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked again" || fail "the package is not locked again"
+
+note "third pass: the package removed by pkg before the upgrade, as pkg upgrade can"
+rm -f /usr/local/etc/apache24/Includes/maia-1.0.4.conf
+service apache24 restart >/dev/null 2>&1
+service maiad onestop >/dev/null 2>&1
+pkg unlock -y maia >/dev/null
+pkg delete -y maia >/dev/null 2>&1
+if ! pkg info -e maia && [ -f /usr/local/etc/maia/maiad.conf ] && [ ! -e /usr/local/sbin/maiad ]; then
+    ok "the package is gone, and its configuration is left in /usr/local/etc/maia"
+else
+    fail "the package could not be removed as pkg removes it"
+fi
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-gone.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+cat /tmp/upgrade-gone.log
+grep -q 'The maia package is no longer installed' /tmp/upgrade-gone.log && ok "it says the package is no longer installed" \
+    || fail "it does not say the package is no longer installed"
+role_shown /tmp/upgrade-gone.log scan 'in use' '/usr/local/etc/maia/maiad.conf: set to start at boot, not running now'
+[ "$(readlink /usr/local/etc/maia)" = "$conf" ] && ok "/usr/local/etc/maia is a link to $conf" || fail "/usr/local/etc/maia is not a link to $conf"
+cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" || fail "maiad.conf did not move as it was"
+grep -q "this site's own change" "$conf/templates/digest.tpl" && ok "the changed digest.tpl is kept" || fail "the changed digest.tpl is not kept"
+cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" || fail "maiad is not this version's"
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
+gone_backups=$(backups)
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-gone-again.log 2>&1 \
+        && grep -q 'nothing needed changing' /tmp/upgrade-gone-again.log && [ "$(backups)" = "$gone_backups" ]; then
+    ok "upgrading again changes nothing"
+else
+    fail "upgrading again changed something, or stopped"
+    cat /tmp/upgrade-gone-again.log
+fi
 
 echo
 if [ "$failures" -gt 0 ]; then
