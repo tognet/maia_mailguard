@@ -15,9 +15,26 @@
 # its RAR support. Net::LDAP::LDIF, which maiadbtool.pl needs, comes with
 # p5-ldap.
 
+# pkg_add_all NAME...: the packages installed, and each one checked
+# afterwards (pkg_add -I says "Can't find NAME" for one it does not have,
+# and still ends with status 0). The missing ones are named; status 1 if
+# there are any.
+pkg_add_all() {
+  pkg_add -I "$@"
+  _missing=
+  for _p in "$@"; do
+    pkg_info -e "$_p-*" >/dev/null 2>&1 || _missing="$_missing $_p"
+  done
+  if [ -n "$_missing" ]; then
+    warn "not installed:$_missing"
+    return 1
+  fi
+  return 0
+}
+
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
-  pkg_add -I p5-Mail-SpamAssassin razor-agents \
+  pkg_add_all p5-Mail-SpamAssassin razor-agents \
     p5-Archive-Zip p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
@@ -26,15 +43,18 @@ install_scanner_packages() {
     p5-Locale-gettext p5-MIME-tools p5-Mail-DKIM p5-Mail-SPF p5-Mail-Tools \
     p5-Net-CIDR-Lite p5-Net-DNS p5-Net-SSLeay p5-Net-Server p5-NetAddr-IP \
     p5-Template p5-Text-CSV p5-Unix-Syslog p5-forks p5-ldap \
-    || warn "pkg_add could not install all of them: configtest.pl lists what is missing"
+    || warn "configtest.pl lists what maiad and the scripts miss"
 
   stage "Installing maiad's helper programs"
-  pkg_add -I arc cabextract lha lzop ripole rpm2cpio unrar zoo \
-    || warn "pkg_add could not install all of them"
+  pkg_add_all arc cabextract lha lzop ripole rpm2cpio unrar zoo
   # 7-Zip, with its RAR support: maiad unpacks 7z, xz, lzma, zst, RAR and
   # ISO files with it ($sevenzip). It is 7zip on OpenBSD 8.0, p7zip on 7.9.
-  pkg_add -I 7zip-rar || pkg_add -I p7zip-rar || warn "7-Zip not found"
+  if pkg_info -Q 7zip-rar 2>/dev/null | grep -q '^7zip-rar-'; then
+    pkg_add_all 7zip-rar
+  else
+    pkg_add_all p7zip-rar
+  fi
 
   stage "Installing ClamAV"
-  pkg_add -I clamav || warn "ClamAV could not be installed"
+  pkg_add_all clamav
 }

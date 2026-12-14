@@ -80,8 +80,8 @@ if echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password" 
 else
     fail "the maia account cannot log in to the database"
 fi
-if grep -q postfix /etc/mailer.conf; then
-    ok "/etc/mailer.conf points at Postfix"
+if grep -q '^sendmail[[:space:]]*/usr/local/sbin/sendmail' /etc/mailer.conf; then
+    ok "/etc/mailer.conf points at Postfix's sendmail"
 else
     fail "/etc/mailer.conf does not point at Postfix"
 fi
@@ -170,7 +170,7 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
-if grep -q '^X-Virus-Scanned\|^X-Spam' /var/mail/tester 2>/dev/null; then
+if grep -q -e '^X-Virus-Scanned' -e '^X-Spam' /var/mail/tester 2>/dev/null; then
     ok "it carries the filter's headers"
 else
     fail "the delivered message has no header from the filter"

@@ -91,11 +91,12 @@ if freshclam --quiet; then
 else
   warn "freshclam could not fetch the signatures: clamd starts once it has them"
 fi
+rcctl enable clamd freshclam
 # clamd takes a while to load the signatures
 rcctl set clamd timeout 300
-rcctl enable clamd freshclam
 
 stage "Setting up the _maia account, maiad and its scripts"
+install -d -m 755 /var/lib/maia
 groupinfo -e _maia || groupadd _maia
 if ! userinfo -e _maia; then
   useradd -g _maia -G _clamav -L daemon -d /var/lib/maia -s /sbin/nologin \
@@ -132,7 +133,7 @@ mysql_root() {
 
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
-  pkg_add -I mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
+  pkg_add_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   if [ ! -d /var/mysql/mysql ]; then
     mariadb-install-db >/dev/null || { fail "mariadb-install-db failed"; needs_attention; }
   fi
@@ -182,7 +183,8 @@ fi
 stage "Setting up Postfix"
 # Postfix 3.11 ("stable"), without a flavour. postfix-enable points the
 # mail programs (/etc/mailer.conf) at it; OpenBSD's own smtpd is stopped.
-pkg_add -I postfix--%stable || { fail "Postfix could not be installed"; needs_attention; }
+pkg_add -I postfix--%stable
+pkg_info -e 'postfix-3.*' >/dev/null 2>&1 || { fail "Postfix could not be installed"; needs_attention; }
 /usr/local/sbin/postfix-enable >/dev/null
 rcctl stop smtpd >/dev/null 2>&1
 rcctl disable smtpd
