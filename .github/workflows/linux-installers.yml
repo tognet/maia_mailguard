@@ -18,7 +18,9 @@ name: linux-installers
 # It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
 # earlier Maia on Debian 12, with the installer of that version, changes a
 # few files as a site would, upgrades it with this version's installer and
-# checks the result. See tests/linux/upgrade-and-test.sh.
+# checks the result. See tests/linux/upgrade-and-test.sh. The
+# "upgrade-legacy" job does the same from an install laid out as before
+# 1.05: tests/linux/legacy-upgrade-and-test.sh.
 #
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one
@@ -189,3 +191,27 @@ jobs:
 
       - name: Install the earlier version, upgrade it, and test the upgrade
         run: docker exec -w /root/maia maia-test bash tests/linux/upgrade-and-test.sh upgrade-from debian-12
+
+  upgrade-legacy:
+    needs: which
+    if: ${{ needs.which.outputs.upgrade == 'true' }}
+    name: upgrade from a layout before 1.05 (debian-12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The earlier version, laid out as Maia 1.0.x was: see
+      # tests/linux/legacy-upgrade-and-test.sh.
+      UPGRADE_FROM: 6225f220227f03b3731d11ce04546a3ff15efe5b
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The earlier version's source tree
+        run: mkdir upgrade-from && git archive "$UPGRADE_FROM" | tar -x -C upgrade-from
+
+      - name: A fresh Debian 12, with systemd
+        run: bash tests/linux/start-system.sh debian:12
+
+      - name: Lay out the earlier install, upgrade it, and test the upgrade
+        run: docker exec -w /root/maia maia-test bash tests/linux/legacy-upgrade-and-test.sh upgrade-from debian-12

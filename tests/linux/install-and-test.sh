@@ -12,8 +12,15 @@
 # Needs python3 besides what the installer brings.
 #
 # With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
-# there: tests/linux/upgrade-and-test.sh tests an upgraded one so.
+# there: tests/linux/upgrade-and-test.sh tests an upgraded one so. For a host
+# upgraded from an earlier layout (tests/linux/legacy-upgrade-and-test.sh),
+# MAIA_TEST_NO_WEB=1 leaves out the web interface, MAIA_TEST_USER names the
+# account maiad runs as (maia) and MAIA_TEST_TMP its temporary folder
+# (/var/lib/maia/tmp).
 set -u
+no_web=${MAIA_TEST_NO_WEB:-0}
+daemon_user=${MAIA_TEST_USER:-maia}
+maiad_tmp=${MAIA_TEST_TMP:-/var/lib/maia/tmp}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -90,8 +97,10 @@ TMPL
 fi
 
 note "what the installer left behind"
+web_config=/var/www/html/maia/config.php
+[ "$no_web" = 1 ] && web_config=
 for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf \
-        /var/www/html/maia/config.php /var/lib/maia/scripts/configtest.pl; do
+        $web_config /var/lib/maia/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
 if [ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ]; then
@@ -101,11 +110,11 @@ else
 fi
 # clamd reads the files maiad puts there through the group, so the directory
 # has to be in the virus scanner's group and pass it on to what is made in it.
-tmp_owner=$(stat -c '%G %a' /var/lib/maia/tmp 2>&1)
+tmp_owner=$(stat -c '%G %a' "$maiad_tmp" 2>&1)
 if [ "$tmp_owner" = "$clamd_group 2775" ]; then
-    ok "/var/lib/maia/tmp is in group $clamd_group, mode 2775"
+    ok "$maiad_tmp is in group $clamd_group, mode 2775"
 else
-    fail "/var/lib/maia/tmp is '$tmp_owner', not '$clamd_group 2775'"
+    fail "$maiad_tmp is '$tmp_owner', not '$clamd_group 2775'"
 fi
 if command -v 7zz >/dev/null || command -v 7z >/dev/null || command -v 7za >/dev/null; then
     ok "7-Zip is installed"
@@ -166,7 +175,9 @@ fi
 systemctl restart maiad
 
 note "services"
-for port in 25 80 3306 10024 10025; do
+ports="25 80 3306 10024 10025"
+[ "$no_web" = 1 ] && ports="25 3306 10024 10025"
+for port in $ports; do
     if wait_until 120 port_open "$port"; then ok "port $port answers"; else fail "nothing answers on port $port"; fi
 done
 for unit in maiad "$clamd_unit" postfix mariadb; do
@@ -181,7 +192,7 @@ php -m 2>/dev/null | grep -i -x mcrypt >/dev/null && echo "PHP's command line ha
     || echo "PHP's command line has no mcrypt extension (configtest.php below says what the web interface uses)"
 
 note "configtest.pl"
-su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
+su -s /bin/sh "$daemon_user" -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
 if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
@@ -277,30 +288,32 @@ fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
 
-note "the web interface"
-page=$(curl -s -S --max-time 30 "http://127.0.0.1/maia/login.php" 2>&1)
-if echo "$page" | grep -q 'id="loginform"'; then
-    ok "the login page is served"
-else
-    fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
-fi
-page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
-echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
-if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
-    fail "admin/configtest.php ends in a PHP error"
-elif ! echo "$page" | grep -q -i 'mcrypt'; then
-    fail "admin/configtest.php did not run to its end: no mcrypt row"
-elif echo "$page" | grep -q -i 'FAILED'; then
-    fail "admin/configtest.php reports a failure, above"
-else
-    ok "admin/configtest.php has nothing to complain about"
-fi
-# Mail stored encrypted can be read in the web interface only with the mcrypt
-# extension or phpseclib's mcrypt_compat.
-if echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -q -i -e 'mcrypt extension version' -e "mcrypt_compat (no mcrypt"; then
-    ok "the web interface can decrypt mail stored encrypted ($(echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -o -i -e 'mcrypt extension version [0-9.]*' -e "phpseclib's mcrypt_compat" | head -n 1))"
-else
-    fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
+if [ "$no_web" != 1 ]; then
+    note "the web interface"
+    page=$(curl -s -S --max-time 30 "http://127.0.0.1/maia/login.php" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif ! echo "$page" | grep -q -i 'mcrypt'; then
+        fail "admin/configtest.php did not run to its end: no mcrypt row"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
+    # Mail stored encrypted can be read in the web interface only with the mcrypt
+    # extension or phpseclib's mcrypt_compat.
+    if echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -q -i -e 'mcrypt extension version' -e "mcrypt_compat (no mcrypt"; then
+        ok "the web interface can decrypt mail stored encrypted ($(echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -o -i -e 'mcrypt extension version [0-9.]*' -e "phpseclib's mcrypt_compat" | head -n 1))"
+    else
+        fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
+    fi
 fi
 
 if [ "$failures" -gt 0 ]; then
