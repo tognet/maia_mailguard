@@ -24,10 +24,11 @@ name: linux-installers
 #
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one
-# installer tests that installer; a change to what they share (linux/scripts,
-# linux/extras, linux/etc, linux/cfg_tpl, tests/linux, this file) tests them
-# all. The upgrade is tested when the upgrade (upgrade/), what the installers
-# share, or the Debian 12 installer changes. A run started by hand tests the
+# installer, or to its package lines (linux/packages), tests that installer;
+# a change to what they share (linux/scripts, linux/extras, linux/etc,
+# linux/cfg_tpl, tests/linux, this file) tests them all. The upgrade is
+# tested when the upgrade (upgrade/), what the installers share, or the
+# Debian 12 installer or its package lines change. A run started by hand tests the
 # installers named for it, and the upgrade when "upgrade" is named, or all.
 on:
   pull_request:
@@ -39,6 +40,7 @@ on:
       - 'linux/extras/**'
       - 'linux/etc/**'
       - 'linux/cfg_tpl/**'
+      - 'linux/packages/**'
       - 'tests/linux/**'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
@@ -51,6 +53,7 @@ on:
       - 'linux/extras/**'
       - 'linux/etc/**'
       - 'linux/cfg_tpl/**'
+      - 'linux/packages/**'
       - 'tests/linux/**'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
@@ -122,12 +125,12 @@ jobs:
             else
               list=
               for installer in $all; do
-                if echo "$changed" | grep -q -x "installers/$installer.sh"; then
+                if echo "$changed" | grep -q -x -e "installers/$installer.sh" -e "linux/packages/$installer.sh"; then
                   list="$list $installer"
                 fi
               done
             fi
-            if echo "$changed" | grep -q -E '^(upgrade/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|installers/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(upgrade/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi
           fi

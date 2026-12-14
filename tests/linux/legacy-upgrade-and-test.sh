@@ -13,11 +13,18 @@
 # configuration as /etc/amavisd.conf, maia.conf as /etc/maia.conf, the
 # scripts and templates in /var/amavisd/maia, the amavis account with its
 # home /var/amavisd and the pid file there, an amavisd.service that starts
-# it, and a web interface whose config.php is from before 1.05. It also
-# checks that the upgrade's own search finds these paths, and the roles it
-# finds. installer.tmpl corrects them with ROLES=scan, so that the web
-# interface is not in use, and OLD_WEB=move has it moved to the backup
-# folder.
+# it, and a web interface whose config.php is from before 1.05, which Apache
+# serves. It also checks that the upgrade's own search finds these paths,
+# and the roles it finds.
+#
+# A Perl module (Text::CSV) and a PHP module (bcmath) this version needs are
+# removed first: the upgrade has to install them again, as the installer
+# does. The web interface has to get this version, with its config.php
+# converted, and its login page and admin/configtest.php have to work.
+#
+# After the rollback, it upgrades once more with ROLES=scan and
+# OLD_WEB=move in installer.tmpl: the web interface, no longer in use, has
+# to move to the backup folder, and come back with rollback.sh.
 #
 # For a fresh system that is thrown away afterwards, such as the container of
 # the "linux-installers" workflow. Run as root, from the top of the source
@@ -103,9 +110,15 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now amavisd.service >/dev/null 2>&1
-# a web interface whose config.php is from before 1.05
+# a web interface whose config.php is from before 1.05: its PEAR DB string,
+# without $maia_dbuser and $maia_dbuser_pass, a setting of the site's, one
+# this version does not have, a .htaccess and a file of the site's
 sed -i -e "s|^\( *\)\$maia_sql_dsn = .*|\1\$maia_sql_dsn = \"mysql://maia:$password@tcp(localhost:3306)/maia\";|" \
-    /var/www/html/maia/config.php
+    -e '/^ *\$maia_dbuser = /d' -e '/^ *\$maia_dbuser_pass = /d' \
+    -e 's|^\( *\)\$default_session_timeout = .*|\1$default_session_timeout = 45;|' \
+    -e "s|^?>|    \$site_banner = \"this site's banner\";\n?>|" /var/www/html/maia/config.php
+echo "# this site's .htaccess" >/var/www/html/maia/.htaccess
+echo "this site's logo" >/var/www/html/maia/site-logo.png
 cp /var/www/html/maia/config.php /tmp/config.php.before
 cp /var/www/html/maia/login.php /tmp/login.php.before
 for _ in $(seq 1 90); do systemctl -q is-active amavisd.service && break; sleep 1; done
@@ -124,6 +137,14 @@ printf '%s\n' "# this site's own setting" '1;' >>/etc/amavisd.conf
 cp /etc/amavisd.conf /tmp/amavisd.conf.before
 cp /usr/local/sbin/amavisd-maia /tmp/maiad.before
 echo "changed digest.tpl and amavisd.conf"
+
+note "what this version needs, removed"
+apt-get remove -y libtext-csv-perl >/dev/null 2>&1
+bcmath=$(dpkg-query -W -f '${Package}\n' 'php*-bcmath' 2>/dev/null | tr '\n' ' ')
+apt-get remove -y $bcmath >/dev/null 2>&1
+perl -MText::CSV -e 1 2>/dev/null && fail "Text::CSV is still installed" || ok "Text::CSV is not installed"
+php -r 'exit(function_exists("bcadd") ? 0 : 1);' && fail "PHP's bcmath is still installed ($bcmath)" \
+    || ok "PHP's bcmath is not installed ($bcmath)"
 
 note "what the upgrade finds by itself"
 sh upgrade/maia-upgrade.sh --find >/tmp/found.txt 2>&1
@@ -154,8 +175,6 @@ note "the upgrade"
 {
     echo UPGRADE
     echo UPGRADE_DB
-    echo ROLES=scan
-    echo OLD_WEB=move
     sed 's/^\([a-z_]*\)=/LEGACY_\1=/' /tmp/expected.txt | awk -F= '{ printf "%s=%s\n", toupper($1), $2 }'
 } >installer.tmpl
 cat installer.tmpl
@@ -167,12 +186,22 @@ fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
 
-note "the roles it found, and ROLES=scan"
+note "the roles it found"
 role_shown /tmp/upgrade.log scan 'in use' 'amavisd-maia [(]amavisd.service[)], /etc/amavisd.conf: set to start at boot, and running'
 role_shown /tmp/upgrade.log web 'in use' '/var/www/html/maia [(]from before 1.05[)]: apache2 serves it'
 role_shown /tmp/upgrade.log cron dormant '/var/amavisd/maia/scripts: cron does not run them'
 role_shown /tmp/upgrade.log mx yes 'Postfix hands mail to maiad at 127.0.0.1:10024'
-role_shown /tmp/upgrade.log web 'dormant[*]' 'apache2 serves it'
+
+note "what was missing, installed as installers/$installer.sh installs it"
+sed -n '/This version needs what is missing here/,/^$/p' /tmp/upgrade.log
+grep -A 8 'This version needs what is missing here' /tmp/upgrade.log | grep -q -e 'Text::CSV' -e 'Text/CSV' \
+    && ok "the announcement lists Text::CSV" || fail "the announcement does not list Text::CSV"
+grep -A 8 'This version needs what is missing here' /tmp/upgrade.log | grep -q -i 'BC math' \
+    && ok "the announcement lists PHP's bcmath" || fail "the announcement does not list PHP's bcmath"
+perl -MText::CSV -e 1 2>/dev/null && ok "Text::CSV is installed again" || fail "Text::CSV is not installed"
+php -r 'exit(function_exists("bcadd") ? 0 : 1);' && ok "PHP's bcmath is installed again" || fail "PHP's bcmath is not installed"
+grep -q 'the database has the current layout' /tmp/upgrade.log \
+    && ok "the database's layout was checked once Text::CSV was there" || fail "the database's layout was not checked"
 grep -q '^The database is MySQL or MariaDB on localhost, as /etc/maia.conf says' /tmp/upgrade.log \
     && ok "the database is named" || fail "the database is not named"
 
@@ -203,13 +232,32 @@ grep -q 'chown -R amavis:amavis /var/run/maia' "$dropin" 2>/dev/null && grep -q 
 systemctl -q is-enabled maiad.service && ok "maiad.service is enabled" || fail "maiad.service is not enabled"
 systemctl -q is-active maiad.service && ok "maiad.service runs" || fail "maiad.service does not run"
 pgrep -u amavis >/dev/null && ok "maiad runs as amavis" || fail "maiad does not run as amavis"
-[ ! -e /var/www/html/maia ] && cmp -s /tmp/config.php.before "$backup/moved/var/www/html/maia/config.php" \
-    && cmp -s /tmp/login.php.before "$backup/moved/var/www/html/maia/login.php" \
-    && ok "the unused web interface from before 1.05 is in $backup/moved, as it was" \
-    || fail "the web interface from before 1.05 was not moved to $backup/moved as it was"
 
-note "the upgraded host, tested as a new one is, without the web interface"
-MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 MAIA_TEST_USER=amavis MAIA_TEST_TMP=/var/amavisd/tmp \
+note "the web interface, upgraded"
+web=/var/www/html/maia
+old=$backup/moved$web
+cmp -s /tmp/config.php.before "$old/config.php" && cmp -s /tmp/login.php.before "$old/login.php" \
+    && ok "the old folder is in $old, as it was" || fail "the old folder is not in $old as it was"
+cmp -s php/login.php "$web/login.php" && ok "$web has this version's code" || fail "$web does not have this version's code"
+cmp -s "$old/.htaccess" "$web/.htaccess" && ok "its .htaccess came across" || fail "its .htaccess did not come across"
+[ ! -e "$web/site-logo.png" ] && grep -q -x site-logo.png "$backup/web-not-carried.txt" \
+    && ok "site-logo.png stays in the backup folder, and is listed" || fail "site-logo.png is not left in the backup folder and listed"
+grep -q "^ *\$maia_sql_dsn = 'mysql:host=localhost;port=3306;dbname=maia';" "$web/config.php" \
+    && grep -q "^ *\$maia_dbuser = 'maia';" "$web/config.php" \
+    && grep -q "^ *\$maia_dbuser_pass = '$password';" "$web/config.php" \
+    && ok "config.php connects with PDO, as maia" || fail "config.php does not have the converted connection: $(grep -e maia_sql_dsn -e maia_dbuser "$web/config.php")"
+grep -q '^ *\$default_session_timeout = 45;' "$web/config.php" && ok "the site's \$default_session_timeout is carried over" \
+    || fail "the site's \$default_session_timeout is not carried over"
+grep -q "^ *\$site_banner = \"this site's banner\";" "$web/config.php" && ok "the site's own \$site_banner is added at the end" \
+    || fail "the site's own \$site_banner is not there"
+grep -q 'sa_per_user_bayes' "$web/config.php" && ok "config.php has this version's new settings" || fail "config.php lacks this version's new settings"
+[ -s "$backup/diffs$web/config.php.converted.diff" ] && ok "the difference from the old config.php is saved" || fail "no difference saved for config.php"
+[ "$(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled")" = "$(stat -c '%U:%G %a' "$old/themes/ocean_surf/compiled")" ] \
+    && ok "the themes' compiled folders are as the old ones were ($(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled"))" \
+    || fail "the compiled folders are $(stat -c '%U:%G %a' "$web/themes/ocean_surf/compiled" 2>&1), not as the old ones"
+
+note "the upgraded host, tested as a new one is"
+MAIA_TEST_INSTALLED=1 MAIA_TEST_USER=amavis MAIA_TEST_TMP=/var/amavisd/tmp \
     bash tests/linux/install-and-test.sh "$installer" || fail "install-and-test.sh found problems, above"
 
 note "upgrading again changes nothing"
@@ -232,12 +280,36 @@ sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh
 [ -d /var/amavisd/maia/templates ] && [ ! -L /var/amavisd/maia/templates ] && ok "the templates are in /var/amavisd/maia again" \
     || fail "the templates are not in /var/amavisd/maia"
 cmp -s /tmp/config.php.before /var/www/html/maia/config.php && cmp -s /tmp/login.php.before /var/www/html/maia/login.php \
+    && [ -f /var/www/html/maia/site-logo.png ] \
     && ok "the web interface from before 1.05 is in /var/www/html/maia again" || fail "the web interface is not back in /var/www/html/maia"
 [ ! -e /etc/maia ] && [ ! -e /usr/local/sbin/maiad ] && ok "/etc/maia and /usr/local/sbin/maiad are gone" \
     || fail "/etc/maia or /usr/local/sbin/maiad is still there"
 for _ in $(seq 1 90); do systemctl -q is-active amavisd.service && break; sleep 1; done
 systemctl -q is-active amavisd.service && ok "amavisd.service runs again" || fail "amavisd.service does not run"
 systemctl -q is-enabled maiad.service 2>/dev/null && fail "maiad.service is still enabled" || ok "maiad.service is not enabled"
+
+note "once more, with ROLES=scan and OLD_WEB=move: the web interface, not in use, goes to the backup folder"
+{
+    echo UPGRADE
+    echo UPGRADE_DB
+    echo ROLES=scan
+    echo OLD_WEB=move
+    sed 's/^\([a-z_]*\)=/LEGACY_\1=/' /tmp/expected.txt | awk -F= '{ printf "%s=%s\n", toupper($1), $2 }'
+} >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-move.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+    tail -n 40 /tmp/upgrade-move.log
+fi
+role_shown /tmp/upgrade-move.log web 'dormant[*]' 'apache2 serves it'
+backup2=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
+[ ! -e /var/www/html/maia ] && cmp -s /tmp/config.php.before "$backup2/moved/var/www/html/maia/config.php" \
+    && ok "the web interface from before 1.05 is in $backup2/moved, as it was" \
+    || fail "the web interface from before 1.05 was not moved to $backup2/moved as it was"
+sh "$backup2/rollback.sh" >/dev/null && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+cmp -s /tmp/config.php.before /var/www/html/maia/config.php && ok "the web interface is in /var/www/html/maia again" \
+    || fail "the web interface is not back in /var/www/html/maia"
 
 echo
 if [ "$failures" -gt 0 ]; then

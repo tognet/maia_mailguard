@@ -119,7 +119,7 @@ fi
 if command -v 7zz >/dev/null || command -v 7z >/dev/null || command -v 7za >/dev/null; then
     ok "7-Zip is installed"
 elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
-    echo "7-Zip is not installed: the version upgraded from did not install it, and an upgrade installs no packages"
+    echo "7-Zip is not installed: the version upgraded from did not install it, and an upgrade installs only what configtest.pl finds missing"
 else
     fail "7-Zip is not installed"
 fi
