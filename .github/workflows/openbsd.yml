@@ -1,0 +1,60 @@
+name: openbsd
+
+# OpenBSD: for now, a probe of what each supported release's packages
+# offer, for the installer being written (installers/openbsd.sh). Each
+# release's package index is kept as an artifact.
+
+on:
+  push:
+    branches: [openbsd]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openbsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: OpenBSD ${{ matrix.release }}, what its packages offer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['7.9', '8.0']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: The release, its Perl, and its package index
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          run: |
+            uname -a
+            perl -e 'print "perl $^V\n"'
+            cat /etc/installurl
+            ls /etc/rc.d | tr '\n' ' '; echo
+            id _smtpd _clamav _spamd _mysql www 2>&1
+            url="$(cat /etc/installurl)/$(uname -r)/packages/$(machine -a)/index.txt"
+            ftp -o openbsd-index.txt "$url"
+            wc -l openbsd-index.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbsd-${{ matrix.release }}-index
+          path: openbsd-index.txt
