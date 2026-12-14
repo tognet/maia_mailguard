@@ -97,6 +97,20 @@ freebsd)
     maiad_old=
     cfg_tpl=freebsd/cfg_template
     ;;
+openbsd)
+    # the Linux layout, and the Linux copies of maiad and the scripts
+    # (installers/openbsd.sh, docs/openbsd-install.txt)
+    conf_dir=/etc/maia
+    scripts_dir=/var/lib/maia/scripts
+    templates_dir=/var/lib/maia/templates
+    web_dir=/var/www/maia
+    service_src=openbsd/etc/maiad.rc
+    service_file=/etc/rc.d/maiad
+    sa_dir=/etc/mail/spamassassin
+    maiad_src=linux/maiad
+    maiad_old=/var/lib/maia/maiad
+    cfg_tpl=openbsd/cfg_tpl
+    ;;
 *)
     fail "no upgrade for $OS"
     exit 1
@@ -104,6 +118,7 @@ freebsd)
 esac
 maiad_bin=/usr/local/sbin/maiad
 scripts_src=${OS}/maia_scripts
+[ "$OS" = openbsd ] && scripts_src=linux/maia_scripts
 
 # A web interface's config.php from before 1.05, which connects to the
 # database with a PEAR DB string ("mysql://user:password@...") in
@@ -159,6 +174,12 @@ installed=0
 if [ "${1:-}" = --installed ]; then
     [ "$installed" = 1 ]
     exit $?
+fi
+
+if [ "$OS" = openbsd ]; then
+    fail "Maia is installed here already, and upgrading it on OpenBSD is not"
+    fail "done yet: nothing was changed"
+    exit 1
 fi
 
 # ---------------------------------------------------------------- helpers
