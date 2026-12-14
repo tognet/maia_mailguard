@@ -1,0 +1,231 @@
+#!/bin/sh
+# Upgrades Maia 1.0.4 installed from the FreeBSD package (security/maia) with
+# this tree's installer, unattended (see docs/upgrade.txt), on a scanner and
+# mail host without the web interface, and checks the result: what moved,
+# what was kept, the package gone and what it depended on still there, mail
+# going through the upgraded maiad. Then it upgrades again to see that
+# nothing more changes, and puts the package back with rollback.sh.
+#
+# The package no longer exists in FreeBSD's repositories, so the test makes
+# one like it. It installs an earlier Maia with that version's installer, for
+# a host that works, then lays it out as the package did, rewriting the paths
+# in its files to the package's, and registers it as maia-1.0.4_12 with a
+# deinstall script that does what the package's did (it deletes the
+# configuration files that are as shipped, that is, the same as their .dist
+# copies). The web server no longer serves the web interface, as on a host
+# that has only the scanner.
+#
+# For a fresh system that is thrown away afterwards, such as the virtual
+# machine of the "freebsd" workflow. Run as root, from the top of the source
+# tree, naming the earlier version's source tree:
+#
+#   sh tests/freebsd/package-upgrade-and-test.sh OLD-TREE
+set -u
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+[ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+old=${1:?"name the earlier version's source tree"}
+major=$(freebsd-version -u | cut -d . -f 1)
+installer=installers/freebsd-$major.sh
+[ -f "$old/$installer" ] || { echo "$old has no $installer" >&2; exit 2; }
+new=$(pwd)
+
+conf=/usr/local/etc/maia-mailguard
+password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+backups() { ls -d /var/backups/maia-upgrade-* 2>/dev/null | wc -l | tr -d ' '; }
+
+note "a host that works: the earlier version, with its own installer"
+cd "$old" || exit 2
+cat >installer.tmpl <<TMPL
+HOST=mx
+FQDN=mx.maia.test
+DOMAIN=maia.test
+DBSERVER=localhost
+DBUSER=maia
+DBNAME=maia
+MAIAPASS=$password
+WEBSRV=mx.maia.test
+DB_INSTALL
+TMPL
+MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/old-install.log 2>&1
+status=$?
+cd "$new" || exit 2
+if [ "$status" = 0 ] && [ -f "$conf/maiad.conf" ]; then
+    ok "the earlier version is installed"
+else
+    tail -n 30 /tmp/old-install.log
+    fail "the earlier version's installer stopped with status $status"
+    exit 1
+fi
+
+note "laid out as the maia-1.0.4_12 package had it"
+service maiad onestop >/dev/null 2>&1
+# The package's places, and the paths in its files
+mv "$conf" /usr/local/etc/maia
+rm -f /usr/local/share/maia-mailguard/templates
+mkdir -p /usr/local/share/maia
+mv /usr/local/share/maia-mailguard/scripts /usr/local/share/maia/scripts
+rm -rf /usr/local/share/maia-mailguard
+rm -f /usr/local/www/apache24/data/maia-mailguard
+mv /usr/local/www/maia-mailguard /usr/local/www/maia
+rm -f /usr/local/www/maia/cache
+for f in /usr/local/etc/maia/maia.conf /usr/local/etc/maia/maiad.conf /usr/local/share/maia/scripts/* \
+        /usr/local/sbin/maiad /usr/local/etc/rc.d/maiad /usr/local/www/maia/config.php; do
+    sed -i '' -e 's|/usr/local/etc/maia-mailguard|/usr/local/etc/maia|g' \
+        -e 's|/usr/local/share/maia-mailguard|/usr/local/share/maia|g' \
+        -e 's|/usr/local/www/maia-mailguard|/usr/local/www/maia|g' "$f"
+done
+# The .dist copies: the configuration as shipped, and the templates
+sed -e 's|/usr/local/etc/maia-mailguard|/usr/local/etc/maia|g' -e 's|/usr/local/share/maia-mailguard|/usr/local/share/maia|g' \
+    "$old/freebsd/cfg_template/maia.conf.tmpl" >/usr/local/etc/maia/maia.conf.dist
+sed -e 's|/usr/local/etc/maia-mailguard|/usr/local/etc/maia|g' -e 's|/usr/local/share/maia-mailguard|/usr/local/share/maia|g' \
+    "$old/freebsd/cfg_template/maiad.conf.tmpl" >/usr/local/etc/maia/maiad.conf.dist
+cp /usr/local/etc/maia/maia.conf /usr/local/etc/maia/maia.conf.bak
+for t in /usr/local/etc/maia/templates/*.tpl; do cp "$t" "$t.dist"; done
+cp "$old/php/config.php.dist" /usr/local/www/maia/config.php.dist
+mkdir -p /usr/local/share/doc/maia
+echo "Maia Mailguard 1.0.4" >/usr/local/share/doc/maia/README
+# The files the package owns: not the configuration files themselves,
+# which it made from their .dist copies
+{
+    echo /usr/local/sbin/maiad
+    echo /usr/local/etc/rc.d/maiad
+    find /usr/local/etc/maia -name '*.dist'
+    find /usr/local/share/maia /usr/local/share/doc/maia -type f
+    find /usr/local/www/maia -type f ! -name config.php ! -path '*/compiled/*'
+} | sort >/tmp/maia-plist
+deps=$(pkg query '  "%n": { origin: "%o", version: "%v" },' postfix clamav spamassassin p5-DBI p5-DBD-Pg p5-Net-Server \
+    | sed '$ s/,$//')
+cat >/tmp/maia-manifest <<MANIFEST
+name: maia
+version: "1.0.4_12"
+origin: security/maia
+comment: "Web-based management system for amavisd-new and SpamAssassin"
+desc: "A stand-in for the maia-1.0.4_12 package, made for the upgrade test."
+maintainer: "ports@FreeBSD.org"
+www: "https://github.com/tognet/maia_mailguard_1.05"
+prefix: /usr/local
+deps: {
+$deps
+}
+scripts: {
+  pre-deinstall: "for f in /usr/local/etc/maia/maia.conf /usr/local/etc/maia/maiad.conf /usr/local/etc/maia/templates/digest.tpl /usr/local/etc/maia/templates/newuser.tpl /usr/local/etc/maia/templates/reminder.tpl /usr/local/www/maia/config.php; do if cmp -s \$f \$f.dist; then rm -f \$f; fi; done; echo 'You should manually remove the vscan user'"
+}
+MANIFEST
+rm -rf /tmp/maia-pkg && mkdir /tmp/maia-pkg
+if pkg create -M /tmp/maia-manifest -p /tmp/maia-plist -r / -o /tmp/maia-pkg && pkg add /tmp/maia-pkg/maia-1.0.4_12.pkg >/dev/null; then
+    ok "registered as $(pkg query '%n-%v (%o)' maia), $(wc -l </tmp/maia-plist | tr -d ' ') files"
+else
+    fail "the package could not be made"
+    exit 1
+fi
+# what it depends on, as if pkg had installed it for the package
+for d in postfix clamav spamassassin; do
+    pkg set -y -A 1 "$d" </dev/null >/dev/null
+    [ "$(pkg query '%a' "$d")" = 1 ] || fail "$d could not be marked as installed for the package"
+done
+echo "postfix, clamav and spamassassin are marked as installed only for it"
+service maiad onestart >/dev/null 2>&1
+sleep 5
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs on /usr/local/etc/maia/maiad.conf" \
+    || fail "maiad does not run on /usr/local/etc/maia/maiad.conf"
+
+note "changes a site would make"
+echo "<!-- this site's own change -->" >>/usr/local/etc/maia/templates/digest.tpl
+echo "# this site's own setting" >>/usr/local/etc/maia/maiad.conf
+cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
+cp /usr/local/sbin/maiad /tmp/maiad.before
+echo "changed digest.tpl and maiad.conf"
+
+note "with UPGRADE but not UPGRADE_PACKAGE in installer.tmpl, the upgrade stops and changes nothing"
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/no-upgrade.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' /tmp/no-upgrade.log
+if [ "$(backups)" = 0 ] && pkg info -e maia && cmp -s /usr/local/sbin/maiad /tmp/maiad.before; then
+    ok "nothing was changed"
+else
+    fail "something was changed"
+fi
+
+note "the upgrade"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+cat /tmp/upgrade.log
+backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
+
+note "what the upgrade did"
+pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
+[ -f "$backup/maia-1.0.4_12.pkg" ] && ok "it is saved in $backup" || fail "it is not saved in $backup"
+for d in postfix clamav spamassassin; do
+    if pkg info -e "$d" && [ "$(pkg query '%a' "$d")" = 0 ]; then
+        ok "$d is installed, and marked as wanted"
+    else
+        fail "$d is not installed, or not marked as wanted"
+    fi
+done
+[ -z "$(pkg autoremove -n 2>/dev/null | grep -e postfix -e clamav -e spamassassin)" ] \
+    && ok "pkg autoremove would not remove Postfix, ClamAV or SpamAssassin" || fail "pkg autoremove would remove some of them"
+for pair in "/usr/local/etc/maia $conf" "/usr/local/share/maia /usr/local/share/maia-mailguard"; do
+    set -- $pair
+    [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2"
+done
+cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" \
+    || fail "maiad.conf did not move as it was"
+[ -f "$conf/maiad.conf.pkgnew" ] && ok "this version's maiad.conf is beside it as .pkgnew" || fail "no maiad.conf.pkgnew"
+grep -q "this site's own change" "$conf/templates/digest.tpl" && cmp -s maia_templates/digest.tpl "$conf/templates/digest.tpl.pkgnew" \
+    && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" || fail "the changed digest.tpl is not kept with a .pkgnew"
+for t in newuser.tpl reminder.tpl digest-text.tpl; do
+    cmp -s "maia_templates/$t" "$conf/templates/$t" && ok "$t is this version's" || fail "$t is not this version's"
+done
+cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" || fail "maiad is not this version's"
+cmp -s freebsd/etc/maiad.rc /usr/local/etc/rc.d/maiad && ok "the rc script is this version's" || fail "the rc script is not this version's"
+differ=0
+for f in freebsd/maia_scripts/*; do cmp -s "$f" "/usr/local/share/maia-mailguard/scripts/$(basename "$f")" || differ=$((differ + 1)); done
+[ "$differ" = 0 ] && ok "every script is this version's" || fail "$differ scripts are not this version's"
+[ ! -e /usr/local/www/maia ] && ok "the unused web interface went with the package" || fail "/usr/local/www/maia is still there"
+[ -f "$backup/files/usr/local/etc/maia/maia.conf.bak" ] && ok "maia.conf.bak is in the backup folder" \
+    || fail "maia.conf.bak is not in the backup folder"
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
+note "the upgraded host, tested as a new one is, without the web interface"
+MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
+
+note "upgrading again changes nothing"
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-again.log 2>&1; then
+    ok "the second upgrade ran to its end"
+else
+    fail "the second upgrade stopped with status $?"
+fi
+sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
+grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
+    && ok "nothing was changed" || fail "the second upgrade changed something"
+
+note "rollback.sh puts the package back"
+sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "the maia package is not installed"
+[ -d /usr/local/etc/maia ] && [ ! -L /usr/local/etc/maia ] && cmp -s /tmp/maiad.conf.before /usr/local/etc/maia/maiad.conf \
+    && ok "/usr/local/etc/maia is a folder again, with maiad.conf as it was" || fail "/usr/local/etc/maia is not as it was"
+[ ! -e "$conf" ] && ok "$conf is gone" || fail "$conf is still there"
+cmp -s /tmp/maiad.before /usr/local/sbin/maiad && ok "maiad is the package's again" || fail "maiad is not the package's"
+for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "$failures check(s) failed upgrading from the package"
+    exit 1
+fi
+echo "all checks passed upgrading from the package"

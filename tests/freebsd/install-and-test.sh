@@ -12,8 +12,11 @@
 # Needs python3 besides what the installer brings.
 #
 # With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
-# there: tests/freebsd/upgrade-and-test.sh tests an upgraded one so.
+# there: tests/freebsd/upgrade-and-test.sh tests an upgraded one so. With
+# MAIA_TEST_NO_WEB=1 as well it leaves out the web interface, for a host
+# that has only the scanner (tests/freebsd/package-upgrade-and-test.sh).
 set -u
+no_web=${MAIA_TEST_NO_WEB:-0}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -78,8 +81,10 @@ note "what the installer left behind"
 pkg info -x '^mysql|^mariadb|^php[0-9]+-[0-9]|^apache24|^postfix|^clamav|^spamassassin|^perl5|^7-zip|^unrar|^rar-' 2>/dev/null \
     | tr '\n' ' '
 echo
+web_config=/usr/local/www/maia-mailguard/config.php
+[ "$no_web" = 1 ] && web_config=
 for file in /usr/local/sbin/maiad /usr/local/etc/maia-mailguard/maiad.conf /usr/local/etc/maia-mailguard/maia.conf \
-        /usr/local/www/maia-mailguard/config.php /usr/local/share/maia-mailguard/scripts/configtest.pl; do
+        $web_config /usr/local/share/maia-mailguard/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
@@ -107,7 +112,9 @@ if wait_until 180 test -S /var/run/clamav/clamd.sock; then ok "clamd is listenin
 service maiad restart >/dev/null 2>&1 || service maiad start
 
 note "services"
-for port in 25 80 10024 10025; do
+ports="25 80 10024 10025"
+[ "$no_web" = 1 ] && ports="25 10024 10025"
+for port in $ports; do
     if wait_until 120 nc -z 127.0.0.1 "$port"; then ok "port $port answers"; else fail "nothing answers on port $port"; fi
 done
 ps -ax -o user,command | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ysqld' -e '[h]ttpd' -e '[p]hp-fpm' -e '[p]ostfix/master' \
@@ -117,11 +124,13 @@ note "SpamAssassin's rules"
 rules=$(find /var/db/spamassassin -name '*.cf' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$rules" -ge 20 ]; then ok "sa-update fetched the rules ($rules files)"; else fail "SpamAssassin has $rules rule files in /var/db/spamassassin"; fi
 
-note "PHP"
-if php -m 2>/dev/null | grep -q -x mcrypt; then
-    ok "PHP has the mcrypt extension ($(pkg info -x '^php83-(pecl-)?mcrypt' 2>/dev/null | tr '\n' ' '))"
-else
-    fail "PHP has no mcrypt extension"
+if [ "$no_web" != 1 ]; then
+    note "PHP"
+    if php -m 2>/dev/null | grep -q -x mcrypt; then
+        ok "PHP has the mcrypt extension ($(pkg info -x '^php83-(pecl-)?mcrypt' 2>/dev/null | tr '\n' ' '))"
+    else
+        fail "PHP has no mcrypt extension"
+    fi
 fi
 
 note "configtest.pl"
@@ -225,23 +234,25 @@ fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
 
-note "the web interface"
-page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/login.php" 2>&1)
-if echo "$page" | grep -q 'id="loginform"'; then
-    ok "the login page is served"
-else
-    fail "no login form at http://127.0.0.1/maia-mailguard/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
-fi
-if page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/admin/configtest.php" 2>&1); then :; else
-    fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
-fi
-echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
-if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
-    fail "admin/configtest.php ends in a PHP error"
-elif echo "$page" | grep -q -i 'FAILED'; then
-    fail "admin/configtest.php reports a failure, above"
-else
-    ok "admin/configtest.php has nothing to complain about"
+if [ "$no_web" != 1 ]; then
+    note "the web interface"
+    page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/login.php" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at http://127.0.0.1/maia-mailguard/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    if page=$(fetch -q -o - "http://127.0.0.1/maia-mailguard/admin/configtest.php" 2>&1); then :; else
+        fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
+    fi
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
 fi
 
 if [ "$failures" -gt 0 ]; then

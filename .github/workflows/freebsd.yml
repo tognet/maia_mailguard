@@ -10,7 +10,9 @@ name: freebsd
 # It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
 # earlier Maia on FreeBSD 15.1, with the installer of that version, changes a
 # few files as a site would, upgrades it with this version's installer and
-# checks the result. See tests/freebsd/upgrade-and-test.sh.
+# checks the result. See tests/freebsd/upgrade-and-test.sh. The
+# "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
+# FreeBSD package: tests/freebsd/package-upgrade-and-test.sh.
 #
 # Pull requests into maiad-hardening and pushes to it test FreeBSD 15.1, and
 # the upgrade when they change it (upgrade/), the FreeBSD installers or their
@@ -187,3 +189,52 @@ jobs:
             pkg install -y python3
           run: |
             sh tests/freebsd/upgrade-and-test.sh upgrade-from
+
+  upgrade-package:
+    needs: which
+    if: ${{ needs.which.outputs.upgrade == 'true' }}
+    name: upgrade from the 1.0.4 package (FreeBSD 15.1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The earlier version, made into a stand-in for the maia-1.0.4_12
+      # package: see tests/freebsd/package-upgrade-and-test.sh.
+      UPGRADE_FROM: 6225f220227f03b3731d11ce04546a3ff15efe5b
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: The earlier version's source tree
+        run: mkdir upgrade-from && git archive "$UPGRADE_FROM" | tar -x -C upgrade-from
+
+      # qemu for the virtual machine. vmactions/freebsd-vm installs qemu-utils,
+      # qemu-system-x86 and ovmf from the runner's own package index, which can
+      # name versions Ubuntu's mirrors no longer have: the install then fails
+      # with 404, and so does its retry. Installed here first, from a fresh
+      # index and with a few tries, they are there when it looks. (As in
+      # tognet/maiamailguard-docker's FreeBSD workflows.)
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            # An error from one of the runner's other sources (Microsoft's
+            # has answered 403) makes apt-get update fail, though Ubuntu's
+            # lists are fresh: the install below is what counts.
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Make the package, upgrade from it, and test the upgrade
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.1'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/freebsd/package-upgrade-and-test.sh upgrade-from
