@@ -1,0 +1,49 @@
+name: netbsd
+
+# NetBSD: for now, a probe of what each supported release's pkgsrc binary
+# packages offer, for the installer being written (installers/netbsd.sh),
+# and where the packages it needs put things once installed.
+
+on:
+  push:
+    branches: [netbsd]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netbsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: NetBSD ${{ matrix.release }}, what its packages offer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['10.2', '11.1']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: The release, its base system, and its packages
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          run: |
+            sh .github/netbsd-probe.sh
