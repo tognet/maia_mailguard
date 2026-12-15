@@ -143,7 +143,9 @@ web_missing() {
     {
         # a PHP error stops it: that is missing too
         grep -i -e 'Fatal error' -e 'Uncaught' "$tmp/web-check.html" | head -n 1 | sed 's/<[^>]*>//g'
-        tr -d '\n' <"$tmp/web-check.html" | sed 's#</tr>#\n#g' | grep '<b>FAILED</b>' \
+        # (one row a line: awk's "\n", as OpenBSD's sed has none in a
+        # replacement)
+        tr -d '\n' <"$tmp/web-check.html" | awk '{ gsub(/<\/tr>/, "\n"); print }' | grep '<b>FAILED</b>' \
             | sed -e 's#<td bgcolor="\#CCCCCC">\([^<]*\)</td>#\1: #' -e 's/<[^>]*>//g' -e 's/FAILED: *//' \
                   -e 's/  */ /g' -e 's/\. .*/./' \
             | grep -v -e '^File Permissions:' -e '^HTMLPurifier cache:'
