@@ -1,30 +1,48 @@
 #!/usr/bin/env bash
 #
-# debian 13 installer
+# debian 13 installer, for a host that has the web interface alone: Apache,
+# PHP, the web interface, and Postfix to send its mail. No maiad, ClamAV,
+# SpamAssassin or database server.
 #
 
-echo 
+OS=`uname | tr '[A-Z]' '[a-z]'`
+
+# What every installer shares: the unattended mode (see
+# docs/linux-unattended-install.txt), and the messages and their colours.
+if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
+  echo "Run this installer from the top of the Maia source tree." >&2
+  exit 1
+fi
+. "./${OS}/scripts/installer-lib.sh"
+
+# The packages it installs: linux/packages/debian-13-web-only.sh, which the upgrade
+# reads too (see docs/upgrade.txt)
+. "./${OS}/packages/debian-13-web-only.sh"
+
+stage "Maia Mailguard: the installer for Debian 13, web interface only"
+
+# Maia installed here already: upgraded instead (see docs/upgrade.txt)
+upgrade_if_installed
+
 echo "This installer is for Debian 13 Trixie web portal"
 echo 
 echo "Be sure the system is up to date before running this script!"
 echo 
-echo "This script installs and configures the postfix MTA"
-echo "If you wish to use something other than postfix,"
-echo "you will need to install and set up that MTA after"
-echo "the completion of this script, or install manually"
+echo "This script installs Postfix, set up to send the web interface's mail"
+echo "and to listen on this host only. If you wish to use something other"
+echo "than Postfix, you will need to install and set it up after the"
+echo "completion of this script, or install manually"
 echo 
-echo -n "<ENTER> to continue or CTRL-C to stop..."
-read
+ask "<ENTER> to continue or CTRL-C to stop..."
+pause
 echo 
-
-OS=`uname | tr '[A-Z]' '[a-z]'`
 
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
 
 # get the info, write parames to a file
-get-info.sh
+get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -33,9 +51,10 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-echo "proceed? "
-read
+ask "proceed? <ENTER> to continue or CTRL-C to stop..."
+pause
 
+stage "Installing the base packages"
 # install stage 1 packages
 
 # suppress dialog boxes for package installs
@@ -63,19 +82,24 @@ apt install -y postfix
 process-changes.sh
 
 #
-echo "now installing packages.."
+stage "Installing packages"
 apt install -y make gcc patch
 apt install -y curl wget telnet
 #
 apt install -y file
 
-# call postfix setup script
+stage "Setting up Postfix"
+# Postfix sends the web interface's mail, through 127.0.0.1:10025, as the
+# web interface's smtp_server and smtp_port have it. There is no maiad on
+# this host to filter mail, so it has no content_filter, and it listens on
+# this host only.
 systemctl enable postfix
 systemctl start postfix
-postfix-setup.sh
+postfix-setup.sh --web-only
 systemctl restart postfix
 
 
+stage "Installing the web server and the web interface"
 #
 # web interface
 #
@@ -84,50 +108,9 @@ apt install -y apache2 apache2-utils
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
 
-echo
-echo "installing php modules"
-echo
-apt install -y libapache2-mod-php
-apt install -y php-mysql
-apt install -y php-pgsql
-apt install -y php-mbstring
-apt install -y php-bcmath
-apt install -y php-gd
-apt install -y php-xml
-apt install -y php-pear
-# mcrypt: the web interface decrypts quarantined mail that maiad stored
-# encrypted ($key_file) with it
-apt install -y php-mcrypt
+install_web_packages
 
-apt install -y smarty3
-ln -s /usr/share/php/smarty3/ /usr/share/php/Smarty
-
-echo
-echo "installing pear modules"
-echo
-
-pear channel-update pear.php.net
-
-pear install Mail_mimeDecode
-pear install Pager
-pear install Net_Socket
-pear install Net_SMTP
-pear install Auth_SASL
-pear install Log-1.13.3
-#pear install Image_Color
-#pear install Image_Canvas-0.3.5
-#pear install Image_Graph-0.8.0
-pear install Numbers_Roman
-pear install Numbers_Words-0.18.2
-pear list
-
-# install html purifier separately -
-tar -C /var -xvf files/htmlpurifier-4.18.0.tar.gz
-ln -s /var/htmlpurifier-4.18.0 /var/htmlpurifier
-chown -R root:root /var/htmlpurifier*
-
-echo
-echo "preparing php directory"
+stage "Preparing the web interface's folders"
 
 # temp bug workaround
 for i in /var/www/html/maia/themes/*
@@ -137,20 +120,18 @@ done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
 chown www-data:www-data /var/www/html/maia/themes/*/compiled
-cp config.php /var/www/html/maia/
+# it holds the database password: root's, readable by the web server's PHP
+install -o root -g www-data -m 640 config.php /var/www/html/maia/config.php
 mkdir /var/www/cache
-chown -R www-data.www-data /var/www/cache
+chown -R www-data:www-data /var/www/cache
 chmod 775 /var/www/cache
 
-echo
-echo "reloading http server"
+stage "Restarting the web server"
 apachectl restart
 
-# fix up Mail_mimeDecode
-echo "fixing up Mail_mimedecode"
-fixup-Mail_mimeDecode.sh
-
 host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
+
+stage "The install is done. What to do next:"
 
 echo    "Now would be a good time to verify the web dependencies at"
 echo    " http://$host/maia/admin/configtest.php"

@@ -1,0 +1,117 @@
+name: netbsd
+
+# Installs Maia on fresh NetBSD 11.1 and 10.2 systems with
+# installers/netbsd.sh, unattended, and sends mail through it:
+# tests/netbsd/install-and-test.sh. The "upgrade" job installs, changes the
+# install as a site would, and runs the installer again, which upgrades
+# it: tests/netbsd/upgrade-and-test.sh.
+
+# Pull requests into maiad-hardening and pushes to it run it when they change
+# what a NetBSD install uses: the NetBSD installer and its files, the Linux
+# copies of maiad and the scripts it installs, the upgrade, the files all
+# installers share, the NetBSD tests or this file. It can also be started by
+# hand.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'netbsd/**'
+      - 'installers/netbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/netbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/netbsd.yml'
+  push:
+    branches: [maiad-hardening]
+    paths:
+      - 'netbsd/**'
+      - 'installers/netbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/netbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/netbsd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netbsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: NetBSD ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['11.1', '10.2']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install on a fresh NetBSD, then send mail through it
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            /usr/sbin/pkg_add python313
+          run: |
+            sh tests/netbsd/install-and-test.sh
+
+  upgrade:
+    name: upgrade (NetBSD ${{ matrix.release }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['11.1', '10.2']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install, change, upgrade, and test the upgrade
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            /usr/sbin/pkg_add python313
+          run: |
+            sh tests/netbsd/upgrade-and-test.sh

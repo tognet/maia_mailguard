@@ -3,7 +3,25 @@
 # rocky 10 installer
 #
 
-echo 
+OS=`uname | tr '[A-Z]' '[a-z]'`
+
+# What every installer shares: the unattended mode (see
+# docs/linux-unattended-install.txt), and the messages and their colours.
+if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
+  echo "Run this installer from the top of the Maia source tree." >&2
+  exit 1
+fi
+. "./${OS}/scripts/installer-lib.sh"
+
+# The packages it installs: linux/packages/rocky-10.sh, which the upgrade
+# reads too (see docs/upgrade.txt)
+. "./${OS}/packages/rocky-10.sh"
+
+stage "Maia Mailguard: the installer for Rocky Linux 10"
+
+# Maia installed here already: upgraded instead (see docs/upgrade.txt)
+upgrade_if_installed
+
 echo "This script is written for rocky 10 using a mysql DB" 
 echo "If using postgresql or other DB, you'll need to manually"
 echo "edit configs in /etc/maia/ and ~www/maia/config.php"
@@ -20,11 +38,9 @@ echo
 echo "For full functionality, an appropriate selinux policy"
 echo "needs to be installed for maia in selinux enforcing mode"
 echo 
-echo -n "<ENTER> to continue or CTRL-C to stop..."
-read junk
+ask "<ENTER> to continue or CTRL-C to stop..."
+pause
 echo 
-
-OS=`uname | tr '[A-Z]' '[a-z]'`
 
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
@@ -33,22 +49,29 @@ export PATH
 # set selinux to warn mode
 setenforce 0
 
+stage "Installing the base packages"
+# EPEL and CRB hold packages Maia needs, ClamAV, 7-Zip, SpamAssassin and
+# several Perl modules among them; a fresh Rocky Linux has neither enabled
+yum install -y epel-release dnf-plugins-core
+dnf config-manager --set-enabled crb
+
 # basic dependencies - 
-yum install -y curl wget make gcc sudo net-tools less which rsync rsyslog git
+# (--allowerasing: a minimal install has curl-minimal, which curl replaces)
+yum install -y --allowerasing curl wget make gcc sudo net-tools less which rsync rsyslog git
 
 # get the info, write params to file
-get-info.sh
+get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
 echo "Note that the install could take a good while, dependng on"
 echo "available computing power and network bandwidth."
 echo
-echo -n "Feel free to take a break - <ENTER> to proceed  "
-echo
-echo "proceed? "
-read
+echo "Feel free to take a break!"
+ask "proceed? <ENTER> to continue or CTRL-C to stop..."
+pause
 
+stage "Installing Perl and Postfix"
 # looks like we need to make sure perl and postfix are installed first
 yum install -y perl
 yum install -y postfix
@@ -66,65 +89,24 @@ firewall-cmd --permanent --add-service smtps
 firewall-cmd --permanent --add-service http
 firewall-cmd --reload
 
-# continue with install
-yum install -y telnet
-yum install -y file
-yum install -y tar
-yum install -y perl-DBI 
-yum install -y spamassassin
-yum install -y perl-Archive-Zip
-yum install -y perl-BerkeleyDB
-yum install -y perl-Convert-UUlib
-yum install -y perl-DBD-MySQL perl-DBD-Pg
-yum install -y perl-Net-Server
-yum install -y perl-Net-DNS-Nameserver
-yum install -y perl-Text-CSV
-yum install -y perl-Net-CIDR-Lite
-yum install -y perl-LDAP
-yum install -y perl-Unix-Syslog
-yum install -y perl-Razor-Agent
-#yum install -y perl-Template-Toolkit
-yum install -y perl-CPAN 
-yum install -y perl-Geo-IP
-#yum install -y perl-forks
-#yum install -y perl-Data-UUID
-#yum install -y perl-Convert-TNEF
-#yum install -y perl-Digest-SHA1
-
-# needed for cpanm
-yum install -y perl-LWP-Protocol-https
-
-#
-# non-interactive cpan installs
-#
-yum install -y perl-App-cpanminus
-
-cpanm Convert::TNEF
-cpanm Convert::UUlib
-cpanm Data::UUID
-cpanm Digest::SHA1
-cpanm forks
-cpanm Geo-IP
-cpanm IO::Socket::INET6
-cpanm IO::Stringy
-cpanm IP::Country::Fast
-cpanm MIME::Parser
-cpanm Template
-cpanm Crypt::Blowfish
-
-
-# maia antivirus 
+install_scanner_packages
+stage "Installing ClamAV"
 yum install -y clamav 
 yum install -y clamav-update 
 yum install -y clamav-data 
 yum install -y clamav-server
 
 cp -a /etc/clamd.d/scan.conf /etc/clamd.d/scan.conf-`date +%F`
-cp -a ${OS}/extras/scan.conf-rhel-10 /etc/clamd.d/scan.conf
+cp ${OS}/extras/scan.conf-rhel-10 /etc/clamd.d/scan.conf
+# scan.conf puts clamd's socket in /run/clamav, which nothing else makes;
+# /run is emptied at every boot, so systemd makes it each time
+echo 'd /run/clamav 0755 clamscan virusgroup -' > /etc/tmpfiles.d/clamd-maia.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/clamd-maia.conf
 
 yum install -y httpd httpd-tools
 systemctl enable httpd
 
+stage "Setting up the maia account, maiad and its scripts"
 #
 # add maia user and chown/chmod its files/dirs
 #
@@ -155,12 +137,14 @@ chown -R maia:virusgroup /var/lib/maia/tmp
 chmod 2775 /var/lib/maia/tmp
 
 mkdir -p /etc/maia
-cp maia.conf maiad.conf /etc/maia/
+# they hold the database password: root's, readable by the maia account
+install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
 cp ${OS}/extras/maiad.service /etc/systemd/system/
 
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
-yum install -y 7zip || echo "7-Zip not found"
+yum install -y 7zip || warn "7-Zip not found"
 
+stage "Installing maiad's helper programs"
 # maiad helpers
 #yum install -y arc
 yum install -y arj cabextract cpio lzop
@@ -170,6 +154,7 @@ cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
 
 # configtest.pl should work now unless installing a local DB server
 
+stage "Installing the web server and the web interface"
 #
 # web interface
 #
@@ -178,8 +163,8 @@ cp -r php/* /var/www/html/maia
 
 # enable services
 systemctl enable maiad.service
-systemctl enable clamd.service
-systemctl enable freshclam.service
+systemctl enable clamd@scan.service
+systemctl enable clamav-freshclam.service
 
 # install mysql client to begin with - 
 yum install -y mariadb 
@@ -197,18 +182,18 @@ if [ $DB_INST -eq 1 ]; then
   maia-grants.sh
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem granting maia privileges - db needs attention ***"
-    read
+    fail "problem granting maia privileges - db needs attention"
+    needs_attention
   fi
   mysql maia < files/maia-mysql-linux.sql 
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem importing maia schema - db needs attention ***"
-    read
+    fail "problem importing maia schema - db needs attention"
+    needs_attention
   fi
 fi
 
-echo "stage 1 install complete"
+ok "stage 1 complete"
 
 #
 # the database should be working at this point.
@@ -218,63 +203,20 @@ systemctl start maiad.service
 # run freshclam
 echo "running freshclam..."
 freshclam
+stage "Starting ClamAV and maiad"
 # start clamd
-systemctl start clamd.service
+systemctl start clamd@scan.service
 
 # load the spamassassin rulesets -
 #
 cp files/*.cf /etc/mail/spamassassin/
 # /var/lib/maia/scripts/load-sa-rules.pl
 
-echo
-echo "installing php modules"
-echo
-yum install -y php
-yum install -y php-pdo
-yum install -y php-gd
-yum install -y php-process
-yum install -y php-xml
-yum install -y php-mbstring
-yum install -y php-mysqlnd
-yum install -y php-pgsql
-yum install -y php-bcmath
-yum install -y php-devel
-yum install -y php-pear
-# yum install -y php-Smarty
-# smarty missing from rocky 10; fall back to manual install
-tar -C /tmp -xzvf files/smarty-3.1.34.tar.gz
-mv /tmp/smarty-3.1.34/libs /usr/share/php/Smarty
-
-echo
-echo "installing pear modules"
-echo
-
-pear channel-update pear.php.net
-
-pear install Auth_SASL
-pear install Log-1.13.3
-pear install Mail_Mime
-pear install Mail_mimeDecode
-pear install Net_Socket
-pear install Net_SMTP
-pear install Pager
-#pear install Image_Color
-#pear install Image_Canvas-0.3.5
-#pear install Image_Graph-0.8.0
-pear install Net_POP3
-pear install Net_IMAP
-pear install Numbers_Roman
-pear install Numbers_Words-0.18.2
-pear list
-
-# install html purifier separately -
-tar -C /var -xvf files/htmlpurifier-4.18.0.tar.gz
-ln -s /var/htmlpurifier-4.18.0 /var/htmlpurifier
+install_web_packages
 
 ### checkpoint 3
 
-echo
-echo "preparing php directory"
+stage "Preparing the web interface's folders"
 
 # temp bug workaround
 for i in /var/www/html/maia/themes/*
@@ -284,29 +226,26 @@ done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
 chown apache:maia /var/www/html/maia/themes/*/compiled
-cp config.php /var/www/html/maia/
+# it holds the database password: root's, readable by the web server's PHP
+install -o root -g apache -m 640 config.php /var/www/html/maia/config.php
 mkdir /var/www/cache
 chown apache:maia /var/www/cache
 chmod 775 /var/www/cache
 
-echo
-echo "reloading http server"
+stage "Restarting the web server"
 systemctl restart httpd
 
-# fix up Mail_mimeDecode
-echo "fixing up Mail_mimedecode"
-${OS}/scripts/fixup-Mail_mimeDecode.sh /usr/share/pear/Mail
-supply-mcrypt.sh /usr/share/pear
+ok "stage 2 complete"
 
-echo "stage 2 complete"
-
+stage "Setting up Postfix"
 # call postfix setup script
 postfix-setup.sh
 systemctl restart postfix
 
 host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
 
-echo
+stage "The install is done. What to do next:"
+
 echo	"any other site specific MTA configuration can be applied now - "
 echo
 

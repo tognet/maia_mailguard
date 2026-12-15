@@ -50,8 +50,29 @@ What is different
 -----------------
 
 - No question is asked and nothing waits for Enter.
-- Where the interactive install reports a problem with the database and
-  waits for Enter before going on, the unattended install stops with a
-  non-zero exit status.
+- Where the interactive install reports a problem and waits for Enter
+  before going on, the unattended install stops with a non-zero exit
+  status.
+- The output has no colours (see below).
 
 Without MAIA_INSTALL_UNATTENDED=1 the installers behave as before.
+
+On a host that has Maia already, the installer upgrades it instead of
+installing (see upgrade.txt). Unattended, it does so only when installer.tmpl
+has a line UPGRADE (and UPGRADE_DB, when the database's layout needs
+upgrading too, and UPGRADE_PACKAGE to upgrade Maia 1.0.4 from the FreeBSD
+package, which removes the package, and UPGRADE_UNLOCK to let it unlock the
+locked packages pkg install would have to change, and lock them again);
+otherwise it stops having changed nothing. It uses the roles it finds (scan, web, cron, mx), unless a line
+ROLES= gives them, and leaves an unused web interface from before 1.05
+where it is, unless there is a line OLD_WEB=move or
+OLD_WEB=upgrade. What this version needs that is missing is installed.
+
+Colours
+-------
+
+The installers mark their steps and what they find: each stage in cyan,
+"ok" in green, warnings in yellow and errors in red. The colours are used
+only when the output goes to a terminal. They are left out when the
+install is unattended, when NO_COLOR is set in the environment (see
+https://no-color.org) or when TERM is dumb, so a log file gets plain text.

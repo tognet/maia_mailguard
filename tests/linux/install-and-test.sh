@@ -7,10 +7,20 @@
 # Apache, and creates a database and an account. Run as root, from the top of
 # the source tree, naming the installer or letting /etc/os-release pick it:
 #
-#   bash tests/linux/install-and-test.sh [debian-12|debian-13|ubuntu-24|rocky-9]
+#   bash tests/linux/install-and-test.sh [debian-12|rocky-9|arch|...]
 #
 # Needs python3 besides what the installer brings.
+#
+# With MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
+# there: tests/linux/upgrade-and-test.sh tests an upgraded one so. For a host
+# upgraded from an earlier layout (tests/linux/legacy-upgrade-and-test.sh),
+# MAIA_TEST_NO_WEB=1 leaves out the web interface, MAIA_TEST_USER names the
+# account maiad runs as (maia) and MAIA_TEST_TMP its temporary folder
+# (/var/lib/maia/tmp).
 set -u
+no_web=${MAIA_TEST_NO_WEB:-0}
+daemon_user=${MAIA_TEST_USER:-maia}
+maiad_tmp=${MAIA_TEST_TMP:-/var/lib/maia/tmp}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -36,18 +46,17 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ $# -gt 0 ]; then
     installer=$1
 else
+    # as ./install looks: an installer for every release (arch, fedora),
+    # else one for this release (debian-13)
     . /etc/os-release
-    case "$ID" in
-        debian) installer=debian-${VERSION_ID%%.*} ;;
-        ubuntu) installer=ubuntu-${VERSION_ID%%.*} ;;
-        rocky)  installer=rocky-${VERSION_ID%%.*} ;;
-        *)      installer=$ID-${VERSION_ID%%.*} ;;
-    esac
+    if [ -f "installers/$ID.sh" ]; then installer=$ID; else installer=$ID-${VERSION_ID%%.*}; fi
 fi
 [ -f "installers/$installer.sh" ] || { echo "there is no installer installers/$installer.sh" >&2; exit 2; }
 case "$installer" in
-    rocky-*) family=rhel;   clamd_unit=clamd@scan;    clamd_group=virusgroup; web_user=apache ;;
-    *)       family=debian; clamd_unit=clamav-daemon; clamd_group=clamav;     web_user=www-data ;;
+    rocky-*|almalinux-*|centos-*|rhel-*|fedora)
+             family=rhel;   clamd_group=virusgroup; web_user=apache ;;
+    arch)    family=arch;   clamd_group=clamav;     web_user=http ;;
+    *)       family=debian; clamd_group=clamav;     web_user=www-data ;;
 esac
 
 host=mx
@@ -55,8 +64,13 @@ domain=maia.test
 fqdn=$host.$domain
 password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 
-note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
-cat >installer.tmpl <<TMPL
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    # tests/linux/upgrade-and-test.sh: the install is there already, upgraded
+    note "$(. /etc/os-release; echo "$PRETTY_NAME"): the install that is here"
+    password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /etc/maia/maia.conf)
+else
+    note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
+    cat >installer.tmpl <<TMPL
 HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
@@ -67,24 +81,37 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
-if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install.log 2>&1; then
-    ok "the installer ran to its end"
-else
-    fail "the installer stopped with status $?"
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install.log 2>&1; then
+        ok "the installer ran to its end"
+    else
+        fail "the installer stopped with status $?"
+    fi
+    echo "--- what the installer reported as a problem"
+    grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
+        | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60
+    echo "--- the installer's output, without the package managers' progress"
+    grep -v -E -e '^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up|Processing triggers|Reading|Building|Downloading|Installing|Verifying|Running scriptlet|Complete!|Dependencies resolved|Transaction|Upgrading|Cleanup|  Installing|  Verifying|  Running|  Preparing|  Cleanup)' \
+        -e '^\(Reading database' -e '^$' -e '^-->' -e '^\[' /tmp/install.log | cut -c1-240 | tail -n 150
+    echo "--- end of the installer's output"
 fi
-echo "--- what the installer reported as a problem"
-grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
-    | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60
-echo "--- the installer's output, without the package managers' progress"
-grep -v -E -e '^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up|Processing triggers|Reading|Building|Downloading|Installing|Verifying|Running scriptlet|Complete!|Dependencies resolved|Transaction|Upgrading|Cleanup|  Installing|  Verifying|  Running|  Preparing|  Cleanup)' \
-    -e '^\(Reading database' -e '^$' -e '^-->' -e '^\[' /tmp/install.log | cut -c1-240 | tail -n 150
-echo "--- end of the installer's output"
 
 note "what the installer left behind"
+web_config=/var/www/html/maia/config.php
+[ "$no_web" = 1 ] && web_config=
 for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf \
-        /var/www/html/maia/config.php /var/lib/maia/scripts/configtest.pl; do
+        $web_config /var/lib/maia/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
+# the configuration files hold the database password: root's, readable by
+# the group that needs them, and by no other account
+private() {
+    local got
+    got=$(stat -c '%U:%G %a' "$1" 2>&1)
+    if [ "$got" = "root:$2 640" ]; then ok "$1 is root:$2, mode 640"; else fail "$1 is '$got', not 'root:$2 640'"; fi
+}
+private /etc/maia/maiad.conf "$(id -gn "$daemon_user")"
+private /etc/maia/maia.conf "$(id -gn "$daemon_user")"
+[ -n "$web_config" ] && private "$web_config" "$web_user"
 if [ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ]; then
     ok "/var/lib/maia/maiad is a link to /usr/local/sbin/maiad"
 else
@@ -92,14 +119,16 @@ else
 fi
 # clamd reads the files maiad puts there through the group, so the directory
 # has to be in the virus scanner's group and pass it on to what is made in it.
-tmp_owner=$(stat -c '%G %a' /var/lib/maia/tmp 2>&1)
+tmp_owner=$(stat -c '%G %a' "$maiad_tmp" 2>&1)
 if [ "$tmp_owner" = "$clamd_group 2775" ]; then
-    ok "/var/lib/maia/tmp is in group $clamd_group, mode 2775"
+    ok "$maiad_tmp is in group $clamd_group, mode 2775"
 else
-    fail "/var/lib/maia/tmp is '$tmp_owner', not '$clamd_group 2775'"
+    fail "$maiad_tmp is '$tmp_owner', not '$clamd_group 2775'"
 fi
 if command -v 7zz >/dev/null || command -v 7z >/dev/null || command -v 7za >/dev/null; then
     ok "7-Zip is installed"
+elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    echo "7-Zip is not installed: the version upgraded from did not install it, and an upgrade installs only what configtest.pl finds missing"
 else
     fail "7-Zip is not installed"
 fi
@@ -110,6 +139,27 @@ if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" ma
 else
     fail "the maia account cannot log in to the database"
 fi
+
+# clamd's unit, by whichever of the distributions' names for it is running,
+# or else set to start at boot: clamd@scan on Rocky Linux 9, clamd on the
+# EL 10 systems, clamav-daemon on Debian, Ubuntu and Arch.
+clamd_unit=
+for unit in clamd@scan clamd clamav-daemon; do
+    if systemctl -q is-active "$unit" 2>/dev/null; then clamd_unit=$unit; break; fi
+done
+if [ -z "$clamd_unit" ]; then
+    for unit in clamd@scan clamd clamav-daemon; do
+        case "$(systemctl is-enabled "$unit" 2>/dev/null)" in
+            enabled|enabled-runtime|static|indirect|alias) clamd_unit=$unit; break ;;
+        esac
+    done
+fi
+if [ -z "$clamd_unit" ]; then
+    fail "none of clamd@scan, clamd and clamav-daemon is running or set to start"
+    clamd_unit=clamav-daemon
+    [ "$family" = rhel ] && clamd_unit=clamd@scan
+fi
+echo "clamd's unit: $clamd_unit ($(systemctl is-enabled "$clamd_unit" 2>&1) at boot)"
 
 # ClamAV: freshclam needs the Internet and is sometimes refused. Without its
 # signatures, a signature for the EICAR test file alone lets clamd start,
@@ -134,7 +184,9 @@ fi
 systemctl restart maiad
 
 note "services"
-for port in 25 80 3306 10024 10025; do
+ports="25 80 3306 10024 10025"
+[ "$no_web" = 1 ] && ports="25 3306 10024 10025"
+for port in $ports; do
     if wait_until 120 port_open "$port"; then ok "port $port answers"; else fail "nothing answers on port $port"; fi
 done
 for unit in maiad "$clamd_unit" postfix mariadb; do
@@ -149,7 +201,7 @@ php -m 2>/dev/null | grep -i -x mcrypt >/dev/null && echo "PHP's command line ha
     || echo "PHP's command line has no mcrypt extension (configtest.php below says what the web interface uses)"
 
 note "configtest.pl"
-su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
+su -s /bin/sh "$daemon_user" -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
 if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
@@ -245,30 +297,41 @@ fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
 
-note "the web interface"
-page=$(curl -s -S --max-time 30 "http://127.0.0.1/maia/login.php" 2>&1)
-if echo "$page" | grep -q 'id="loginform"'; then
-    ok "the login page is served"
-else
-    fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
-fi
-page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
-echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
-if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
-    fail "admin/configtest.php ends in a PHP error"
-elif ! echo "$page" | grep -q -i 'mcrypt'; then
-    fail "admin/configtest.php did not run to its end: no mcrypt row"
-elif echo "$page" | grep -q -i 'FAILED'; then
-    fail "admin/configtest.php reports a failure, above"
-else
-    ok "admin/configtest.php has nothing to complain about"
-fi
-# Mail stored encrypted can be read in the web interface only with the mcrypt
-# extension or phpseclib's mcrypt_compat.
-if echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -q -i -e 'mcrypt extension version' -e "mcrypt_compat (no mcrypt"; then
-    ok "the web interface can decrypt mail stored encrypted ($(echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -o -i -e 'mcrypt extension version [0-9.]*' -e "phpseclib's mcrypt_compat" | head -n 1))"
-else
-    fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
+if [ "$no_web" != 1 ]; then
+    note "the web interface"
+    page=$(curl -s -S --max-time 30 "http://127.0.0.1/maia/login.php" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    # the folder's own address: index.php must be its index page. It sends
+    # the browser on, to login.php when no one is logged in (else to
+    # welcome.php); the redirect is not followed, as later ones go to the
+    # host's name.
+    got=$(curl -s -S -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "http://127.0.0.1/maia/" 2>&1)
+    case "$got" in
+        30[0-9]\ *login.php*|30[0-9]\ *welcome.php*) ok "http://127.0.0.1/maia/ is served by index.php" ;;
+        *) fail "http://127.0.0.1/maia/ is not served by index.php: $(echo "$got" | cut -c1-200)" ;;
+    esac
+    page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif ! echo "$page" | grep -q -i 'mcrypt'; then
+        fail "admin/configtest.php did not run to its end: no mcrypt row"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
+    # Mail stored encrypted can be read in the web interface only with the mcrypt
+    # extension or phpseclib's mcrypt_compat.
+    if echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -q -i -e 'mcrypt extension version' -e "mcrypt_compat (no mcrypt"; then
+        ok "the web interface can decrypt mail stored encrypted ($(echo "$page" | sed -e 's/<[^>]*>/ /g' | grep -o -i -e 'mcrypt extension version [0-9.]*' -e "phpseclib's mcrypt_compat" | head -n 1))"
+    else
+        fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
+    fi
 fi
 
 if [ "$failures" -gt 0 ]; then
