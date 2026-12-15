@@ -6,9 +6,38 @@ name: netbsd
 # install as a site would, and runs the installer again, which upgrades
 # it: tests/netbsd/upgrade-and-test.sh.
 
+# Pull requests into maiad-hardening and pushes to it run it when they change
+# what a NetBSD install uses: the NetBSD installer and its files, the Linux
+# copies of maiad and the scripts it installs, the upgrade, the files all
+# installers share, the NetBSD tests or this file. It can also be started by
+# hand.
 on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'netbsd/**'
+      - 'installers/netbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/netbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/netbsd.yml'
   push:
-    branches: [netbsd]
+    branches: [maiad-hardening]
+    paths:
+      - 'netbsd/**'
+      - 'installers/netbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/netbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/netbsd.yml'
   workflow_dispatch:
 
 permissions:
