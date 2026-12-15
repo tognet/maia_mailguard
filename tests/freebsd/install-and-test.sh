@@ -255,6 +255,16 @@ if [ "$no_web" != 1 ]; then
     else
         fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
+    # the folder's own address: index.php must be its index page, in the
+    # installer's Apache setup (fetch follows the redirects to the login page)
+    if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
+        page=$(fetch -q -o - "$web_url/" 2>&1)
+        if echo "$page" | grep -q 'id="loginform"'; then
+            ok "$web_url/ leads to the login page"
+        else
+            fail "$web_url/ does not lead to the login page: $(echo "$page" | sed -e 's/<[^>]*>/ /g' | tr -s ' \t\n' ' ' | cut -c1-200)"
+        fi
+    fi
     if page=$(fetch -q -o - "$web_url/admin/configtest.php" 2>&1); then :; else
         fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
     fi
