@@ -11,7 +11,9 @@
 #
 # Needs python3 besides what the installer brings (pkg_add python%3).
 #
-# With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks.
+# With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks. With
+# MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
+# here (tests/openbsd/upgrade-and-test.sh, after an upgrade).
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 web_url=http://127.0.0.1/maia
@@ -43,6 +45,10 @@ domain=maia.test
 fqdn=$host.$domain
 password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+note "OpenBSD $release: the install that is here"
+password=
+else
 note "OpenBSD $release: installers/openbsd.sh, unattended"
 cat >installer.tmpl <<TMPL
 HOST=$host
@@ -63,6 +69,7 @@ fi
 echo "--- the installer's output"
 grep -v -e '^$' -e ': ok$' /tmp/install.log | cut -c1-240 | tail -n 300
 echo "--- end of the installer's output"
+fi
 
 note "what the installer left behind"
 pkg_info -q | grep -E '^(mariadb-server|postfix|clamav|p5-Mail-SpamAssassin|7zip|p7zip|unrar|arc|zoo|lha)-' | tr '\n' ' '
@@ -76,7 +83,9 @@ done
 id _maia && ok "the _maia account is there" || fail "there is no _maia account"
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
 if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-if echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
+if [ -z "$password" ]; then
+    :
+elif echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
     ok "the maia account can log in to the database with its password"
 else
     fail "the maia account cannot log in to the database"
@@ -134,7 +143,9 @@ fi
 # A domain, and a policy that filters: upstream's default policy lets
 # everything through.
 note "a domain that is filtered"
-if su -s /bin/sh _maia -c "/var/lib/maia/scripts/maiadbtool.pl --add-domain $fqdn" >/tmp/add-domain.log 2>&1; then
+if [ "$(echo "SELECT COUNT(*) FROM maia_domains WHERE domain IN ('$fqdn', '@$fqdn');" | sql)" = 1 ]; then
+    ok "the domain $fqdn is there already"
+elif su -s /bin/sh _maia -c "/var/lib/maia/scripts/maiadbtool.pl --add-domain $fqdn" >/tmp/add-domain.log 2>&1; then
     ok "maiadbtool.pl added the domain $fqdn"
 else
     fail "maiadbtool.pl --add-domain: $(tail -n 5 /tmp/add-domain.log | tr '\n' ' ')"

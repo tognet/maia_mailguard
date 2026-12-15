@@ -78,6 +78,9 @@ install_web_packages() {
   tar -C /var/www/var -xzf files/htmlpurifier-4.18.0.tar.gz
   # a relative link, which holds inside the chroot
   [ -e /var/www/var/htmlpurifier ] || ln -s htmlpurifier-4.18.0 /var/www/var/htmlpurifier
+  # and at /var/htmlpurifier outside the chroot, for PHP's command line
+  # (the upgrade checks the web interface with it)
+  [ -e /var/htmlpurifier ] || ln -s /var/www/var/htmlpurifier /var/htmlpurifier
   chown -R root:wheel /var/www/maia-php "/var/www$pear_dir" /var/www/var/htmlpurifier-4.18.0
   ok "HTML Purifier is in /var/www/var/htmlpurifier"
   # host names, for PHP's mail to localhost, and its sessions' folder
