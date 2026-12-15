@@ -91,6 +91,15 @@ for file in /usr/local/sbin/maiad /usr/local/etc/maia-mailguard/maiad.conf /usr/
         $web_config /usr/local/share/maia-mailguard/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
+# the configuration files hold the database password: root's, readable by
+# the group that needs them, and by no other account
+private() {
+    _got=$(stat -f '%Su:%Sg %Lp' "$1" 2>&1)
+    if [ "$_got" = "root:$2 640" ]; then ok "$1 is root:$2, mode 640"; else fail "$1 is '$_got', not 'root:$2 640'"; fi
+}
+private /usr/local/etc/maia-mailguard/maiad.conf vscan
+private /usr/local/etc/maia-mailguard/maia.conf vscan
+[ -n "$web_config" ] && private "$web_config" www
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
 if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
 if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
@@ -245,6 +254,25 @@ if [ "$no_web" != 1 ]; then
         ok "the login page is served"
     else
         fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    # the folder's own address: index.php must be its index page, in the
+    # installer's Apache setup. It sends the browser on, to login.php when
+    # no one is logged in (else to welcome.php); the redirect is not
+    # followed, as later ones go to the host's name.
+    if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
+        got=$(python3 - "$web_url/" <<'PY' 2>&1
+import sys, urllib.parse, http.client
+u = urllib.parse.urlsplit(sys.argv[1])
+c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=30)
+c.request("GET", u.path)
+r = c.getresponse()
+print(r.status, r.getheader("Location") or "")
+PY
+)
+        case "$got" in
+            30[0-9]\ *login.php*|30[0-9]\ *welcome.php*) ok "$web_url/ is served by index.php" ;;
+            *) fail "$web_url/ is not served by index.php: $(echo "$got" | tail -n 1 | cut -c1-200)" ;;
+        esac
     fi
     if page=$(fetch -q -o - "$web_url/admin/configtest.php" 2>&1); then :; else
         fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"

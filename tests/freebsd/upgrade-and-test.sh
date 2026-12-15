@@ -79,6 +79,11 @@ theme_file=themes/ocean_surf/templates/login.tpl
 echo "<!-- this site's own change -->" >>"$web/$theme_file"
 echo "# this site's own setting" >>"$conf/maia.conf"
 echo "changed digest.tpl, $theme_file and maia.conf"
+# the configuration files' owner and mode as the earlier version left them,
+# for rollback.sh to put back
+modes() { stat -f '%Su:%Sg %Lp %N' "$conf/maiad.conf" "$conf/maia.conf" "$web/config.php"; }
+modes >/tmp/modes.before
+sed 's/^/  /' /tmp/modes.before
 
 note "without UPGRADE in installer.tmpl, the upgrade stops and changes nothing"
 cp /usr/local/sbin/maiad /tmp/maiad.before
@@ -138,6 +143,12 @@ grep -q "this site's own change" "$web/$theme_file" \
 cmp -s php/login.php "$web/login.php" && ok "the web interface's code is this version's" \
     || fail "login.php is not this version's"
 grep -q "this site's own setting" "$conf/maia.conf" && ok "maia.conf is unchanged" || fail "maia.conf was changed"
+# every account could read them; now only the group that needs them can
+for spec in "$conf/maiad.conf vscan" "$conf/maia.conf vscan" "$web/config.php www"; do
+    f=${spec% *}; g=${spec#* }
+    got=$(stat -f '%Su:%Sg %Lp' "$f")
+    [ "$got" = "root:$g 640" ] && ok "$f is root:$g, mode 640 now" || fail "$f is '$got', not 'root:$g 640'"
+done
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 
@@ -161,6 +172,8 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
 
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
+    || { fail "the configuration files' owner and mode are not as before:"; modes | sed 's/^/  /'; }
 cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is the earlier version's again" \
     || fail "/usr/local/sbin/maiad is not the earlier version's"
 [ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \

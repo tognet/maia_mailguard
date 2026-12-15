@@ -9,11 +9,12 @@ name: linux-installers
 # running in it, as on a real host (tests/linux/start-system.sh).
 #
 # Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
-# fedora-42, rocky-9, rocky-10 and ubuntu-24. Not tested: rhel-9 and rhel-10,
-# whose packages need a Red Hat subscription; debian-13-web-only, which
-# installs no mail filter to send mail through; and debian-11, whose long-term
-# support ended on 31 August 2026 and whose packages the mirrors no longer
-# all serve.
+# rocky-9, rocky-10 and ubuntu-24; fedora-44 and fedora-45, which are
+# installers/fedora.sh on Fedora 44 and 45; and debian-13-web-only, which
+# installs the web interface alone, with tests/linux/web-only-and-test.sh.
+# Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
+# subscription; and debian-11, whose long-term support ended on 31 August
+# 2026 and whose packages the mirrors no longer all serve.
 #
 # It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
 # earlier Maia on Debian 12, with the installer of that version, changes a
@@ -62,7 +63,8 @@ on:
       installer:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
-          centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24),
+          centos-10 debian-12 debian-13 debian-13-web-only fedora-44
+          fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras),
           and upgrade for the upgrade test; or all
         type: string
         default: 'all'
@@ -94,7 +96,9 @@ jobs:
           CHOSEN: ${{ inputs.installer }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-42 rocky-9 rocky-10 ubuntu-24"
+          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 debian-13-web-only fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
+          # the installer a test runs: fedora-44 and fedora-45 run fedora.sh
+          installer_of() { case "$1" in fedora-*) echo fedora ;; *) echo "$1" ;; esac; }
           upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$CHOSEN" = all ]; then
@@ -105,6 +109,10 @@ jobs:
               for installer in $CHOSEN; do
                 if [ "$installer" = upgrade ]; then
                   upgrade=true
+                  continue
+                fi
+                if [ "$installer" = fedora ]; then
+                  list="$list fedora-44 fedora-45"
                   continue
                 fi
                 case " $all " in
@@ -125,7 +133,8 @@ jobs:
             else
               list=
               for installer in $all; do
-                if echo "$changed" | grep -q -x -e "installers/$installer.sh" -e "linux/packages/$installer.sh"; then
+                file=$(installer_of "$installer")
+                if echo "$changed" | grep -q -x -e "installers/$file.sh" -e "linux/packages/$file.sh"; then
                   list="$list $installer"
                 fi
               done
@@ -151,7 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: A fresh system for installers/${{ matrix.installer }}.sh, with systemd
+      - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
           case "${{ matrix.installer }}" in
             almalinux-9)  image=almalinux:9 ;;
@@ -160,7 +169,9 @@ jobs:
             centos-10)    image=quay.io/centos/centos:stream10 ;;
             debian-12)    image=debian:12 ;;
             debian-13)    image=debian:13 ;;
-            fedora-42)    image=fedora:42 ;;
+            debian-13-web-only) image=debian:13 ;;
+            fedora-44)    image=fedora:44 ;;
+            fedora-45)    image=fedora:45 ;;
             rocky-9)      image=rockylinux/rockylinux:9 ;;
             rocky-10)     image=rockylinux/rockylinux:10 ;;
             ubuntu-24)    image=ubuntu:24.04 ;;
@@ -168,8 +179,17 @@ jobs:
           esac
           bash tests/linux/start-system.sh "$image"
 
-      - name: Install with installers/${{ matrix.installer }}.sh, then send mail through it
-        run: docker exec -w /root/maia maia-test bash tests/linux/install-and-test.sh "${{ matrix.installer }}"
+      - name: Install with its installer, then send mail through it
+        run: |
+          installer="${{ matrix.installer }}"
+          # fedora-44 and fedora-45: installers/fedora.sh
+          case "$installer" in fedora-*) installer=fedora ;; esac
+          echo "installers/$installer.sh"
+          case "$installer" in
+            # the web interface alone: tests/linux/web-only-and-test.sh
+            *-web-only) docker exec -w /root/maia maia-test bash tests/linux/web-only-and-test.sh ;;
+            *) docker exec -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+          esac
 
   upgrade:
     needs: which

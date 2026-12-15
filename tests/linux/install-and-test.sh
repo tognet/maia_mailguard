@@ -46,15 +46,14 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ $# -gt 0 ]; then
     installer=$1
 else
+    # as ./install looks: an installer for every release (arch, fedora),
+    # else one for this release (debian-13)
     . /etc/os-release
-    case "$ID" in
-        arch)   installer=arch ;;
-        *)      installer=$ID-${VERSION_ID%%.*} ;;
-    esac
+    if [ -f "installers/$ID.sh" ]; then installer=$ID; else installer=$ID-${VERSION_ID%%.*}; fi
 fi
 [ -f "installers/$installer.sh" ] || { echo "there is no installer installers/$installer.sh" >&2; exit 2; }
 case "$installer" in
-    rocky-*|almalinux-*|centos-*|rhel-*|fedora-*)
+    rocky-*|almalinux-*|centos-*|rhel-*|fedora)
              family=rhel;   clamd_group=virusgroup; web_user=apache ;;
     arch)    family=arch;   clamd_group=clamav;     web_user=http ;;
     *)       family=debian; clamd_group=clamav;     web_user=www-data ;;
@@ -103,6 +102,16 @@ for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf \
         $web_config /var/lib/maia/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
+# the configuration files hold the database password: root's, readable by
+# the group that needs them, and by no other account
+private() {
+    local got
+    got=$(stat -c '%U:%G %a' "$1" 2>&1)
+    if [ "$got" = "root:$2 640" ]; then ok "$1 is root:$2, mode 640"; else fail "$1 is '$got', not 'root:$2 640'"; fi
+}
+private /etc/maia/maiad.conf "$(id -gn "$daemon_user")"
+private /etc/maia/maia.conf "$(id -gn "$daemon_user")"
+[ -n "$web_config" ] && private "$web_config" "$web_user"
 if [ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ]; then
     ok "/var/lib/maia/maiad is a link to /usr/local/sbin/maiad"
 else
@@ -296,6 +305,15 @@ if [ "$no_web" != 1 ]; then
     else
         fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
+    # the folder's own address: index.php must be its index page. It sends
+    # the browser on, to login.php when no one is logged in (else to
+    # welcome.php); the redirect is not followed, as later ones go to the
+    # host's name.
+    got=$(curl -s -S -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "http://127.0.0.1/maia/" 2>&1)
+    case "$got" in
+        30[0-9]\ *login.php*|30[0-9]\ *welcome.php*) ok "http://127.0.0.1/maia/ is served by index.php" ;;
+        *) fail "http://127.0.0.1/maia/ is not served by index.php: $(echo "$got" | cut -c1-200)" ;;
+    esac
     page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
     if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
