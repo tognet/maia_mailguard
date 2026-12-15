@@ -74,17 +74,17 @@ its server.
 Inside the chroot PHP sees only /var/www, so what the pages load while
 they run is copied in there:
 
-  /var/www/maia-php/pear       the PEAR modules (pear installs them in
-                               /usr/local/share/pear; this is a copy)
+  /var/www/usr/local/share/pear  the PEAR modules: a copy of
+                               /usr/local/share/pear, where pear installs
+                               them, at the same path inside the chroot
   /var/www/maia-php/Smarty     Smarty 3
   /var/www/var/htmlpurifier    HTML Purifier
   /var/www/cache               HTML Purifier's cache
   /var/www/etc/hosts           for PHP's mail to localhost
 
-/var/www/maia/.user.ini puts /maia-php/pear and /maia-php on the pages'
-include path, for Maia's pages alone. After pear upgrade, run the
-installer's copy again, or copy /usr/local/share/pear to
-/var/www/maia-php/pear. config.php reaches a database on this host at
+/var/www/maia/.user.ini puts /usr/local/share/pear and /maia-php on the
+pages' include path, for Maia's pages alone. After pear upgrade, copy
+/usr/local/share/pear to /var/www/usr/local/share/pear again. config.php reaches a database on this host at
 127.0.0.1, over TCP, as MariaDB's socket is outside the chroot.
 
 The PHP extensions it uses (gd, imap, mysqli, pdo_mysql, pdo_pgsql, pgsql,

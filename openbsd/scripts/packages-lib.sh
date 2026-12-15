@@ -8,13 +8,16 @@
 # missing ones are named; status 1 if there are any.
 pkg_add_all() {
   pkg_add -I "$@"
+  _installed=$(pkg_info -q)
   _missing=
   for _p in "$@"; do
+    # NAME-VERSION, or for NAME%BRANCH, NAME-BRANCH...: checked against
+    # the list of what is installed (pkg_info -e takes no such pattern)
     case "$_p" in
-    *%*) _spec="${_p%%\%*}-${_p#*%}*" ;;
-    *) _spec="$_p-*" ;;
+    *%*) _re="^${_p%%\%*}-${_p#*%}" ;;
+    *) _re="^$_p-[0-9]" ;;
     esac
-    pkg_info -e "$_spec" >/dev/null 2>&1 || _missing="$_missing $_p"
+    echo "$_installed" | grep -q -e "$_re" || _missing="$_missing $_p"
   done
   if [ -n "$_missing" ]; then
     warn "not installed:$_missing"

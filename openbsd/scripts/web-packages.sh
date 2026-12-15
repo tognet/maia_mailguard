@@ -10,14 +10,17 @@
 # while it runs has to be in there. PHP's extensions are loaded before the
 # chroot, from the packages. The rest gets copies inside it:
 #
-#   /var/www/maia-php/pear       the PEAR modules (pear installs them in
-#                                /usr/local/share/pear; this is a copy)
+#   /var/www/usr/local/share/pear  the PEAR modules, a copy of
+#                                /usr/local/share/pear, where pear installs
+#                                them: at the same path inside the chroot,
+#                                PEAR finds its registry there too
 #   /var/www/maia-php/Smarty     Smarty 3, from files/
 #   /var/www/var/htmlpurifier    HTML Purifier, from files/: mime.php loads
 #                                it from /var/htmlpurifier
 #
-# The web interface's .user.ini puts /maia-php/pear and /maia-php on its
-# include path (installers/openbsd.sh). Run again, it refreshes the copies.
+# The web interface's .user.ini puts the PEAR modules and /maia-php on its
+# include path (installers/openbsd.sh, with pear_dir from here). Run again,
+# it refreshes the copies.
 
 . ./openbsd/scripts/packages-lib.sh
 
@@ -62,10 +65,11 @@ install_web_packages() {
   rm -rf /tmp/mimeDecode-fix.tar.gz /tmp/mimeDecode-fix-PHP8-*
 
   stage "Putting what PHP loads inside its chroot, /var/www"
-  install -d -m 755 /var/www/maia-php /var/www/var
-  rm -rf /var/www/maia-php/pear
-  cp -Rp "$pear_dir" /var/www/maia-php/pear
-  ok "the PEAR modules are copied to /var/www/maia-php/pear"
+  install -d -m 755 /var/www/maia-php /var/www/var "/var/www$(dirname "$pear_dir")"
+  rm -rf "/var/www$pear_dir"
+  cp -Rp "$pear_dir" "/var/www$pear_dir"
+  [ -f /etc/pear.conf ] && install -d -m 755 /var/www/etc && cp -p /etc/pear.conf /var/www/etc/
+  ok "the PEAR modules are copied to /var/www$pear_dir"
   rm -rf /var/www/maia-php/Smarty /tmp/smarty-3.1.34
   tar -C /tmp -xzf files/smarty-3.1.34.tar.gz
   mv /tmp/smarty-3.1.34/libs /var/www/maia-php/Smarty
@@ -74,7 +78,7 @@ install_web_packages() {
   tar -C /var/www/var -xzf files/htmlpurifier-4.18.0.tar.gz
   # a relative link, which holds inside the chroot
   [ -e /var/www/var/htmlpurifier ] || ln -s htmlpurifier-4.18.0 /var/www/var/htmlpurifier
-  chown -R root:wheel /var/www/maia-php /var/www/var/htmlpurifier-4.18.0
+  chown -R root:wheel /var/www/maia-php "/var/www$pear_dir" /var/www/var/htmlpurifier-4.18.0
   ok "HTML Purifier is in /var/www/var/htmlpurifier"
   # host names, for PHP's mail to localhost, and its sessions' folder
   install -d -m 755 /var/www/etc

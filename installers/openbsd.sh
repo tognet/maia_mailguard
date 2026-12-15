@@ -248,10 +248,10 @@ done
 # it holds the database password: root's, readable by www
 install -o root -g www -m 640 config.php /var/www/maia/config.php
 install -d -o www -g www -m 775 /var/www/cache
-cat >/var/www/maia/.user.ini <<'INI'
+cat >/var/www/maia/.user.ini <<INI
 ; Maia Mailguard: where PHP finds the PEAR modules and Smarty inside
 ; php-fpm's chroot, /var/www (openbsd/scripts/web-packages.sh)
-include_path = ".:/maia-php/pear:/maia-php"
+include_path = ".:$pear_dir:/maia-php"
 INI
 if [ ! -f /etc/httpd.conf ]; then
   install -o root -g wheel -m 644 openbsd/etc/httpd.conf /etc/httpd.conf
