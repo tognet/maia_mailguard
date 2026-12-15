@@ -301,4 +301,9 @@
     $lang['text_showing'] = 'Showing %1$d of %2$d';
     $lang['link_show_more'] = "Show more";
     $lang['text_no_match'] = "Nothing matches.";
+
+    
+
+    // Missing from this language: in English until translated.
+    $lang['text_activate_javascript'] = 'Please activate javascript.';
 ?>

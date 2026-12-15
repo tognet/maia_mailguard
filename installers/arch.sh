@@ -3,7 +3,25 @@
 # arch installer
 #
 
-echo 
+OS=`uname | tr '[A-Z]' '[a-z]'`
+
+# What every installer shares: the unattended mode (see
+# docs/linux-unattended-install.txt), and the messages and their colours.
+if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
+  echo "Run this installer from the top of the Maia source tree." >&2
+  exit 1
+fi
+. "./${OS}/scripts/installer-lib.sh"
+
+# The packages it installs: linux/packages/arch.sh, which the upgrade
+# reads too (see docs/upgrade.txt)
+. "./${OS}/packages/arch.sh"
+
+stage "Maia Mailguard: the installer for Arch Linux"
+
+# Maia installed here already: upgraded instead (see docs/upgrade.txt)
+upgrade_if_installed
+
 echo "This install script is for arch Linux and mysql DB"
 echo "if using postgresql or other DB, you need to manually"
 echo "edit configs in /etc/maia/ and ~www/maia/config.php"
@@ -13,18 +31,18 @@ echo "If you wish to use something other than postfix,"
 echo "you will need to install and set up that MTA after"
 echo "the completion of this script, or install manually"
 echo 
-echo -n "<ENTER> to continue or CTRL-C to stop..."
-read
+ask "<ENTER> to continue or CTRL-C to stop..."
+pause
 echo 
 
-OS=`uname | tr '[A-Z]' '[a-z]'`
-
 # set path for the install - 
-PATH=`pwd`/${OS}/scripts:$PATH
+# Arch puts the programs of Perl packages (cpanm, sa-update) in
+# /usr/bin/vendor_perl and the like, which only a login shell has in its PATH.
+PATH=`pwd`/${OS}/scripts:$PATH:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl
 export PATH
 
 # get the info, write parames to a file
-get-info.sh
+get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -33,9 +51,10 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-echo "proceed? "
-read
+ask "proceed? <ENTER> to continue or CTRL-C to stop..."
+pause
 
+stage "Installing the base packages"
 # install stage 1 packages
 
 # upodate
@@ -53,54 +72,28 @@ pacman -S --noconfirm git perl postfix make gcc patch curl wget file vi less
 process-changes.sh
 
 #
-echo "now installing packages.."
-
-pacman -S --noconfirm perl-archive-zip \
-perl-berkeleydb \
-perl-convert-tnef \
-perl-convert-uulib \
-perl-crypt-openssl-rsa \
-perl-data-uuid \
-perl-dbi \
-perl-dbd-mariadb \
-perl-dbd-mysql \
-perl-dbd-pg \
-perl-digest-sha1 \
-perl-mail-dkim \
-perl-net-cidr-lite \
-perl-net-server \
-perl-text-csv \
-perl-unix-syslog \
-perl-net-dns \
-perl-template-toolkit \
-spamassassin \
-cpanminus
-
-# are these  equivalent to Debian's libnet-ldap-perl?
-# perl-ldap
-# perl-net-ldap-server
-
-#
-# non-interactive cpan installs
-#
-
-cpanm LWP
-cpanm forks
-cpanm IP::Country::Fast
-cpanm Net::LDAP::LDIF
-cpanm Crypt::Blowfish
-cpanm Crypt/CBC.pm 
-cpanm Razor2::Client::Agent
-cpanm Encode::Detect
+install_scanner_packages
 
 
+stage "Installing ClamAV"
 #
 # clamav - installed before the maia directories are set up, so that the
 # clamav group exists when the temp directory is handed to it below
 #
 pacman -S --noconfirm clamav
+# clamd listens where maiad looks for it (maiad.conf), as on Debian; Arch's
+# clamd.conf has no socket set.
+sed -i -e '/^#\{0,1\}LocalSocket /d' -e '/^#\{0,1\}LocalSocketGroup /d' \
+       -e '/^#\{0,1\}LocalSocketMode /d' -e '/^#\{0,1\}FixStaleSocket /d' /etc/clamav/clamd.conf
+cat >> /etc/clamav/clamd.conf <<CLAMD
+LocalSocket /run/clamav/clamd.ctl
+LocalSocketGroup clamav
+LocalSocketMode 666
+FixStaleSocket yes
+CLAMD
 freshclam
 
+stage "Setting up the maia account, maiad and its scripts"
 #
 # add maia user and chown all its files/dirs
 #
@@ -129,13 +122,23 @@ chown -R maia:maia /var/lib/maia
 chown -R maia:clamav /var/lib/maia/tmp
 chmod 2775 /var/lib/maia/tmp
 
-mkdir -p /etc/maia
-cp maia.conf maiad.conf /etc/maia/
+# Arch keeps sa-learn in /usr/bin/vendor_perl, not in /usr/bin, where
+# maia.conf's $sa_learn has it (maiadbtool.pl --expire-bayes runs it)
+if sa_learn=`command -v sa-learn`; then
+  sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '$sa_learn';|" maia.conf
+else
+  warn "sa-learn not found: set \$sa_learn in /etc/maia/maia.conf to where it is"
+fi
 
+mkdir -p /etc/maia
+# they hold the database password: root's, readable by the maia account
+install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
+
+stage "Installing maiad's helper programs"
 # maiad helpers
 pacman -S  --noconfirm arj unarj cabextract lzop pax lhasa rpmextract unrar
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
-pacman -S  --noconfirm 7zip || echo "7-Zip not found"
+pacman -S  --noconfirm 7zip || warn "7-Zip not found"
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
@@ -143,6 +146,7 @@ cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
 # configtest.pl should work now unless installing a local DB server
 
 
+stage "Installing the web server and the web interface"
 #
 # web interface
 #
@@ -160,38 +164,56 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
-  pacman -S --noconfirm mariadb-lts mariadb-lts-libs mariadb-lts-clients && \
+  stage "Creating the maia database"
+  # mariadb, not mariadb-lts: the Perl DBD packages need mariadb-libs, which
+  # mariadb-lts's libraries conflict with
+  # mariadb-install-db makes anonymous accounts, which MariaDB prefers to
+  # maia's own when maia connects from localhost; they are dropped
+  pacman -S --noconfirm mariadb && \
   sleep 1 && \
-  mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql && \
+  mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql --skip-test-db && \
   sleep 1 && \
-  systemctl start mysql && \
+  systemctl enable --now mariadb && \
+  sleep 1 && \
+  mariadb -N -e "SELECT CONCAT('DROP USER ''''@''', Host, ''';') FROM mysql.user WHERE User = ''" | mariadb && \
   sleep 1 && \
   mariadb-admin create maia && \
   sleep 1 && \
   maia-grants.sh
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem granting maia privileges - you will need to set up the DB ***"
-    read
+    fail "problem granting maia privileges - you will need to set up the DB"
+    needs_attention
   fi
   mysql maia < files/maia-mysql-linux.sql
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem importing maia schema - you will need to set up the DB ***"
-    read
+    fail "problem importing maia schema - you will need to set up the DB"
+    needs_attention
   fi
 fi
 
-echo "stage 1 install complete"
+ok "stage 1 complete"
 
 #
 # the database should be working at this point.
 #
 
+# Arch's spamassassin package comes without rules, as FreeBSD's does. Until
+# sa-update has fetched them SpamAssassin scores every message 0, and no
+# spam is found.
+stage "Fetching the SpamAssassin rules"
+sa-update
+status=$?
+if [ $status -gt 1 ]; then
+  warn "sa-update failed (status $status): SpamAssassin has no rules"
+  warn "run sa-update once the problem is solved, then restart maiad"
+fi
+
+stage "Starting ClamAV and maiad"
 # set up and start clamd
-systemctl start clamav-daemon
-systemctl start clamav-freshclam
+systemctl enable --now clamav-daemon
+systemctl enable --now clamav-freshclam
 
 # start maiad 
 systemctl start maiad
@@ -203,56 +225,9 @@ cp files/*.cf /etc/mail/spamassassin/
 # maiad does not use spamd, it replaces spamd
 systemctl disable --now spamassassin
 
-echo
-echo "installing php modules"
-echo
+install_web_packages
 
-# add extras 
-pacman -S --noconfirm base-devel
-pacman -S --noconfirm php php-fpm php-gd
-pacman -S --noconfirm  php-pgsql
-pacman -S --noconfirm  php-mysql
-
-arch-pear-install.sh
-
-echo "stop here and open a session as a non-root user"
-echo "and run the following commands, if yay is not already installed:"
-echo " git clone https://aur.archlinux.org/yay.git"
-echo " cd yay"
-echo " makepkg -si"
-echo
-echo " then return to the original session and hit <ENTER> to continue"
-read junk
-
-yay smarty3 
-ln -s /usr/share/php/smarty3 /usr/share/php/Smarty
-pacman -S libmcrypt
-pecl install mcrypt
-pacman -S libiconv
-
-echo
-echo "installing pear modules"
-echo
-
-pear channel-update pear.php.net
-
-pear install Mail_mimeDecode
-pear install Pager
-pear install Net_Socket
-pear install Net_SMTP
-pear install Auth_SASL
-pear install Log-1.13.3
-pear install Net_POP3
-pear install Net_IMAP
-pear list
-
-# install html purifier separately -
-tar -C /var -xvf files/htmlpurifier-4.18.0.tar.gz
-ln -s /var/htmlpurifier-4.18.0 /var/htmlpurifier
-chown -R root:root /var/htmlpurifier*
-
-echo
-echo "preparing php directory"
+stage "Preparing the web interface's folders"
 
 # temp bug workaround
 for i in /var/www/html/maia/themes/*
@@ -262,32 +237,54 @@ done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
 chown http:http /var/www/html/maia/themes/*/compiled
-cp config.php /var/www/html/maia/
+# the Smarty 3 that install_web_packages put in /usr/share/php/Smarty
+arch-fix-smarty-path.sh config.php || exit 1
+# it holds the database password: root's, readable by the web server's PHP
+install -o root -g http -m 640 config.php /var/www/html/maia/config.php
 mkdir /var/www/cache
 chown http:http /var/www/cache
 chmod 775 /var/www/cache
 
 ln -s /var/www/html/maia /srv/http
-patch -p1 /etc/httpd/conf/httpd.conf < files/httpd.conf-arch.patch
-cp -a files/php.conf-fpm /etc/httpd/conf/conf.d/php.conf
-patch -p1 /etc/php/php.ini < files/php.ini.patch
 
-echo
-echo "reloading http server"
+# Apache: PHP through php-fpm, and index.php as the index page of Maia's
+# folder, in a file of their own; httpd.conf is not changed. Arch's
+# httpd.conf reads conf/conf.d/*.conf.
+mkdir -p /etc/httpd/conf/conf.d
+grep -q '^[[:space:]]*IncludeOptional[[:space:]]*conf/conf\.d/\*\.conf' /etc/httpd/conf/httpd.conf ||
+  echo 'IncludeOptional conf/conf.d/*.conf' >>/etc/httpd/conf/httpd.conf
+cp files/php.conf-fpm /etc/httpd/conf/conf.d/php.conf
+
+# PHP: the extensions and settings the web interface needs, in a file of
+# their own; php.ini is not changed. An extension PHP loads already, or
+# that is not there, is left out (admin/configtest.php names any missing).
+ext_dir=`php -r 'echo ini_get("extension_dir");'`
+loaded=`php -m`
+{
+  echo "; Maia Mailguard's web interface: the PHP extensions and settings it"
+  echo "; needs. Written by installers/arch.sh; php.ini is not changed."
+  for e in bcmath gd gettext iconv ldap mysqli pdo_mysql pdo_pgsql pgsql mcrypt; do
+    echo "$loaded" | grep -qix "$e" && continue
+    [ -f "$ext_dir/$e.so" ] && echo "extension=$e"
+  done
+  echo 'short_open_tag = On'
+  echo 'include_path = ".:/usr/lib/php:/usr/lib/php/pear"'
+  echo 'mbstring.detect_order = auto'
+} >/etc/php/conf.d/maia.ini
+
+stage "Restarting the web server"
 killall httpd
 systemctl enable --now httpd
 systemctl enable --now php-fpm
 
-# fix up Mail_mimeDecode
-echo "fixing up Mail_mimedecode"
-fixup-Mail_mimeDecode.sh /usr/lib/php/pear/Mail
 
-# set smarty path in config.php
-arch-fix-smarty-path.sh
+ok "stage 2 complete"
 
-echo "stage 2 complete"
-
+stage "Setting up Postfix"
 # call postfix setup script
+# Arch's postfix package does not build the aliases database, and without
+# it Postfix refuses every local recipient with "Temporary lookup failure"
+newaliases
 systemctl enable postfix
 systemctl start postfix
 postfix-setup.sh
@@ -295,7 +292,8 @@ systemctl restart postfix
 
 host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
 
-echo
+stage "The install is done. What to do next:"
+
 echo	"any other site specific MTA configuration can be applied now - "
 echo
 echo

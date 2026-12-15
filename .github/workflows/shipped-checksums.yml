@@ -1,0 +1,54 @@
+name: shipped-checksums
+
+# Checks that upgrade/shipped-checksums.txt is current: that it has the
+# checksum of every version, this one included, of the files an upgrade
+# replaces only when they are as Maia shipped them (the mail templates, the
+# themes, maiad's systemd unit and rc script, clamav.cf and sanesecurity.cf).
+# A change to one of them has to come with the list made again:
+#
+#   sh upgrade/make-shipped-checksums.sh
+#
+# See docs/upgrade.txt. It takes a few seconds.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'maia_templates/**'
+      - 'php/themes/**'
+      - 'linux/extras/maiad.service'
+      - 'freebsd/etc/maiad.rc'
+      - 'files/clamav.cf'
+      - 'files/sanesecurity.cf'
+      - 'upgrade/**'
+      - '.github/workflows/shipped-checksums.yml'
+  push:
+    branches: [maiad-hardening]
+    paths:
+      - 'maia_templates/**'
+      - 'php/themes/**'
+      - 'linux/extras/maiad.service'
+      - 'freebsd/etc/maiad.rc'
+      - 'files/clamav.cf'
+      - 'files/sanesecurity.cf'
+      - 'upgrade/**'
+      - '.github/workflows/shipped-checksums.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: shipped-checksums.txt is current
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # the whole history: the list holds every version in it. For a pull
+      # request, the merge GitHub makes of it: the list has to be current
+      # for what the branch it goes into will have.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check the list
+        run: sh upgrade/make-shipped-checksums.sh --check

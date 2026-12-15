@@ -1,0 +1,129 @@
+#!/bin/sh
+# Installs Maia Mailguard on this OpenBSD system (tests/openbsd/install-and-
+# test.sh), changes it as a site would, and runs the installer again: it
+# has to upgrade the install it finds (upgrade/maia-upgrade.sh), keep what
+# the site changed, put back what is missing, and leave an install that
+# works; then rollback.sh has to put the install back as it was.
+#
+# There is no earlier Maia for OpenBSD to upgrade from: the upgrade here is
+# of this version, as a host would get one from a newer source tree.
+#
+# For a fresh system that is thrown away afterwards, as root, from the top
+# of the source tree:
+#
+#   sh tests/openbsd/upgrade-and-test.sh
+set -u
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+backups() { ls -d /var/backups/maia-upgrade-* 2>/dev/null | wc -l | tr -d ' '; }
+installer=installers/openbsd.sh
+templates=/var/lib/maia/templates
+scripts=/var/lib/maia/scripts
+web=/var/www/maia
+theme_file=themes/ocean_surf/templates/login.tpl
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+[ -f "$installer" ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+release=$(uname -r)
+
+note "a fresh install, tested"
+if sh tests/openbsd/install-and-test.sh >/tmp/first-install.log 2>&1; then
+    ok "the install and its tests passed"
+else
+    fail "the install or its tests failed"
+    tail -n 60 /tmp/first-install.log
+fi
+
+note "changes a site would make"
+echo "<!-- this site's own change -->" >>"$templates/digest.tpl"
+echo "# this site's own setting" >>/etc/maia/maiad.conf
+cp /etc/maia/maiad.conf /tmp/maiad.conf.before
+[ -f "$web/$theme_file" ] && echo "/* this site's own style */" >>"$web/$theme_file"
+rm -f "$scripts/configtest.pl"
+echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl"
+
+note "without UPGRADE in installer.tmpl, the installer stops and changes nothing"
+grep -v -e '^UPGRADE' installer.tmpl >/tmp/installer.tmpl && cp /tmp/installer.tmpl installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/no-upgrade.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' /tmp/no-upgrade.log
+grep -q 'installed on this host already' /tmp/no-upgrade.log && ok "it found Maia installed" \
+    || fail "it did not find Maia installed"
+if [ "$(backups)" = 0 ] && [ ! -e "$scripts/configtest.pl" ]; then
+    ok "nothing was changed"
+else
+    fail "something was changed"
+fi
+
+note "the upgrade"
+echo UPGRADE >>installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+cat /tmp/upgrade.log
+backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
+
+note "the roles it found"
+for role in scan web; do
+    if grep -E "^  $role +in use " /tmp/upgrade.log >/dev/null; then
+        ok "$role: in use"
+    else
+        fail "$role is not shown in use: $(grep -E "^  $role " /tmp/upgrade.log)"
+    fi
+done
+grep -E '^  cron +dormant ' /tmp/upgrade.log >/dev/null && ok "cron: dormant" || fail "cron is not shown dormant"
+
+note "what the upgrade did"
+[ -f "$scripts/configtest.pl" ] && ok "configtest.pl is back" || fail "configtest.pl is still missing"
+grep -q "this site's own change" "$templates/digest.tpl" \
+    && cmp -s maia_templates/digest.tpl "$templates/digest.tpl.pkgnew" \
+    && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" \
+    || fail "the changed digest.tpl is not kept with a .pkgnew"
+if [ -f "php/$theme_file" ]; then
+    grep -q "this site's own style" "$web/$theme_file" && cmp -s "php/$theme_file" "$web/$theme_file.pkgnew" \
+        && ok "the changed $theme_file is kept, with a .pkgnew" || fail "the changed $theme_file is not kept with a .pkgnew"
+fi
+cmp -s /tmp/maiad.conf.before /etc/maia/maiad.conf && ok "maiad.conf is as the site left it" \
+    || fail "maiad.conf was changed"
+[ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
+rcctl check maiad >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtest.pl reported problems" \
+    || ok "configtest.pl, at its end, reported nothing"
+
+note "the upgraded install, tested as a new one is"
+MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
+
+note "upgrading again changes nothing"
+before=$(backups)
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-again.log 2>&1 \
+        && grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = "$before" ]; then
+    ok "upgrading again changes nothing"
+else
+    fail "upgrading again changed something, or stopped"
+    cat /tmp/upgrade-again.log
+fi
+
+note "rollback.sh puts the install back as it was"
+sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+[ ! -e "$scripts/configtest.pl" ] && ok "configtest.pl is gone again, as before the upgrade" \
+    || fail "configtest.pl is still there"
+[ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \
+    && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
+_n=0
+until rcctl check maiad >/dev/null 2>&1 || [ "$_n" -ge 60 ]; do sleep 1; _n=$((_n + 1)); done
+rcctl check maiad >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "$failures check(s) failed on OpenBSD $release"
+    exit 1
+fi
+echo "all checks passed on OpenBSD $release"
