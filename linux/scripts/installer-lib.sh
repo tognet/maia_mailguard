@@ -1,12 +1,10 @@
 # installer-lib.sh: what the installers share. Each installer reads it first,
 # from the top of the source tree:
 #
-#   . ./linux/scripts/installer-lib.sh        (FreeBSD: ./freebsd/scripts/,
-#                                              OpenBSD: ./openbsd/scripts/)
+#   . ./linux/scripts/installer-lib.sh        (FreeBSD: ./freebsd/scripts/)
 #
-# The Linux, FreeBSD and OpenBSD copies are the same file;
-# tests/check-copies.sh keeps them so. It is plain sh, for the BSD
-# installers' /bin/sh.
+# The Linux and the FreeBSD copy are the same file; tests/check-copies.sh
+# keeps them so. It is plain sh, for the FreeBSD installers' /bin/sh.
 #
 # Unattended install: with MAIA_INSTALL_UNATTENDED=1 in the environment and
 # the parameters in installer.tmpl, nothing is asked, and a step that needs
