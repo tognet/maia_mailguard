@@ -799,7 +799,7 @@ convert_now() {
         cp "$conv_from/config.php" "$tmp/config.php.new"
         echo "its config.php connects as this version does already: it is kept as it is" >"$tmp/convert.log"
         web_cfg=$tmp/config.php.new
-    elif php upgrade/convert-config.php "$cfg_tpl/config.php.tmpl" "$conv_from/config.php" \
+    elif "$php_bin" upgrade/convert-config.php "$cfg_tpl/config.php.tmpl" "$conv_from/config.php" \
             >"$tmp/config.php.new" 2>"$tmp/convert.log"; then
         web_cfg=$tmp/config.php.new
     else
@@ -1111,7 +1111,7 @@ if [ "$web_check" = 1 ] && [ -z "$web_hold" ]; then
             fi
         fi
         if [ -z "$web_hold" ] && [ -n "$conv_from" ]; then
-            if php upgrade/convert-config.php --check "$web_cfg" 2>"$tmp/check.log"; then
+            if "$php_bin" upgrade/convert-config.php --check "$web_cfg" 2>"$tmp/check.log"; then
                 ok "$(cat "$tmp/check.log")"
             else
                 web_hold="its converted config.php does not connect to the database: $(sed 's/^convert-config.php: //' "$tmp/check.log")"
@@ -1425,11 +1425,14 @@ if [ "$has_scripts" = 1 ] && [ -n "$daemon_user" ]; then
     if [ "$ct" = 124 ]; then
         warn "configtest.pl did not finish in 45 seconds, so it was stopped: run"
         warn "$scripts_dir/configtest.pl to see where it waits"
-    elif grep -q -i -e 'FAILED' -e 'NOT INSTALLED' -e 'not found' "$tmp/configtest"; then
+    elif grep -i -e 'FAILED' -e 'NOT INSTALLED' -e 'not found' "$tmp/configtest" | grep -v -i 'optional' | grep -q .; then
         grep -i -e 'FAILED' -e 'NOT INSTALLED' -e 'not found' -e 'WARN' "$tmp/configtest" | sed 's/^/  /'
         warn "configtest.pl reports the problems above; $scripts_dir/configtest.pl shows all it checks"
     else
         ok "configtest.pl has nothing to complain about"
+        # (a module only an optional feature needs is no problem: said, but
+        # not as one)
+        grep -i 'NOT INSTALLED' "$tmp/configtest" | grep -i 'optional' | sed 's/^/  (optional) /'
     fi
 fi
 

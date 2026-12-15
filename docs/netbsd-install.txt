@@ -120,6 +120,12 @@ Not installed
 - rar: pkgsrc's is RARLAB's Linux program, which would bring Linux
   emulation with it. maiad unpacks RAR archives with unrar, which is
   installed, and with 7-Zip.
+- PHP's gd extension, php83-gd, when pkgsrc's binary packages lack the gd
+  library build it needs, as they did in December 2026: the installer says
+  it could not install it, and admin/configtest.php warns. gd only draws
+  the charts on the statistics pages; the rest of the web interface works
+  without it. Once pkgsrc has it, "pkgin install php83-gd" and
+  "/etc/rc.d/php_fpm83 restart" add it.
 
 
 Unattended install
