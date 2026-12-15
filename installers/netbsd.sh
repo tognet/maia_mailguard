@@ -256,6 +256,16 @@ maia    unix    -       -       n       -       2       lmtp
 #
 MASTER
 fi
+# NetBSD's master.cf comes with its smtpd on port 25 commented out
+if ! grep -q '^smtp[[:space:]][[:space:]]*inet' /etc/postfix/master.cf; then
+  awk '!done && /^#smtp[ \t]+inet[ \t]/ { sub(/^#/, ""); done = 1 } { print }' \
+    /etc/postfix/master.cf >/etc/postfix/master.cf.maia-new
+  grep -q '^smtp[[:space:]][[:space:]]*inet' /etc/postfix/master.cf.maia-new \
+    || echo 'smtp      inet  n       -       n       -       -       smtpd' >>/etc/postfix/master.cf.maia-new
+  cat /etc/postfix/master.cf.maia-new >/etc/postfix/master.cf
+  rm -f /etc/postfix/master.cf.maia-new
+  ok "Postfix's smtpd listens on port 25"
+fi
 newaliases
 rc_conf postfix YES
 

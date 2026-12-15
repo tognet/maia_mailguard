@@ -74,7 +74,7 @@ else
     fail "the installer stopped with status $?"
 fi
 echo "--- the installer's output"
-grep -v -e '^$' -e ': ok$' /tmp/install.log | cut -c1-240 | tail -n 300
+grep -v -e '^$' -e ': ok$' -e '^Starting to download' -e '^\[[0-9]*/[0-9]*\]' /tmp/install.log | cut -c1-240 | tail -n 400
 echo "--- end of the installer's output"
 fi
 
@@ -143,12 +143,16 @@ note "SpamAssassin's rules"
 rules_dir=$(find /var /usr/pkg -name 72_active.cf 2>/dev/null | head -n 1 | xargs dirname 2>/dev/null)
 rules=$(find "${rules_dir:-/nonexistent}" -name '*.cf' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$rules" -ge 20 ]; then ok "sa-update fetched the rules ($rules files, in $rules_dir)"; else fail "SpamAssassin has $rules rule files (${rules_dir:-none found})"; fi
+loaded=$(echo "SELECT COUNT(*) FROM maia_sa_rules;" | sql 2>/dev/null)
+if [ "${loaded:-0}" -ge 100 ]; then ok "load-sa-rules.pl put $loaded rules in the database"; else fail "the database has ${loaded:-no} rules from load-sa-rules.pl"; fi
 
 note "configtest.pl, as _maia"
 su -m _maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
-if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
+# (Razor2 is not packaged for NetBSD; SpamAssassin needs it only for its
+# Razor checks: netbsd/scripts/scanner-packages.sh)
+if [ "$status" = 0 ] && ! grep -v '^Razor2::Client::Agent ' /tmp/configtest.log | grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED'; then
     ok "configtest.pl has nothing to complain about"
 else
     fail "configtest.pl (status $status) reports problems, above"

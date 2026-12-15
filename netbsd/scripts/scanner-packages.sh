@@ -11,7 +11,8 @@
 # /usr/pkg/bin/perl. Both database drivers are installed, so maiad and the
 # scripts work with a MariaDB, MySQL or PostgreSQL database; no database
 # server is. Net::LDAP::LDIF, which maiadbtool.pl needs, comes with
-# p5-perl-ldap. Razor is not packaged; SpamAssassin does without it.
+# p5-perl-ldap. Razor (Razor2::Client::Agent) is not packaged: configtest.pl
+# lists it as missing, but SpamAssassin needs it only for its Razor checks.
 #
 # The MySQL driver is the exception. pkgsrc's p5-DBD-mysql is DBD::mysql 5,
 # which works only with MySQL 8.0's client library, and that can not be
@@ -31,7 +32,7 @@ install_scanner_packages() {
     p5-Archive-Zip p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-postgresql \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
-    p5-GeoIP2 p5-HTML-Parser p5-IO-Multiplex p5-IO-Socket-INET6 \
+    p5-Encode-Detect p5-GeoIP2 p5-HTML-Parser p5-IO-Multiplex p5-IO-Socket-INET6 \
     p5-IO-Socket-SSL p5-IO-stringy p5-IP-Country p5-LWP-Protocol-https \
     p5-gettext p5-MIME-tools p5-Mail-DKIM p5-Mail-SPF p5-MailTools \
     p5-Net-CIDR-Lite p5-Net-DNS p5-Net-SSLeay p5-Net-Server p5-NetAddr-IP \

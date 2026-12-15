@@ -37,8 +37,18 @@ pkgin_all() {
     pkg_info -q -e "$_p-[0-9]*" >/dev/null 2>&1 || _missing="$_missing $_p"
   done
   if [ -n "$_missing" ]; then
-    warn "not installed:$_missing"
-    return 1
+    # once more, by themselves: then what pkg_add said about them
+    # shellcheck disable=SC2086
+    pkgin -y install $_missing
+    _still=
+    for _p in $_missing; do
+      pkg_info -q -e "$_p-[0-9]*" >/dev/null 2>&1 || _still="$_still $_p"
+    done
+    if [ -n "$_still" ]; then
+      warn "not installed:$_still; pkg_add said:"
+      tail -n 15 /var/db/pkgin/pkg_install-err.log 2>/dev/null
+      return 1
+    fi
   fi
   return 0
 }
