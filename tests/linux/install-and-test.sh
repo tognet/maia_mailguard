@@ -306,6 +306,13 @@ if [ "$no_web" != 1 ]; then
     else
         fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
+    # the folder's own address: index.php must be its index page
+    page=$(curl -s -S -L --max-redirs 5 --max-time 30 "http://127.0.0.1/maia/" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "http://127.0.0.1/maia/ leads to the login page"
+    else
+        fail "http://127.0.0.1/maia/ does not lead to the login page: $(echo "$page" | sed -e 's/<[^>]*>/ /g' | tr -s ' \t\n' ' ' | cut -c1-200)"
+    fi
     page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
     if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
