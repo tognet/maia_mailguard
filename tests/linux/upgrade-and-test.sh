@@ -34,6 +34,11 @@ role_shown() {
 [ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
 old=${1:?"name the earlier version's source tree"}
 installer=${2:-debian-12}
+case "$installer" in
+    rocky-*|almalinux-*|centos-*|rhel-*|fedora*) web_group=apache ;;
+    arch) web_group=http ;;
+    *)    web_group=www-data ;;
+esac
 [ -f "$old/installers/$installer.sh" ] || { echo "$old has no installers/$installer.sh" >&2; exit 2; }
 new=$(pwd)
 
@@ -82,6 +87,11 @@ theme_file=themes/ocean_surf/templates/login.tpl
 echo "<!-- this site's own change -->" >>"/var/www/html/maia/$theme_file"
 echo "# this site's own setting" >>/etc/maia/maia.conf
 echo "changed digest.tpl, $theme_file and maia.conf"
+# the configuration files' owner and mode as the earlier version left them,
+# for rollback.sh to put back
+modes() { stat -c '%U:%G %a %n' /etc/maia/maiad.conf /etc/maia/maia.conf /var/www/html/maia/config.php; }
+modes >/tmp/modes.before
+sed 's/^/  /' /tmp/modes.before
 
 note "without UPGRADE in installer.tmpl, the upgrade stops and changes nothing"
 cp /usr/local/sbin/maiad /tmp/maiad.before 2>/dev/null || cp /var/lib/maia/maiad /tmp/maiad.before
@@ -158,6 +168,12 @@ grep -q "this site's own change" "/var/www/html/maia/$theme_file" \
 cmp -s php/login.php /var/www/html/maia/login.php && ok "the web interface's code is this version's" \
     || fail "login.php is not this version's"
 grep -q "this site's own setting" /etc/maia/maia.conf && ok "maia.conf is unchanged" || fail "maia.conf was changed"
+# every account could read them; now only the group that needs them can
+for spec in "/etc/maia/maiad.conf maia" "/etc/maia/maia.conf maia" "/var/www/html/maia/config.php $web_group"; do
+    f=${spec% *}; g=${spec#* }
+    got=$(stat -c '%U:%G %a' "$f")
+    [ "$got" = "root:$g 640" ] && ok "$f is root:$g, mode 640 now" || fail "$f is '$got', not 'root:$g 640'"
+done
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
 
@@ -181,6 +197,8 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
 
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
+    || { fail "the configuration files' owner and mode are not as before:"; modes | sed 's/^/  /'; }
 [ -f /var/lib/maia/maiad ] && [ ! -L /var/lib/maia/maiad ] && cmp -s /var/lib/maia/maiad /tmp/maiad.before \
     && ok "/var/lib/maia/maiad is the earlier version's again" || fail "/var/lib/maia/maiad is not the earlier version's"
 [ ! -e /usr/local/sbin/maiad ] && ok "/usr/local/sbin/maiad, new in the upgrade, is gone" \

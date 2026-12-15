@@ -91,6 +91,15 @@ for file in /usr/local/sbin/maiad /usr/local/etc/maia-mailguard/maiad.conf /usr/
         $web_config /usr/local/share/maia-mailguard/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
+# the configuration files hold the database password: root's, readable by
+# the group that needs them, and by no other account
+private() {
+    _got=$(stat -f '%Su:%Sg %Lp' "$1" 2>&1)
+    if [ "$_got" = "root:$2 640" ]; then ok "$1 is root:$2, mode 640"; else fail "$1 is '$_got', not 'root:$2 640'"; fi
+}
+private /usr/local/etc/maia-mailguard/maiad.conf vscan
+private /usr/local/etc/maia-mailguard/maia.conf vscan
+[ -n "$web_config" ] && private "$web_config" www
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
 if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
 if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then

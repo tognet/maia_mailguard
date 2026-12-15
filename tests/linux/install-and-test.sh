@@ -103,6 +103,16 @@ for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf \
         $web_config /var/lib/maia/scripts/configtest.pl; do
     if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
 done
+# the configuration files hold the database password: root's, readable by
+# the group that needs them, and by no other account
+private() {
+    local got
+    got=$(stat -c '%U:%G %a' "$1" 2>&1)
+    if [ "$got" = "root:$2 640" ]; then ok "$1 is root:$2, mode 640"; else fail "$1 is '$got', not 'root:$2 640'"; fi
+}
+private /etc/maia/maiad.conf "$(id -gn "$daemon_user")"
+private /etc/maia/maia.conf "$(id -gn "$daemon_user")"
+[ -n "$web_config" ] && private "$web_config" "$web_user"
 if [ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ]; then
     ok "/var/lib/maia/maiad is a link to /usr/local/sbin/maiad"
 else
