@@ -87,6 +87,24 @@ Red Hat Enterprise Linux family. The rest:
 - From CPAN, with cpanm (in /usr/local/share/perl5 and
   /usr/local/lib64/perl5): IP::Country::Fast, IO::Socket::INET6 and
   Crypt::Blowfish. make and gcc are installed for building them.
+- DBD::mysql 4.052, from CPAN, built against MariaDB Connector/C
+  (mariadb-connector-c-devel), in place of Fedora's perl-DBD-MySQL. That
+  one is built against MySQL's client library, which from Fedora 45 is
+  MySQL 9.7's, and MySQL 9 can not log in to MariaDB as Maia's accounts
+  do (mysql_native_password): "Authentication plugin
+  'mysql_native_password' cannot be loaded". DBD::mysql 5.x builds only
+  against MySQL's library, so it is the last 4.x. Perl reads
+  /usr/local/lib64/perl5 before Fedora's own modules.
+
+  A host installed earlier has Fedora's perl-DBD-MySQL. Upgraded to
+  Fedora 45 (dnf system-upgrade), it loses its database connection in
+  the same way: build DBD::mysql as the installer does, then restart
+  maiad:
+
+    dnf install -y gcc make perl-devel mariadb-connector-c-devel
+    cpanm --notest --configure-args="--mysql_config=$(command -v mariadb_config)" \
+      DVEEDEN/DBD-mysql-4.052.tar.gz
+    systemctl restart maiad
 - From PEAR, with pear: Auth_SASL, Log, Mail_Mime, Mail_mimeDecode (with a
   fix for PHP 8, from linux/scripts/fixup-Mail_mimeDecode.sh), Net_Socket,
   Net_SMTP, Pager, Net_POP3, Net_IMAP, Numbers_Roman, Numbers_Words.
