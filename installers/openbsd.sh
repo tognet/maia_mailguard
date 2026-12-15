@@ -17,7 +17,9 @@
 # _maia account maiad runs as. maiad and the scripts are the Linux copies:
 # OpenBSD's Perl is /usr/bin/perl too. Postfix from packages takes over
 # from OpenBSD's own smtpd, clamd scans for viruses, and MariaDB holds the
-# database when it is installed here.
+# database when it is installed here. The web interface is in
+# /var/www/maia, served by OpenBSD's httpd with PHP 8.3's php-fpm, both
+# chrooted in /var/www.
 
 if [ "$(uname)" != OpenBSD ] || [ ! -f openbsd/scripts/installer-lib.sh ]; then
   echo "Run this installer on OpenBSD, from the top of the Maia source tree." >&2
@@ -234,15 +236,53 @@ fi
 newaliases
 rcctl enable postfix
 
+. ./openbsd/scripts/web-packages.sh
+install_web_packages
+
+stage "Setting up the web interface, /var/www/maia"
+install -d -o root -g bin -m 755 /var/www/maia
+cp -R php/. /var/www/maia/
+for t in /var/www/maia/themes/*; do
+  [ -d "$t" ] && install -d -o _maia -g www -m 775 "$t/compiled"
+done
+# it holds the database password: root's, readable by www
+install -o root -g www -m 640 config.php /var/www/maia/config.php
+install -d -o www -g www -m 775 /var/www/cache
+cat >/var/www/maia/.user.ini <<'INI'
+; Maia Mailguard: where PHP finds the PEAR modules and Smarty inside
+; php-fpm's chroot, /var/www (openbsd/scripts/web-packages.sh)
+include_path = ".:/maia-php/pear:/maia-php"
+INI
+if [ ! -f /etc/httpd.conf ]; then
+  install -o root -g wheel -m 644 openbsd/etc/httpd.conf /etc/httpd.conf
+  ok "/etc/httpd.conf serves the web interface at /maia/"
+elif grep -q '"/maia/' /etc/httpd.conf; then
+  ok "/etc/httpd.conf serves /maia/ already"
+else
+  warn "/etc/httpd.conf is there already: add the two /maia/ locations of"
+  warn "openbsd/etc/httpd.conf to its server, then rcctl restart httpd"
+fi
+rcctl enable php83_fpm httpd
+
 stage "Starting the services"
 rcctl start clamd || warn "clamd did not start: it needs ClamAV's signatures (freshclam)"
 rcctl start freshclam
 rcctl restart maiad || fail "maiad did not start: /var/log/maia/maiad.log may say why"
 rcctl restart postfix || fail "Postfix did not start"
+rcctl restart php83_fpm || fail "php-fpm did not start"
+rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
 
 stage "The install is done. What to do next:"
 echo "configtest.pl checks what maiad and the scripts need:"
 echo "  su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
+echo
+echo "and admin/configtest.php what the web interface needs:"
+echo "  http://$fqdn/maia/admin/configtest.php"
+echo
+echo "Then set up the web interface by visiting"
+echo "  http://$fqdn/maia/internal-init.php"
+echo "and register its first administrator at"
+echo "  http://$fqdn/maia/login.php?super=register"
 echo
 echo "Cron jobs keep the quarantine and the statistics up to date: see"
 echo "docs/cronjob.txt (on OpenBSD, crontab -u _maia -e)."

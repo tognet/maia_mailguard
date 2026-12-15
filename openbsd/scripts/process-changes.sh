@@ -17,13 +17,18 @@ MAIA_DBUSER=$(tmpl DBUSER)
 MAIA_DBNAME=$(tmpl DBNAME)
 MAIA_PASSWORD=$(tmpl MAIAPASS)
 MAIA_WEBSRV=$(tmpl WEBSRV)
-export MAIA_HOST MAIA_DOMAIN MAIA_DBHOST MAIA_DBUSER MAIA_DBNAME MAIA_PASSWORD MAIA_WEBSRV
+# The web interface runs chrooted in /var/www (php-fpm), where MariaDB's
+# socket is not: it reaches a database on this host over TCP.
+MAIA_WEBDBHOST=$MAIA_DBHOST
+[ "$MAIA_DBHOST" = localhost ] && MAIA_WEBDBHOST=127.0.0.1
+export MAIA_HOST MAIA_DOMAIN MAIA_DBHOST MAIA_DBUSER MAIA_DBNAME MAIA_PASSWORD MAIA_WEBSRV MAIA_WEBDBHOST
 
 for f in maia.conf maiad.conf config.php; do
   rm -f "$f"
   if ! perl -p -e '
         s/__HOST__/$ENV{MAIA_HOST}/g;
         s/__DOMAIN__/$ENV{MAIA_DOMAIN}/g;
+        s/__WEBDBHOST__/$ENV{MAIA_WEBDBHOST}/g;
         s/__DBHOST__/$ENV{MAIA_DBHOST}/g;
         s/__DBUSER__/$ENV{MAIA_DBUSER}/g;
         s/__DBNAME__/$ENV{MAIA_DBNAME}/g;

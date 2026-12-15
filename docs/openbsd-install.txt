@@ -11,8 +11,9 @@ or, from the top of the source tree, as root:
   sh installers/openbsd.sh
 
 It asks a few questions, then installs everything on this one machine:
-Postfix, ClamAV, SpamAssassin, maiad and Maia's scripts, and, when asked
-to, MariaDB with Maia's database. On a host that has Maia already, it
+Postfix, ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface
+with OpenBSD's httpd and PHP 8.3, and, when asked to, MariaDB with Maia's
+database. On a host that has Maia already, it
 upgrades it instead (docs/upgrade.txt).
 
 
@@ -35,6 +36,7 @@ Linux copies, unchanged: OpenBSD's own Perl is /usr/bin/perl too.
     maiad                           a link to /usr/local/sbin/maiad
   /var/log/maia/maiad.log           maiad's log
   /etc/rc.d/maiad                   its rc script (rcctl start maiad)
+  /var/www/maia                     the web interface, with config.php
 
 maiad runs as _maia, OpenBSD's way of naming a daemon's account.
 
@@ -58,6 +60,36 @@ The services
   localhost and for any host.
 
 They start at boot: rcctl enable has been run for each.
+
+
+The web interface
+-----------------
+
+OpenBSD's httpd serves it at http://HOST/maia/, and PHP 8.3's php-fpm
+(php83_fpm) runs its pages; both run chrooted in /var/www. On a host
+without /etc/httpd.conf the installer writes one (openbsd/etc/httpd.conf);
+on a host that has one, it says to add that file's two /maia/ locations to
+its server.
+
+Inside the chroot PHP sees only /var/www, so what the pages load while
+they run is copied in there:
+
+  /var/www/maia-php/pear       the PEAR modules (pear installs them in
+                               /usr/local/share/pear; this is a copy)
+  /var/www/maia-php/Smarty     Smarty 3
+  /var/www/var/htmlpurifier    HTML Purifier
+  /var/www/cache               HTML Purifier's cache
+  /var/www/etc/hosts           for PHP's mail to localhost
+
+/var/www/maia/.user.ini puts /maia-php/pear and /maia-php on the pages'
+include path, for Maia's pages alone. After pear upgrade, run the
+installer's copy again, or copy /usr/local/share/pear to
+/var/www/maia-php/pear. config.php reaches a database on this host at
+127.0.0.1, over TCP, as MariaDB's socket is outside the chroot.
+
+The PHP extensions it uses (gd, imap, mysqli, pdo_mysql, pdo_pgsql, pgsql,
+mcrypt) are turned on by links in /etc/php-8.3 to their .ini files in
+/etc/php-8.3.sample.
 
 
 Not packaged for OpenBSD
@@ -114,6 +146,14 @@ Afterwards
 configtest.pl checks what maiad and the scripts need:
 
   su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl
+
+and admin/configtest.php what the web interface needs:
+
+  http://HOST/maia/admin/configtest.php
+
+Then set up the web interface at http://HOST/maia/internal-init.php, and
+register its first administrator at
+http://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine and the statistics up to date: see
 docs/cronjob.txt, with crontab -u _maia -e on OpenBSD.

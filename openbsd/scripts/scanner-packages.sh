@@ -15,22 +15,7 @@
 # its RAR support. Net::LDAP::LDIF, which maiadbtool.pl needs, comes with
 # p5-ldap.
 
-# pkg_add_all NAME...: the packages installed, and each one checked
-# afterwards (pkg_add -I says "Can't find NAME" for one it does not have,
-# and still ends with status 0). The missing ones are named; status 1 if
-# there are any.
-pkg_add_all() {
-  pkg_add -I "$@"
-  _missing=
-  for _p in "$@"; do
-    pkg_info -e "$_p-*" >/dev/null 2>&1 || _missing="$_missing $_p"
-  done
-  if [ -n "$_missing" ]; then
-    warn "not installed:$_missing"
-    return 1
-  fi
-  return 0
-}
+. ./openbsd/scripts/packages-lib.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"

@@ -11,9 +11,10 @@
 #
 # Needs python3 besides what the installer brings (pkg_add python%3).
 #
-# With MAIA_TEST_NO_WEB=1 it leaves out the web interface.
+# With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks.
 set -u
-no_web=${MAIA_TEST_NO_WEB:-1}
+no_web=${MAIA_TEST_NO_WEB:-0}
+web_url=http://127.0.0.1/maia
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -202,8 +203,29 @@ fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
 
+if [ "$no_web" != 1 ]; then
+    note "the web interface"
+    page=$(ftp -V -o - "$web_url/login.php" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    page=$(ftp -V -o - "$web_url/admin/configtest.php" 2>&1) \
+        || fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
+fi
+
 if [ "$failures" -gt 0 ]; then
     note "the logs' last lines"
+    tail -n 30 /var/www/logs/error.log 2>/dev/null | cut -c1-260
     tail -n 80 /var/log/maillog 2>/dev/null | cut -c1-260
     tail -n 40 /var/log/maia/maiad.log 2>/dev/null | cut -c1-260
     echo

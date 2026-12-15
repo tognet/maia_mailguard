@@ -128,7 +128,9 @@
     //
 
     // maia_1.05 syntax (PDO)
-    $maia_sql_dsn = 'mysql:host=__DBHOST__;dbname=__DBNAME__;charset=utf8mb4';
+    // (the installer writes 127.0.0.1 for a database on this host: php-fpm
+    // runs chrooted in /var/www, away from MariaDB's socket)
+    $maia_sql_dsn = 'mysql:host=__WEBDBHOST__;dbname=__DBNAME__;charset=utf8mb4';
 
     $maia_dbuser = '__DBUSER__';
     $maia_dbuser_pass = '__PASSWORD__';
@@ -140,7 +142,8 @@
  
     // To improve html purifier performacer, set purifier_cache to a directory the web server can write to.
 
-    $purifier_cache = '/var/www/cache';
+    // (inside php-fpm's chroot, /var/www: /var/www/cache on the host)
+    $purifier_cache = '/cache';
 
 // Default protection level
 // Level = virus_lover,spam_lover,banned_files_lover,bad_header_lover,
