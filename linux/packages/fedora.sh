@@ -1,4 +1,4 @@
-# fedora-42.sh: the packages installers/fedora-42.sh installs, moved here from
+# fedora.sh: the packages installers/fedora.sh installs, moved here from
 # it so that upgrade/maia-upgrade.sh can install them too, when something
 # this version needs is missing on a host it upgrades. A link that is
 # there already is left as it is.

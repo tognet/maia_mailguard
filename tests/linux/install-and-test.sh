@@ -46,15 +46,14 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ $# -gt 0 ]; then
     installer=$1
 else
+    # as ./install looks: an installer for every release (arch, fedora),
+    # else one for this release (debian-13)
     . /etc/os-release
-    case "$ID" in
-        arch)   installer=arch ;;
-        *)      installer=$ID-${VERSION_ID%%.*} ;;
-    esac
+    if [ -f "installers/$ID.sh" ]; then installer=$ID; else installer=$ID-${VERSION_ID%%.*}; fi
 fi
 [ -f "installers/$installer.sh" ] || { echo "there is no installer installers/$installer.sh" >&2; exit 2; }
 case "$installer" in
-    rocky-*|almalinux-*|centos-*|rhel-*|fedora-*)
+    rocky-*|almalinux-*|centos-*|rhel-*|fedora)
              family=rhel;   clamd_group=virusgroup; web_user=apache ;;
     arch)    family=arch;   clamd_group=clamav;     web_user=http ;;
     *)       family=debian; clamd_group=clamav;     web_user=www-data ;;
