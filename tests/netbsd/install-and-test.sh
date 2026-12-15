@@ -1,0 +1,266 @@
+#!/bin/sh
+# Installs Maia Mailguard on this NetBSD system with installers/netbsd.sh,
+# unattended, and then sends mail through it.
+#
+# For a fresh system that is thrown away afterwards, such as the virtual
+# machine of the "netbsd" workflow: it installs packages, sets up Postfix,
+# and creates a database and accounts. Run as root, from the top of the
+# source tree:
+#
+#   sh tests/netbsd/install-and-test.sh
+#
+# Needs Python 3 besides what the installer brings (pkg_add python313).
+#
+# With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks. With
+# MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
+# here (tests/netbsd/upgrade-and-test.sh, after an upgrade).
+set -u
+PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH
+export PATH
+no_web=${MAIA_TEST_NO_WEB:-0}
+web_url=http://127.0.0.1/maia
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+# wait_until SECONDS COMMAND...: try the command once a second.
+wait_until() {
+    _limit=$1
+    shift
+    _n=0
+    while [ "$_n" -lt "$_limit" ]; do
+        if "$@" >/dev/null 2>&1; then return 0; fi
+        sleep 1
+        _n=$((_n + 1))
+    done
+    return 1
+}
+sql() { mariadb --batch --skip-column-names maia; }
+# port_open PORT: something answers on it, on this host
+port_open() {
+    perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "127.0.0.1:$ARGV[0]", Timeout => 2) ? 0 : 1)' "$1"
+}
+python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v -e config -e '-' | head -n 1)
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+[ -f installers/netbsd.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+release=$(uname -r)
+host=mx
+domain=maia.test
+fqdn=$host.$domain
+password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+note "NetBSD $release: the install that is here"
+password=
+else
+note "NetBSD $release: installers/netbsd.sh, unattended"
+cat >installer.tmpl <<TMPL
+HOST=$host
+FQDN=$fqdn
+DOMAIN=$domain
+DBSERVER=localhost
+DBUSER=maia
+DBNAME=maia
+MAIAPASS=$password
+WEBSRV=$fqdn
+DB_INSTALL
+TMPL
+if MAIA_INSTALL_UNATTENDED=1 sh installers/netbsd.sh </dev/null >/tmp/install.log 2>&1; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $?"
+fi
+echo "--- the installer's output"
+grep -v -e '^$' -e ': ok$' /tmp/install.log | cut -c1-240 | tail -n 300
+echo "--- end of the installer's output"
+fi
+
+note "what the installer left behind"
+pkg_info | cut -d ' ' -f 1 | grep -E '^(perl|mariadb-server|mariadb-client|clamav|spamassassin|7-zip|unrar|arc|zoo|lha|apache|php83|php83-fpm)-[0-9]' | tr '\n' ' '
+echo
+for file in /usr/local/sbin/maiad /etc/maia/maiad.conf /etc/maia/maia.conf /etc/rc.d/maiad \
+        /var/lib/maia/scripts/configtest.pl /var/lib/maia/templates/digest.tpl; do
+    if [ -s "$file" ]; then ok "$file is there"; else fail "$file is missing"; fi
+done
+[ "$(readlink /var/lib/maia/maiad)" = /usr/local/sbin/maiad ] && ok "/var/lib/maia/maiad is a link to /usr/local/sbin/maiad" \
+    || fail "/var/lib/maia/maiad is not a link to /usr/local/sbin/maiad"
+id _maia && ok "the _maia account is there" || fail "there is no _maia account"
+# maiad and the scripts, pointed at pkgsrc's Perl
+[ "$(head -n 1 /usr/local/sbin/maiad)" = '#!/usr/pkg/bin/perl -T' ] && ok "maiad starts with #!/usr/pkg/bin/perl -T" \
+    || fail "maiad starts with $(head -n 1 /usr/local/sbin/maiad)"
+others=$(for f in /var/lib/maia/scripts/*.pl; do head -n 1 "$f" | grep -q '^#!/usr/bin/' && echo "$f"; done)
+[ -z "$others" ] && ok "no script points at a Perl outside pkgsrc" || fail "these still point outside pkgsrc: $others"
+# Perl's MySQL driver: DBD::mysql 4.052, built against MariaDB's client
+dbd=$(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION' 2>/dev/null)
+[ "$dbd" = 4.052 ] && ok "DBD::mysql 4.052 is built" || fail "DBD::mysql is '$dbd', not 4.052"
+pkg_info -q -e 'p5-DBD-mysql-[0-9]*' && fail "pkgsrc's p5-DBD-mysql is installed" || ok "pkgsrc's p5-DBD-mysql is not installed"
+pkg_info -q -e 'mariadb-client-[0-9]*' && ok "MariaDB's client is installed" || fail "MariaDB's client is gone"
+tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
+if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
+if [ -z "$password" ]; then
+    :
+elif echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
+    ok "the maia account can log in to the database with its password"
+else
+    fail "the maia account cannot log in to the database"
+fi
+if grep -q '^sendmail[[:space:]]*/usr/libexec/postfix/sendmail' /etc/mailer.conf; then
+    ok "/etc/mailer.conf points at NetBSD's Postfix"
+else
+    fail "/etc/mailer.conf does not point at NetBSD's Postfix"
+fi
+
+# ClamAV: freshclam, in the installer, needs the Internet and is sometimes
+# refused. Without its signatures a signature for the EICAR test file alone
+# lets clamd start, which is all this test needs.
+note "the virus scanner"
+if ls /var/clamav/*.c[vl]d >/dev/null 2>&1; then
+    echo "signatures from freshclam: $(ls /var/clamav | tr '\n' ' ')"
+else
+    echo "freshclam left no signatures; using one for the EICAR test file alone"
+    echo "(signature files elsewhere: $(find /var /usr/pkg -name '*.c[vl]d' 2>/dev/null | tr '\n' ' '))"
+    echo '44d88612fea8a8f36de82e1278abb02f:68:Eicar-Test-Signature' >/var/clamav/test.hdb
+    chown -R clamav:clamav /var/clamav
+fi
+/etc/rc.d/clamd status >/dev/null 2>&1 || /etc/rc.d/clamd start
+if wait_until 300 test -S /var/clamav/clamd.sock; then ok "clamd is listening"; else fail "clamd did not start"; fi
+/etc/rc.d/maiad restart >/dev/null 2>&1
+if /etc/rc.d/maiad status >/dev/null 2>&1; then ok "its rc.d script finds maiad running"; else fail "its rc.d script does not find maiad running"; fi
+
+note "services"
+ports="25 10024 10025"
+[ "$no_web" = 1 ] || ports="$ports 80"
+for port in $ports; do
+    if wait_until 120 port_open "$port"; then ok "port $port answers"; else fail "nothing answers on port $port"; fi
+done
+ps -ax -o user,command | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ariadbd' -e '[h]ttpd' -e '[p]hp-fpm' -e '[p]ostfix/master' -e '[m]aster -w' \
+    | cut -c1-110 | sort | uniq -c | sort -rn | head -n 12
+
+note "SpamAssassin's rules"
+rules_dir=$(find /var /usr/pkg -name 72_active.cf 2>/dev/null | head -n 1 | xargs dirname 2>/dev/null)
+rules=$(find "${rules_dir:-/nonexistent}" -name '*.cf' 2>/dev/null | wc -l | tr -d ' ')
+if [ "$rules" -ge 20 ]; then ok "sa-update fetched the rules ($rules files, in $rules_dir)"; else fail "SpamAssassin has $rules rule files (${rules_dir:-none found})"; fi
+
+note "configtest.pl, as _maia"
+su -m _maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
+status=$?
+cut -c1-200 /tmp/configtest.log
+if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
+    ok "configtest.pl has nothing to complain about"
+else
+    fail "configtest.pl (status $status) reports problems, above"
+fi
+if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
+    ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
+else
+    fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# A domain, and a policy that filters: upstream's default policy lets
+# everything through.
+note "a domain that is filtered"
+if [ "$(echo "SELECT COUNT(*) FROM maia_domains WHERE domain IN ('$fqdn', '@$fqdn');" | sql)" = 1 ]; then
+    ok "the domain $fqdn is there already"
+elif su -m _maia -c "/var/lib/maia/scripts/maiadbtool.pl --add-domain $fqdn" >/tmp/add-domain.log 2>&1; then
+    ok "maiadbtool.pl added the domain $fqdn"
+else
+    fail "maiadbtool.pl --add-domain: $(tail -n 5 /tmp/add-domain.log | tr '\n' ' ')"
+fi
+echo "UPDATE policy SET virus_lover = 'N', spam_lover = 'N', banned_files_lover = 'Y', bad_header_lover = 'Y',
+          bypass_virus_checks = 'N', bypass_spam_checks = 'N', bypass_banned_checks = 'Y', bypass_header_checks = 'Y',
+          discard_viruses = 'N', discard_spam = 'N', spam_modifies_subj = 'N',
+          spam_tag_level = 1, spam_tag2_level = 5, spam_kill_level = 5;" | sql \
+    || fail "the policies could not be set"
+id tester >/dev/null 2>&1 || useradd -m -s /sbin/nologin tester
+recipient=tester@$fqdn
+
+note "mail through Postfix, the filter, and back"
+send() {
+    "$python" tests/freebsd/send-mail.py --to "$recipient" --kind "$1" --subject "$2"
+    _status=$?
+    case "$_status" in
+        0) ok "$2: accepted by Postfix" ;;
+        3) echo "skip - $2: the program to make that archive is not installed" ;;
+        *) fail "$2: not accepted" ;;
+    esac
+    return "$_status"
+}
+delivered() { grep -q "^Subject: $1\$" /var/mail/tester 2>/dev/null; }
+quarantined() {
+    echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
+           WHERE m.subject = '$1' AND r.type IN ($2);" | sql | tr -d '[:space:]'
+}
+caught() { [ "$(quarantined "$1" "$2")" = 1 ]; }
+
+send clean "Maia clean test"
+if wait_until 240 delivered "Maia clean test"; then
+    ok "the clean message went through the filter and into the mailbox"
+else
+    fail "the clean message did not arrive in the mailbox"
+fi
+if grep -q -e '^X-Virus-Scanned' -e '^X-Spam' /var/mail/tester 2>/dev/null; then
+    ok "it carries the filter's headers"
+else
+    fail "the delivered message has no header from the filter"
+fi
+
+send spam "Maia GTUBE test"
+if wait_until 240 caught "Maia GTUBE test" "'S','P'"; then
+    ok "the GTUBE message is in the spam quarantine"
+else
+    fail "the GTUBE message is not in the spam quarantine ($(quarantined 'Maia GTUBE test' "'S','P'"))"
+fi
+
+for kind in virus zip-virus rar-virus 7z-virus; do
+    subject="Maia EICAR test, $kind"
+    if send "$kind" "$subject"; then
+        if wait_until 240 caught "$subject" "'V'"; then
+            ok "$subject: in the virus quarantine"
+        else
+            fail "$subject: not in the virus quarantine ($(quarantined "$subject" "'V'"))"
+        fi
+    fi
+done
+sleep 5
+if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' /var/mail/tester 2>/dev/null; then
+    fail "spam or a virus was delivered to the mailbox"
+else
+    ok "neither spam nor a virus was delivered"
+fi
+echo "what the filter recorded:"
+echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
+
+if [ "$no_web" != 1 ]; then
+    note "the web interface"
+    page=$(ftp -V -o - "$web_url/login.php" 2>&1)
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    page=$(ftp -V -o - "$web_url/admin/configtest.php" 2>&1) \
+        || fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
+fi
+
+if [ "$failures" -gt 0 ]; then
+    note "the logs' last lines"
+    tail -n 30 /var/log/httpd/error_log 2>/dev/null | cut -c1-260
+    tail -n 80 /var/log/maillog 2>/dev/null | cut -c1-260
+    tail -n 40 /var/log/maia/maiad.log 2>/dev/null | cut -c1-260
+    echo
+    echo "$failures check(s) failed on NetBSD $release"
+    exit 1
+fi
+echo
+echo "all checks passed on NetBSD $release"
