@@ -1,0 +1,117 @@
+name: openbsd
+
+# Installs Maia on fresh OpenBSD 7.9 and 8.0 systems with
+# installers/openbsd.sh, unattended, and sends mail through it:
+# tests/openbsd/install-and-test.sh. The "upgrade" job installs, changes the
+# install as a site would, and runs the installer again, which upgrades
+# it: tests/openbsd/upgrade-and-test.sh.
+
+# Pull requests into maiad-hardening and pushes to it run it when they change
+# what an OpenBSD install uses: the OpenBSD installer and its files, the
+# Linux copies of maiad and the scripts it installs, the upgrade, the files
+# all installers share, the OpenBSD tests or this file. It can also be
+# started by hand.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'openbsd/**'
+      - 'installers/openbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/openbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/openbsd.yml'
+  push:
+    branches: [maiad-hardening]
+    paths:
+      - 'openbsd/**'
+      - 'installers/openbsd.sh'
+      - 'linux/maiad'
+      - 'linux/maia_scripts/**'
+      - 'files/**'
+      - 'maia_templates/**'
+      - 'php/**'
+      - 'tests/openbsd/**'
+      - 'upgrade/**'
+      - '.github/workflows/openbsd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openbsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: OpenBSD ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['8.0', '7.9']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install on a fresh OpenBSD, then send mail through it
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/openbsd/install-and-test.sh
+
+  upgrade:
+    name: upgrade (OpenBSD ${{ matrix.release }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['8.0', '7.9']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install, change, upgrade, and test the upgrade
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/openbsd/upgrade-and-test.sh

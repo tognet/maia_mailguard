@@ -8,6 +8,7 @@
 #   maia_scripts/*        linux/maia_scripts/*  freebsd/maia_scripts/*
 #   freebsd/sbin/configtest.pl (a copy of freebsd/maia_scripts/configtest.pl)
 #   linux/scripts/installer-lib.sh  freebsd/scripts/installer-lib.sh
+#   openbsd/scripts/installer-lib.sh
 #
 # A fix made to one copy has to be made to the others. This script finds
 # the copies that differ. Before comparing, it maps what is meant to
@@ -101,6 +102,7 @@ same freebsd/maia_scripts/configtest.pl freebsd/sbin/configtest.pl
 echo
 echo "=== the installers' shared messages"
 same linux/scripts/installer-lib.sh freebsd/scripts/installer-lib.sh
+same linux/scripts/installer-lib.sh openbsd/scripts/installer-lib.sh
 
 echo
 echo "=== lines only one platform has"
