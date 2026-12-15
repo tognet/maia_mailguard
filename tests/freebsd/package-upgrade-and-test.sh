@@ -21,9 +21,12 @@
 # than the client p5-DBD-Pg brings, as on a host where pkg upgrade replaced
 # the client while the package was locked. In the first pass p5-DBD-Pg is
 # recorded as older than it is, so that pkg install upgrades it, as on such
-# a host: pkg then plans to install the old client for the package, finds
-# after downloading it that it clashes with the client installed, and
-# removes the package. The upgrade has to carry on from the saved package.
+# a host: unlocked, pkg would plan to install the old client for the
+# package, find after downloading it that it clashes with the client
+# installed, and remove the package. The upgrade keeps the package locked,
+# so that pkg leaves it alone. p5-DBD-Pg is locked as well, and postfix,
+# which the package depends on: the upgrade has to stop on them unattended
+# without UPGRADE_UNLOCK, and otherwise unlock and lock them again.
 #
 # A third pass removes the package with pkg first, as pkg upgrade can,
 # leaving its configuration in /usr/local/etc/maia: the upgrade has to carry
@@ -193,6 +196,11 @@ cp /usr/local/sbin/maiad /tmp/maiad.before
 echo "changed digest.tpl and maiad.conf"
 pkg lock -y maia >/dev/null && [ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked, as a site may have it" \
     || fail "the package could not be locked"
+# p5-DBD-Pg, which pkg install will upgrade, and postfix, which the package
+# depends on (marked as installed only for it), are locked too
+pkg lock -y p5-DBD-Pg postfix >/dev/null
+[ "$(pkg query '%k' p5-DBD-Pg)" = 1 ] && [ "$(pkg query '%k' postfix)" = 1 ] \
+    && ok "p5-DBD-Pg and postfix are locked too" || fail "p5-DBD-Pg and postfix could not be locked"
 
 note "with UPGRADE but not UPGRADE_PACKAGE in installer.tmpl, the upgrade stops and changes nothing"
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
@@ -224,8 +232,25 @@ else
     fail "something was changed"
 fi
 
-note "the upgrade"
+note "with UPGRADE_PACKAGE but not UPGRADE_UNLOCK, the locked p5-DBD-Pg stops the upgrade, and nothing is changed"
 printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/no-unlock.log 2>&1; then
+    fail "the installer ran to its end"
+else
+    ok "the installer stopped (status $?)"
+fi
+grep -e 'error:' -e 'warning:' /tmp/no-unlock.log
+sed -n '/These packages are locked/,/^error:/p' /tmp/no-unlock.log | grep -q -x '  p5-DBD-Pg' \
+    && ok "it names p5-DBD-Pg as locked" || fail "it does not name p5-DBD-Pg as locked"
+if [ "$(backups)" = 0 ] && pkg info -e maia && [ "$(pkg query '%k' maia)" = 1 ] && [ "$(pkg query '%k' p5-DBD-Pg)" = 1 ] \
+        && [ "$(pkg query '%v' p5-DBD-Pg)" = 1.0 ] && cmp -s /usr/local/sbin/maiad /tmp/maiad.before; then
+    ok "nothing was changed: the package and p5-DBD-Pg are as they were, locked"
+else
+    fail "something was changed"
+fi
+
+note "the upgrade, with UPGRADE_UNLOCK"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
@@ -275,14 +300,20 @@ for f in freebsd/maia_scripts/*; do cmp -s "$f" "/usr/local/share/maia-mailguard
 [ -f "$backup/files/usr/local/etc/maia/maia.conf.bak" ] && ok "maia.conf.bak is in the backup folder" \
     || fail "maia.conf.bak is not in the backup folder"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
-grep -q 'it is unlocked, to be removed' /tmp/upgrade.log && ok "the locked package was unlocked to be removed" \
-    || fail "the upgrade does not say it unlocked the package"
+grep -q 'it is locked, and stays so while packages are installed' /tmp/upgrade.log \
+    && ok "the locked package stayed locked while packages were installed" || fail "the upgrade does not say it kept the package locked"
 grep -q 'What pkg would change' /tmp/upgrade.log && ok "it checked what pkg would change first" \
     || fail "it did not check what pkg would change"
 grep -q "It depends on packages that are not installed: $pg_old" /tmp/upgrade.log \
     && ok "it said the package depends on $pg_old, which is not installed" || fail "it did not name $pg_old as missing"
 grep -q 'pkg install removed the maia package' /tmp/upgrade.log \
-    && ok "pkg install removed the package, and the upgrade said so" || fail "the upgrade did not say pkg install removed the package"
+    && fail "pkg install removed the package on its own" || ok "pkg install left the locked package alone"
+grep -q '^==> Removing maia-1.0.4_12' /tmp/upgrade.log && ok "the upgrade removed the package itself" \
+    || fail "the upgrade did not remove the package itself"
+grep -q 'p5-DBD-Pg is unlocked for the install' /tmp/upgrade.log && grep -q 'p5-DBD-Pg is locked again' /tmp/upgrade.log \
+    && ok "p5-DBD-Pg was unlocked for the install and locked again" || fail "p5-DBD-Pg was not unlocked and locked again"
+[ "$(pkg query '%k' p5-DBD-Pg)" = 1 ] && ok "p5-DBD-Pg is locked" || fail "p5-DBD-Pg is not locked"
+[ "$(pkg query '%k' postfix)" = 1 ] && ok "postfix is still locked" || fail "postfix is not locked"
 pkg info -e "$pg_old" && fail "$pg_old is installed" || ok "$pg_old is not installed"
 [ "$(pkg query '%v' p5-DBD-Pg)" = "$dbdpg" ] && ok "p5-DBD-Pg is $dbdpg again" || fail "p5-DBD-Pg is $(pkg query '%v' p5-DBD-Pg)"
 grep -q 'which its dry run had not shown' /tmp/upgrade.log && fail "pkg install removed other packages" \
@@ -311,6 +342,8 @@ cmp -s /tmp/maiad.before /usr/local/sbin/maiad && ok "maiad is the package's aga
 for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 [ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked again" || fail "the package is not locked again"
+[ "$(pkg query '%k' p5-DBD-Pg)" = 1 ] && [ "$(pkg query '%k' postfix)" = 1 ] \
+    && ok "p5-DBD-Pg and postfix are still locked" || fail "p5-DBD-Pg or postfix is not locked"
 
 note "second pass: the package's web interface in use, with a config.php from before 1.05"
 oldweb=/usr/local/www/maia
@@ -328,7 +361,7 @@ APACHE
 service apache24 restart >/dev/null 2>&1
 grep -q maia_sql_dsn "$oldweb/config.php" && fetch -q -o /dev/null "http://127.0.0.1/maia/login.php" 2>/dev/null \
     && ok "Apache serves $oldweb at /maia" || fail "Apache does not serve $oldweb at /maia"
-printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-web.log 2>&1; then
     ok "the upgrade ran to its end"
 else
@@ -385,7 +418,7 @@ if ! pkg info -e maia && [ -f /usr/local/etc/maia/maiad.conf ] && [ ! -e /usr/lo
 else
     fail "the package could not be removed as pkg removes it"
 fi
-printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\n' >installer.tmpl
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_PACKAGE\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-gone.log 2>&1; then
     ok "the upgrade ran to its end"
 else
