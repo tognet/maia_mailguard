@@ -256,14 +256,22 @@ if [ "$no_web" != 1 ]; then
         fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
     # the folder's own address: index.php must be its index page, in the
-    # installer's Apache setup (fetch follows the redirects to the login page)
+    # installer's Apache setup. It sends the browser on to welcome.php; the
+    # redirect is not followed, as later ones go to the host's name.
     if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
-        page=$(fetch -q -o - "$web_url/" 2>&1)
-        if echo "$page" | grep -q 'id="loginform"'; then
-            ok "$web_url/ leads to the login page"
-        else
-            fail "$web_url/ does not lead to the login page: $(echo "$page" | sed -e 's/<[^>]*>/ /g' | tr -s ' \t\n' ' ' | cut -c1-200)"
-        fi
+        got=$(python3 - "$web_url/" <<'PY' 2>&1
+import sys, urllib.parse, http.client
+u = urllib.parse.urlsplit(sys.argv[1])
+c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=30)
+c.request("GET", u.path)
+r = c.getresponse()
+print(r.status, r.getheader("Location") or "")
+PY
+)
+        case "$got" in
+            30[0-9]\ *welcome.php*) ok "$web_url/ is served by index.php" ;;
+            *) fail "$web_url/ is not served by index.php: $(echo "$got" | tail -n 1 | cut -c1-200)" ;;
+        esac
     fi
     if page=$(fetch -q -o - "$web_url/admin/configtest.php" 2>&1); then :; else
         fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"

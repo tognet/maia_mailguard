@@ -305,13 +305,14 @@ if [ "$no_web" != 1 ]; then
     else
         fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
-    # the folder's own address: index.php must be its index page
-    page=$(curl -s -S -L --max-redirs 5 --max-time 30 "http://127.0.0.1/maia/" 2>&1)
-    if echo "$page" | grep -q 'id="loginform"'; then
-        ok "http://127.0.0.1/maia/ leads to the login page"
-    else
-        fail "http://127.0.0.1/maia/ does not lead to the login page: $(echo "$page" | sed -e 's/<[^>]*>/ /g' | tr -s ' \t\n' ' ' | cut -c1-200)"
-    fi
+    # the folder's own address: index.php must be its index page. It sends
+    # the browser on to welcome.php; the redirect is not followed, as later
+    # ones go to the host's name.
+    got=$(curl -s -S -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "http://127.0.0.1/maia/" 2>&1)
+    case "$got" in
+        30[0-9]\ *welcome.php*) ok "http://127.0.0.1/maia/ is served by index.php" ;;
+        *) fail "http://127.0.0.1/maia/ is not served by index.php: $(echo "$got" | cut -c1-200)" ;;
+    esac
     page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
     if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
