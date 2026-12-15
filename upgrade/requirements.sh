@@ -46,11 +46,11 @@ packages_find() {
     fi
     pk_name=${MAIA_INSTALLER:-}
     if [ -z "$pk_name" ] && [ -f /etc/os-release ]; then
-        pk_name=$( . /etc/os-release
-            case "$ID" in
-            arch) echo arch ;;
-            *) echo "$ID-${VERSION_ID%%.*}" ;;
-            esac )
+        # (no case inside $( ): OpenBSD's ksh takes a pattern's ")" for the
+        # end of the command substitution)
+        _id=$( . /etc/os-release; echo "$ID" )
+        _ver=$( . /etc/os-release; echo "$VERSION_ID" )
+        if [ "$_id" = arch ]; then pk_name=arch; else pk_name="$_id-${_ver%%.*}"; fi
     fi
     if [ -n "$pk_name" ] && [ -f "linux/packages/$pk_name.sh" ]; then
         . "./linux/packages/$pk_name.sh"

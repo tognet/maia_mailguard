@@ -445,13 +445,20 @@ rollback_start() {
 # upgrade added, puts back what it replaced, and the maia package if it was
 # removed, and restarts maiad.
 write_rollback() {
+    # (no case inside $( ) below: OpenBSD's ksh takes a pattern's ")" for
+    # the end of the command substitution)
+    case "$OS" in
+    freebsd) maiad_stop_line='service maiad onestop 2>/dev/null' ;;
+    openbsd) maiad_stop_line='rcctl stop maiad 2>/dev/null' ;;
+    *) maiad_stop_line='systemctl stop maiad 2>/dev/null' ;;
+    esac
     cat >"$backup/rollback.sh" <<ROLLBACK
 #!/bin/sh
 # Puts back what maia-upgrade.sh replaced on $(date '+%Y-%m-%d %H:%M'), and
 # removes what it added. Run as root. The database is not touched: to undo a
 # layout upgrade, restore the dump in this folder, if one was made.
 cd "\$(dirname "\$0")" || exit 1
-$( case "$OS" in freebsd) echo 'service maiad onestop 2>/dev/null' ;; openbsd) echo 'rcctl stop maiad 2>/dev/null' ;; *) echo 'systemctl stop maiad 2>/dev/null' ;; esac )
+$maiad_stop_line
 while read -r f; do
     if [ -d "\$f" ] && [ ! -L "\$f" ]; then rm -rf "\$f"; else rm -f "\$f"; fi
 done <new.txt
