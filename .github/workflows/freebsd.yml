@@ -8,18 +8,23 @@ name: freebsd
 # FreeBSD virtual machine on the Linux runner and runs the commands in it.
 #
 # It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
-# earlier Maia on FreeBSD 15.1, with the installer of that version, changes a
+# earlier Maia on FreeBSD 15, with the installer of that version, changes a
 # few files as a site would, upgrades it with this version's installer and
 # checks the result. See tests/freebsd/upgrade-and-test.sh. The
 # "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
 # FreeBSD package: tests/freebsd/package-upgrade-and-test.sh.
 #
-# Pull requests into maiad-hardening and pushes to it test FreeBSD 15.1, and
-# the upgrade when they change it (upgrade/), the FreeBSD installers or their
-# scripts, the FreeBSD tests or this file. Pull requests into other branches
-# start nothing. FreeBSD 14 has the same ports and packages, so it is tested
-# only by a run started by hand: that tests one release, 15.1 unless another
-# is chosen, or all, and the install, the upgrade (on 15.1) or both.
+# Releases: "15" is the newest FreeBSD 15 the action has (15.2 now); 15.1 is
+# tested beside it, by name, until its end of life on 31 March 2027: then
+# '15.1' goes from the lists below (FreeBSD's 15.1 release schedule).
+#
+# Pull requests into maiad-hardening and pushes to it test both, and the
+# upgrade on both when they change it (upgrade/), the FreeBSD installers or
+# their scripts, the FreeBSD tests or this file. Pull requests into other
+# branches start nothing. FreeBSD 14 has the same ports and packages, so it
+# is tested only by a run started by hand: that tests one release, the
+# newest 15 unless another is chosen, or all, and the install, the upgrade
+# (on 15 and 15.1) or both.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -50,8 +55,8 @@ on:
       release:
         description: FreeBSD release to test on
         type: choice
-        options: ['15.1', '14', 'all']
-        default: '15.1'
+        options: ['15', '15.1', '14', 'all']
+        default: '15'
       test:
         description: What to test
         type: choice
@@ -74,10 +79,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "14" is the newest 14.x the action has. A run started by hand
-        # tests the release chosen for it, or both for "all"; every other
-        # run tests 15.1.
-        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15.1"]' || (inputs.release == 'all' && '["15.1", "14"]' || format('["{0}"]', inputs.release))) }}
+        # "15" and "14" are the newest 15.x and 14.x the action has. A run
+        # started by hand tests the release chosen for it, or all of them
+        # for "all"; every other run tests 15 and 15.1.
+        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15", "15.1"]' || (inputs.release == 'all' && '["15", "15.1", "14"]' || format('["{0}"]', inputs.release))) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -144,9 +149,15 @@ jobs:
   upgrade:
     needs: which
     if: ${{ needs.which.outputs.upgrade == 'true' }}
-    name: upgrade (FreeBSD 15.1)
+    name: upgrade (FreeBSD ${{ matrix.release }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
+        # upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
     env:
       # The earlier version: einheit's master before the installers' shared
       # messages and the upgrade, with the FreeBSD installers' unattended mode.
@@ -183,7 +194,7 @@ jobs:
       - name: Install the earlier version, upgrade it, and test the upgrade
         uses: vmactions/freebsd-vm@v1
         with:
-          release: '15.1'
+          release: ${{ matrix.release }}
           copyback: false
           prepare: |
             pkg install -y python3
@@ -193,9 +204,15 @@ jobs:
   upgrade-package:
     needs: which
     if: ${{ needs.which.outputs.upgrade == 'true' }}
-    name: upgrade from the 1.0.4 package (FreeBSD 15.1)
+    name: upgrade from the 1.0.4 package (FreeBSD ${{ matrix.release }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
+        # upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
     env:
       # The earlier version, made into a stand-in for the maia-1.0.4_12
       # package: see tests/freebsd/package-upgrade-and-test.sh.
@@ -232,7 +249,7 @@ jobs:
       - name: Make the package, upgrade from it, and test the upgrade
         uses: vmactions/freebsd-vm@v1
         with:
-          release: '15.1'
+          release: ${{ matrix.release }}
           copyback: false
           prepare: |
             pkg install -y python3
