@@ -5,8 +5,9 @@ How Maia is installed on Fedora, and what is particular to it. AlmaLinux,
 Rocky Linux, RHEL and CentOS Stream have their own notes,
 docs/README-rhel-family.txt.
 
-  Release      Fedora 42
-  Installer    installers/fedora-42.sh, which ./install runs on Fedora 42
+  Releases     Fedora 44 and 45, the ones Fedora supports
+  Installer    installers/fedora.sh, one for every release, which ./install
+               runs on any Fedora
   Unattended   docs/linux-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt
 
@@ -14,17 +15,17 @@ docs/README-rhel-family.txt.
 
 or, from the top of the source tree, as root:
 
-  bash installers/fedora-42.sh
+  bash installers/fedora.sh
 
 The installer puts everything on one machine: Postfix, ClamAV,
 SpamAssassin, maiad and Maia's scripts, the web interface with Apache, and,
 when asked to, MariaDB with Maia's database.
 
-Fedora 42 reached its end of life in May 2026, and there is no installer
-for a later Fedora yet. ./install goes by the release number: on a later
-Fedora it says it has no installer for it and names
-installers/fedora-42.sh, which can be run there by hand but has not been
-tried on it.
+A Fedora release is supported for about 13 months, so the installer is
+not named for one: it is tested on the releases supported when it was
+last changed, Fedora 44 and 45. On an earlier release it warns that the
+release no longer gets updates, and goes on. Earlier versions of Maia had
+installers/fedora-42.sh instead.
 
 
 What goes where
@@ -57,14 +58,11 @@ What goes where
   /etc/clamd.d/scan.conf            clamd's configuration, replaced by the
                                     installer (see below)
 
-maia.conf, maiad.conf and config.php hold the database password. The
-installer copies them as root, with the mode root's umask gives (644 as a
-rule). On a host other people log in to, tighten them:
-
-  chown root:maia /etc/maia/maia.conf /etc/maia/maiad.conf
-  chmod 640 /etc/maia/maia.conf /etc/maia/maiad.conf
-  chown root:apache /var/www/html/maia/config.php
-  chmod 640 /var/www/html/maia/config.php
+maia.conf, maiad.conf and config.php hold the database password, so they
+are root's, mode 640, and no other account can read them but the group
+that needs them: maia for maia.conf and maiad.conf, and apache, which
+PHP-FPM runs as, for config.php. An upgrade sets them so on a host
+installed earlier (docs/upgrade.txt).
 
 
 Accounts
