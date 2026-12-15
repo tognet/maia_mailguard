@@ -256,8 +256,9 @@ if [ "$no_web" != 1 ]; then
         fail "no login form at $web_url/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
     # the folder's own address: index.php must be its index page, in the
-    # installer's Apache setup. It sends the browser on to welcome.php; the
-    # redirect is not followed, as later ones go to the host's name.
+    # installer's Apache setup. It sends the browser on, to login.php when
+    # no one is logged in (else to welcome.php); the redirect is not
+    # followed, as later ones go to the host's name.
     if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
         got=$(python3 - "$web_url/" <<'PY' 2>&1
 import sys, urllib.parse, http.client
@@ -269,7 +270,7 @@ print(r.status, r.getheader("Location") or "")
 PY
 )
         case "$got" in
-            30[0-9]\ *welcome.php*) ok "$web_url/ is served by index.php" ;;
+            30[0-9]\ *login.php*|30[0-9]\ *welcome.php*) ok "$web_url/ is served by index.php" ;;
             *) fail "$web_url/ is not served by index.php: $(echo "$got" | tail -n 1 | cut -c1-200)" ;;
         esac
     fi

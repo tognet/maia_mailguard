@@ -306,11 +306,12 @@ if [ "$no_web" != 1 ]; then
         fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
     fi
     # the folder's own address: index.php must be its index page. It sends
-    # the browser on to welcome.php; the redirect is not followed, as later
-    # ones go to the host's name.
+    # the browser on, to login.php when no one is logged in (else to
+    # welcome.php); the redirect is not followed, as later ones go to the
+    # host's name.
     got=$(curl -s -S -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "http://127.0.0.1/maia/" 2>&1)
     case "$got" in
-        30[0-9]\ *welcome.php*) ok "http://127.0.0.1/maia/ is served by index.php" ;;
+        30[0-9]\ *login.php*|30[0-9]\ *welcome.php*) ok "http://127.0.0.1/maia/ is served by index.php" ;;
         *) fail "http://127.0.0.1/maia/ is not served by index.php: $(echo "$got" | cut -c1-200)" ;;
     esac
     page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
