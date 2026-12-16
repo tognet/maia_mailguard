@@ -203,10 +203,16 @@ send() {
     esac
     return "$_status"
 }
-delivered() { grep -q "^Subject: $1\$" /var/mail/tester 2>/dev/null; }
+# Mail and quarantined copies from an earlier run of this test on this host
+# (the upgrade tests run it more than once) do not count: only what comes
+# after this point.
+mail_from=$(wc -c 2>/dev/null </var/mail/tester | tr -d ' ')
+first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
+new_mail() { tail -c "+$((${mail_from:-0} + 1))" /var/mail/tester 2>/dev/null; }
+delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
-           WHERE m.subject = '$1' AND r.type IN ($2);" | sql | tr -d '[:space:]'
+           WHERE m.subject = '$1' AND r.type IN ($2) AND m.id > ${first_id:-0};" | sql | tr -d '[:space:]'
 }
 caught() { [ "$(quarantined "$1" "$2")" = 1 ]; }
 
@@ -216,7 +222,7 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
-if grep -q -e '^X-Virus-Scanned' -e '^X-Spam' /var/mail/tester 2>/dev/null; then
+if new_mail | grep -q -e '^X-Virus-Scanned' -e '^X-Spam'; then
     ok "it carries the filter's headers"
 else
     fail "the delivered message has no header from the filter"
@@ -240,7 +246,7 @@ for kind in virus zip-virus rar-virus 7z-virus; do
     fi
 done
 sleep 5
-if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' /var/mail/tester 2>/dev/null; then
+if new_mail | grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test'; then
     fail "spam or a virus was delivered to the mailbox"
 else
     ok "neither spam nor a virus was delivered"
