@@ -114,6 +114,10 @@ done
 install -d -o clamav -g clamav -m 775 /var/clamav
 conf_set /usr/pkg/etc/clamd.conf User clamav
 conf_set /usr/pkg/etc/clamd.conf LocalSocket /var/clamav/clamd.sock
+# the socket is in the clamav group, mode 660 (clamd makes it as clamav, so
+# cannot give it to a group that account is not in); maiad reaches it
+# because maiad.conf's $daemon_group names clamav as well: maiad is started
+# as root and keeps only the groups named there
 conf_set /usr/pkg/etc/clamd.conf LocalSocketGroup clamav
 conf_set /usr/pkg/etc/clamd.conf LocalSocketMode 660
 conf_set /usr/pkg/etc/clamd.conf FixStaleSocket yes
