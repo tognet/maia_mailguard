@@ -347,6 +347,50 @@ if [ "$no_web" != 1 ]; then
     else
         fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
     fi
+
+    # configtest.php without PEAR's registry, as when the PEAR modules come
+    # from Composer or are unpacked by hand: the registry and PEAR/Config.php
+    # are moved aside for a moment, and every PEAR row that said OK with them
+    # must still say OK, with its version not known (an optional module that
+    # is not installed, such as Net_IMAP, is skipped either way)
+    pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR'; }
+    rows_before=$(pear_rows "$page")
+    # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
+    # and the RHEL family, /var/lib/pear; else in its php_dir)
+    pear_php=$(pear config-get php_dir 2>/dev/null)
+    pear_meta=$(pear config-get metadata_dir 2>/dev/null)
+    [ -n "$pear_meta" ] || pear_meta=$pear_php
+    if [ -n "$pear_php" ] && [ -d "$pear_meta/.registry" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
+        mv "$pear_meta/.registry" "$pear_meta/.registry-maia-test"
+        mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test"
+        page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+        mv "$pear_meta/.registry-maia-test" "$pear_meta/.registry"
+        mv "$pear_php/PEAR/Config.php-maia-test" "$pear_php/PEAR/Config.php"
+        rows=$(pear_rows "$page")
+        bad=
+        for m in $(echo "$rows_before" | awk '$2 == "OK" { print $1 }'); do
+            row=$(echo "$rows" | grep "^$m OK" | head -n 1)
+            case "$row" in
+                *"version not known"*) ;;
+                *) bad="$bad
+  $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)" ;;
+            esac
+        done
+        if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+            fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
+        elif [ "$(echo "$rows_before" | awk '$2 == "OK"' | wc -l)" -lt 7 ]; then
+            fail "with PEAR's registry, fewer than 7 PEAR rows say OK:
+$rows_before"
+        elif [ -n "$bad" ]; then
+            fail "without PEAR's registry, these PEAR rows are not OK with their version not known:$bad"
+        elif echo "$page" | grep -q 'FAILED'; then
+            fail "without PEAR's registry, admin/configtest.php reports a failure"
+        else
+            ok "without PEAR's registry, admin/configtest.php finds every PEAR module on PHP's include path"
+        fi
+    else
+        fail "PEAR's registry or PEAR/Config.php is not where pear says: $pear_meta/.registry, $pear_php/PEAR/Config.php"
+    fi
 fi
 
 if [ "$failures" -gt 0 ]; then
