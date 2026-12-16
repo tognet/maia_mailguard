@@ -54,6 +54,10 @@ sql() { mysql --batch --skip-column-names maia; }
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f installers/freebsd-15.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
 
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
+
 release=$(freebsd-version -u)
 major=${release%%.*}
 installer=installers/freebsd-$major.sh
@@ -312,6 +316,45 @@ PY
         fail "admin/configtest.php reports a failure, above"
     else
         ok "admin/configtest.php has nothing to complain about"
+    fi
+
+    # The PEAR modules, as Composer installed them from
+    # files/composer/composer.lock, in /usr/local/share/maia-mailguard/vendor:
+    # configtest.php says so, and has each module there with its version.
+    rows=$(echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' \
+        | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR')
+    bad=
+    for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
+            PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+        echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad $m"
+    done
+    if ! echo "$rows" | grep -q '^PEAR modules from OK : Composer, in /usr/local/share/maia-mailguard/vendor'; then
+        fail "the PEAR modules do not come from Composer: $(echo "$rows" | grep '^PEAR modules from' | cut -c1-200)"
+    elif [ -n "$bad" ]; then
+        fail "these PEAR modules are not there with their versions:$bad"
+    else
+        ok "the PEAR modules come from Composer, in /usr/local/share/maia-mailguard/vendor, each with its version"
+    fi
+    if grep -q 'lock file is not up to date' /tmp/install.log 2>/dev/null; then
+        fail "files/composer/composer.lock is not up to date with composer.json"
+    fi
+
+    # Mail_mimeDecode as the message viewer uses it, from the web interface's
+    # folder with nothing but autoload.php to find it: a quoted-printable body
+    # (PEAR's release 1.5.6 stops PHP 8 there, with create_function)
+    php_cli=php
+    for p in php php-8.3 php83; do
+        if command -v "$p" >/dev/null 2>&1; then php_cli=$p; break; fi
+    done
+    printf 'Subject: qp\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =3D 1\r\n' >/tmp/qp.eml
+    body=$(cd /usr/local/www/maia-mailguard && "$php_cli" -d include_path=. -r 'require "autoload.php"; require_once "Mail/mimeDecode.php";
+        $m = new Mail_mimeDecode(file_get_contents($argv[1]));
+        $s = $m->decode(array("include_bodies" => true, "decode_bodies" => true, "decode_headers" => false));
+        echo trim($s->body);' /tmp/qp.eml 2>&1)
+    if [ "$body" = "Café = 1" ]; then
+        ok "Mail_mimeDecode decodes a quoted-printable body"
+    else
+        fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
     fi
 fi
 

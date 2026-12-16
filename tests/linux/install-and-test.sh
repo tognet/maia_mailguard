@@ -46,6 +46,10 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f installers/debian-12.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
 
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
+
 if [ $# -gt 0 ]; then
     installer=$1
 else
@@ -348,48 +352,58 @@ if [ "$no_web" != 1 ]; then
         fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
     fi
 
-    # configtest.php without PEAR's registry, as when the PEAR modules come
-    # from Composer or are unpacked by hand: the registry and PEAR/Config.php
-    # are moved aside for a moment, and every PEAR row that said OK with them
-    # must still say OK, with its version not known (an optional module that
-    # is not installed, such as Net_IMAP, is skipped either way)
+    # The PEAR modules, as Composer installed them from
+    # files/composer/composer.lock, in /usr/share/maia/vendor: configtest.php
+    # says so, and has each module there with its version, with PEAR's own
+    # registry and PEAR/Config.php moved aside for a moment (the modules
+    # depend on neither).
     pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR'; }
-    rows_before=$(pear_rows "$page")
     # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
     # and the RHEL family, /var/lib/pear; else in its php_dir)
     pear_php=$(pear config-get php_dir 2>/dev/null)
     pear_meta=$(pear config-get metadata_dir 2>/dev/null)
     [ -n "$pear_meta" ] || pear_meta=$pear_php
-    if [ -n "$pear_php" ] && [ -d "$pear_meta/.registry" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
-        mv "$pear_meta/.registry" "$pear_meta/.registry-maia-test"
-        mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test"
-        page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
-        mv "$pear_meta/.registry-maia-test" "$pear_meta/.registry"
-        mv "$pear_php/PEAR/Config.php-maia-test" "$pear_php/PEAR/Config.php"
-        rows=$(pear_rows "$page")
-        bad=
-        for m in $(echo "$rows_before" | awk '$2 == "OK" { print $1 }'); do
-            row=$(echo "$rows" | grep "^$m OK" | head -n 1)
-            case "$row" in
-                *"version not known"*) ;;
-                *) bad="$bad
-  $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)" ;;
-            esac
-        done
-        if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
-            fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
-        elif [ "$(echo "$rows_before" | awk '$2 == "OK"' | wc -l)" -lt 7 ]; then
-            fail "with PEAR's registry, fewer than 7 PEAR rows say OK:
-$rows_before"
-        elif [ -n "$bad" ]; then
-            fail "without PEAR's registry, these PEAR rows are not OK with their version not known:$bad"
-        elif echo "$page" | grep -q 'FAILED'; then
-            fail "without PEAR's registry, admin/configtest.php reports a failure"
-        else
-            ok "without PEAR's registry, admin/configtest.php finds every PEAR module on PHP's include path"
-        fi
+    moved=
+    if [ -n "$pear_php" ] && [ -d "$pear_meta/.registry" ]; then
+        mv "$pear_meta/.registry" "$pear_meta/.registry-maia-test" && moved="$moved $pear_meta/.registry"
+    fi
+    if [ -n "$pear_php" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
+        mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test" && moved="$moved $pear_php/PEAR/Config.php"
+    fi
+    page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+    for f in $moved; do mv "$f-maia-test" "$f"; done
+    rows=$(pear_rows "$page")
+    bad=
+    for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
+            PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+        echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad
+  $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)"
+    done
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
+    elif ! echo "$rows" | grep -q '^PEAR modules from OK : Composer, in /usr/share/maia/vendor'; then
+        fail "the PEAR modules do not come from Composer: $(echo "$rows" | grep '^PEAR modules from' | cut -c1-200)"
+    elif [ -n "$bad" ]; then
+        fail "these PEAR modules are not there with their versions:$bad"
     else
-        fail "PEAR's registry or PEAR/Config.php is not where pear says: $pear_meta/.registry, $pear_php/PEAR/Config.php"
+        ok "the PEAR modules come from Composer, in /usr/share/maia/vendor, each with its version"
+    fi
+    if grep -q 'lock file is not up to date' /tmp/install.log 2>/dev/null; then
+        fail "files/composer/composer.lock is not up to date with composer.json"
+    fi
+
+    # Mail_mimeDecode as the message viewer uses it, from the web interface's
+    # folder with nothing but autoload.php to find it: a quoted-printable body
+    # (PEAR's release 1.5.6 stops PHP 8 there, with create_function)
+    printf 'Subject: qp\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =3D 1\r\n' >/tmp/qp.eml
+    body=$(cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Mail/mimeDecode.php";
+        $m = new Mail_mimeDecode(file_get_contents($argv[1]));
+        $s = $m->decode(array("include_bodies" => true, "decode_bodies" => true, "decode_headers" => false));
+        echo trim($s->body);' /tmp/qp.eml 2>&1)
+    if [ "$body" = "Café = 1" ]; then
+        ok "Mail_mimeDecode decodes a quoted-printable body"
+    else
+        fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
     fi
 fi
 
