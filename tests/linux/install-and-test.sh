@@ -347,6 +347,41 @@ if [ "$no_web" != 1 ]; then
     else
         fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
     fi
+
+    # configtest.php without PEAR's registry, as when the PEAR modules come
+    # from Composer or are unpacked by hand: the registry and PEAR/Config.php
+    # are moved aside for a moment, and every module row must still say OK,
+    # with its version not known
+    pear_php=$(pear config-get php_dir 2>/dev/null)
+    if [ -n "$pear_php" ] && [ -d "$pear_php/.registry" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
+        mv "$pear_php/.registry" "$pear_php/.registry-maia-test"
+        mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test"
+        page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+        mv "$pear_php/.registry-maia-test" "$pear_php/.registry"
+        mv "$pear_php/PEAR/Config.php-maia-test" "$pear_php/PEAR/Config.php"
+        rows=$(echo "$page" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR')
+        bad=
+        for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
+                PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+            row=$(echo "$rows" | grep "^$m OK" | head -n 1)
+            case "$row" in
+                *"version not known"*) ;;
+                *) bad="$bad
+  $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)" ;;
+            esac
+        done
+        if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+            fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
+        elif [ -n "$bad" ]; then
+            fail "without PEAR's registry, these PEAR rows are not OK with their version not known:$bad"
+        elif echo "$page" | grep -q 'FAILED'; then
+            fail "without PEAR's registry, admin/configtest.php reports a failure"
+        else
+            ok "without PEAR's registry, admin/configtest.php finds every PEAR module on PHP's include path"
+        fi
+    else
+        fail "PEAR's registry is not in $(pear config-get php_dir 2>&1 | head -n 1)"
+    fi
 fi
 
 if [ "$failures" -gt 0 ]; then
