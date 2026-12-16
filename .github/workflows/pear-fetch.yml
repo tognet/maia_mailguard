@@ -2,7 +2,9 @@
 # checks each against the SHA-256 taken separately, and commits them to
 # files/pear on this branch. Not for merging.
 name: pear-fetch
-on: workflow_dispatch
+on:
+  push:
+    branches: [pear-fetch]
 permissions:
   contents: write
 jobs:
