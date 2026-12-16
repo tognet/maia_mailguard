@@ -87,6 +87,9 @@ fi
 echo "--- the installer's output"
 grep -v -e '^$' -e ': ok$' -e '^Starting to download' -e '^\[[0-9]*/[0-9]*\]' /tmp/install.log | cut -c1-240 | tail -n 400
 echo "--- end of the installer's output"
+# pkgsrc's clamd script, told to restart a clamd that is not running
+grep -q '^usage: kill' /tmp/install.log && fail "the installer's output has a kill usage message (clamd's restart)" \
+    || ok "no kill usage message in the installer's output"
 fi
 
 note "what the installer left behind"
@@ -118,10 +121,32 @@ elif echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password
 else
     fail "the maia account cannot log in to the database"
 fi
-if grep -q '^sendmail[[:space:]]*/usr/libexec/postfix/sendmail' /etc/mailer.conf; then
-    ok "/etc/mailer.conf points at NetBSD's Postfix"
+# Postfix: pkgsrc's, which takes over from NetBSD's own (an install from
+# before 1.0.6, tested after an upgrade, keeps NetBSD's own)
+mta=$(awk '$1 == "sendmail" { print $2; exit }' /etc/mailer.conf)
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && [ "$mta" = /usr/libexec/postfix/sendmail ]; then
+    ok "/etc/mailer.conf points at NetBSD's own Postfix, as before the upgrade"
+    pf_sbin=/usr/sbin pf_libexec=/usr/libexec/postfix
+elif [ "$mta" = /usr/pkg/sbin/sendmail ]; then
+    ok "/etc/mailer.conf points at pkgsrc's Postfix"
+    pf_sbin=/usr/pkg/sbin pf_libexec=/usr/pkg/libexec/postfix
+    for line in "postfix_command='/usr/pkg/sbin/postfix'" "required_files='/usr/pkg/etc/postfix/main.cf'" \
+            "postconf='/usr/pkg/sbin/postconf'"; do
+        grep -q -x "$line" /etc/rc.conf.d/postfix 2>/dev/null && ok "/etc/rc.conf.d/postfix: $line" \
+            || fail "/etc/rc.conf.d/postfix has no line $line"
+    done
 else
-    fail "/etc/mailer.conf does not point at NetBSD's Postfix"
+    fail "/etc/mailer.conf points at $mta, not pkgsrc's Postfix"
+    pf_sbin=/usr/pkg/sbin pf_libexec=/usr/pkg/libexec/postfix
+fi
+echo "Postfix $("$pf_sbin/postconf" -h mail_version), configuration in $("$pf_sbin/postconf" -h config_directory)"
+cf=$("$pf_sbin/postconf" -h content_filter)
+[ "$cf" = "maia:[127.0.0.1]:10024" ] && ok "its main.cf hands mail to maiad ($cf)" \
+    || fail "its main.cf does not hand mail to maiad: content_filter is '$cf'"
+if ps -ax -o command | grep -q "^$pf_libexec/master"; then
+    ok "that Postfix runs ($pf_libexec/master)"
+else
+    fail "that Postfix does not run: $(ps -ax -o command | grep '[/]master' | head -n 3)"
 fi
 
 # ClamAV: freshclam, in the installer, needs the Internet and is sometimes

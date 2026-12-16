@@ -55,6 +55,27 @@ rm -f "$scripts/configtest.pl"
 perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup _maia/' /usr/pkg/etc/clamd.conf
 echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl;"
 echo "maiad.conf's \$daemon_group is _maia alone, and clamd.conf's LocalSocketGroup _maia"
+# Postfix as an install from before 1.0.6 had it: NetBSD's own, in
+# /etc/postfix, with Maia's settings. pkgsrc's stays installed, not in use
+# and without Maia's content_filter: pkgsrc's postconf comes first in PATH,
+# and the upgrade must look at the Postfix /etc/mailer.conf names.
+pkg_pf=/usr/pkg/etc/postfix
+/usr/pkg/sbin/postfix stop >/dev/null 2>&1
+for k in inet_interfaces myhostname mydomain content_filter always_add_missing_headers; do
+    /usr/sbin/postconf -e "$k=$(/usr/pkg/sbin/postconf -c $pkg_pf -h $k)"
+done
+{ echo "#"; sed -n '/^# begin_maia_config/,/^# end_maia_config/p' $pkg_pf/master.cf; } >>/etc/postfix/master.cf
+awk '!done && /^#smtp[ \t]+inet[ \t]/ { sub(/^#/, ""); done = 1 } { print }' /etc/postfix/master.cf >/tmp/master.cf
+cat /tmp/master.cf >/etc/postfix/master.cf
+/usr/pkg/sbin/postconf -c $pkg_pf -X content_filter
+rm -f /etc/rc.conf.d/postfix
+cat "$(ls /etc/mailer.conf-save-* | head -n 1)" >/etc/mailer.conf
+/etc/rc.d/postfix start >/dev/null 2>&1
+if ps -ax -o command | grep -q '^/usr/libexec/postfix/master'; then
+    echo "Postfix is NetBSD's own again, with Maia's settings in /etc/postfix; pkgsrc's has none"
+else
+    fail "NetBSD's own Postfix does not run: $(/usr/sbin/postfix status 2>&1)"
+fi
 
 note "without UPGRADE in installer.tmpl, the installer stops and changes nothing"
 grep -v -e '^UPGRADE' installer.tmpl >/tmp/installer.tmpl && cp /tmp/installer.tmpl installer.tmpl
@@ -91,6 +112,13 @@ for role in scan web; do
     fi
 done
 grep -E '^  cron +dormant ' /tmp/upgrade.log >/dev/null && ok "cron: dormant" || fail "cron is not shown dormant"
+# found through NetBSD's own Postfix, the one /etc/mailer.conf names
+grep -E '^  mx +yes +Postfix hands mail to maiad' /tmp/upgrade.log >/dev/null \
+    && ok "mx: Postfix hands mail to maiad (NetBSD's own, which mailer.conf names)" \
+    || fail "mx is not shown: $(grep -E '^  mx ' /tmp/upgrade.log)"
+grep -q -x 'sendmail[[:space:]]*/usr/libexec/postfix/sendmail' /etc/mailer.conf \
+    && [ ! -e /etc/rc.conf.d/postfix ] && ok "the upgrade left Postfix as it was" \
+    || fail "the upgrade changed /etc/mailer.conf or /etc/rc.conf.d/postfix"
 
 note "what the upgrade did"
 [ -f "$scripts/configtest.pl" ] && ok "configtest.pl is back" || fail "configtest.pl is still missing"
