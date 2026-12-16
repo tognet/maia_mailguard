@@ -128,4 +128,33 @@
     $lang['text_nothing_waiting'] = "Nothing waiting.";
     $lang['text_delete_all_confirm'] = "This deletes all %d items in your lists, confirmed or not. It cannot be undone.";
 
+    // Personalized filter training on the Welcome page in the redesigned
+    // themes (a Bayes database for each account)
+    $lang['header_training'] = "Personalized filter training";
+    $lang['text_training_ham'] = "Non-spam";
+    $lang['text_training_spam'] = "Spam";
+    $lang['text_training_learned_of'] = "%d learned of %d";
+    $lang['text_training_learned_waiting'] = "%d learned + %d waiting of %d";
+    $lang['text_training_reached'] = "%d learned, minimum reached";
+    $lang['text_training_until_both'] = "Until both reach %d, Bayes scoring of your mail uses the site-wide database.";
+    $lang['text_training_until'] = "Until non-spam reaches %d and spam %d, Bayes scoring of your mail uses the site-wide database.";
+    $lang['text_training_waiting'] = "Waiting: to be learned at the next learning run.";
+    $lang['text_training_next_ham'] = "Confirm %d more non-spam.";
+    $lang['text_training_next_spam'] = "Confirm %d more spam.";
+    $lang['text_training_next_both'] = "Confirm %d more non-spam and %d more spam.";
+    $lang['text_training_next_delivered'] = "Non-spam is learned from the mail delivered to you; there is nothing to confirm.";
+    $lang['text_training_next_ready'] = "That is enough: after the next learning run, Bayes scoring of your mail uses your own database.";
+    $lang['button_training_ham'] = "Report/Confirm Non-spam";
+    $lang['button_training_spam'] = "Confirm Suspected Spam";
+    $lang['text_training_state_good'] = "up to date";
+    $lang['text_training_state_warn'] = "falling behind";
+    $lang['text_training_state_bad'] = "out of date";
+    $lang['text_training_last_today'] = "Last confirmation today";
+    $lang['text_training_last_yesterday'] = "Last confirmation yesterday";
+    $lang['text_training_last_days'] = "Last confirmation %d days ago";
+    $lang['text_training_last_none'] = "No confirmations on record";
+    $lang['text_training_learned'] = "%d non-spam, %d spam learned.";
+    $lang['text_training_stale'] = "No confirmations in %d days. Mail the filter gets wrong is no longer being learned from.";
+    $lang['link_training_review'] = "Review Suspected Spam";
+
 ?>

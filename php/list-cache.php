@@ -113,9 +113,23 @@ if (isset($_GET["cache_type"]) && in_array($_GET["cache_type"], mail_list_types(
 if (isset($_POST["submit"])) {
     $message = $cache->confirm_cache($euid);
     $_SESSION["message"] = $message;
+    // The redesigned themes show the result as a success when nothing
+    // failed and, after mail was confirmed as non-spam or spam, add the
+    // account's personalized filter training (filter_training_note()).
+    $_SESSION["message_ok"] = ($cache->confirmed_actions('failed') == 0);
+    $_SESSION["training_note"] = "";
+    if (in_array($cache_type, array("ham", "spam"), true)
+        && $cache->confirmed_actions('confirmed') + $cache->confirmed_actions('reported')
+           + $cache->confirmed_actions('rescued') > 0
+        && !theme_has_own_page("list-cache.tpl")) {
+        $_SESSION["training_note"] = filter_training_note($euid);
+    }
     header("Location: list-cache.php" . $msid . "cache_type=$cache_type");
     exit;
 }
+    $smarty->assign("message_ok", !empty($_SESSION["message_ok"]));
+    $smarty->assign("training_note", isset($_SESSION["training_note"]) ? $_SESSION["training_note"] : "");
+    unset($_SESSION["message_ok"], $_SESSION["training_note"]);
     
     //redirect if we are setting new search order
 if (isset($_GET["sort"])) {

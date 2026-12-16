@@ -173,6 +173,7 @@ input[type="text"], input[type="password"], input[type="email"], input[type="sea
 .card { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px; padding: 18px; }
 .notice { background: var(--flag-bg); border-radius: 8px; padding: 12px 14px; }
 .notice-error { border-left: 4px solid var(--spam); }
+.notice-ok { background: var(--good-bg); color: var(--good-text); border-left: 4px solid var(--good); }
 
 /* Shown only when the script is running (it sets data-mode on <html>). */
 html:not([data-mode]) [data-needs-js] { display: none; }
@@ -544,6 +545,43 @@ html:has(.confirm-bar) { scroll-padding-bottom: 96px; }
 .welcome-delete summary { color: var(--link); font-size: 14px; font-weight: 600; cursor: pointer; }
 .welcome-delete form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: var(--flag-bg); }
 
+/* Personalized filter training: the card while learning (one bar per side,
+   learned solid and waiting striped), then one line coloured by how recently
+   mail was confirmed. The state is in the words too, not only the colour. */
+.train-bars { display: grid; gap: 10px; }
+.train-row { display: grid; grid-template-columns: 6.5em 1fr 16em; align-items: center; gap: 12px; }
+.train-label { font-weight: 600; }
+.train-track { position: relative; height: 10px; border: 1px solid var(--panel-line); border-radius: 5px; background: var(--seg-bg); overflow: hidden; }
+.train-learned { position: absolute; top: 0; bottom: 0; left: 0; background: var(--ok); }
+.train-waiting { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--ok) 0 3px, transparent 3px 6px); }
+.train-count { font-variant-numeric: tabular-nums; }
+.train-reached { color: var(--good); font-weight: 700; }
+.train-note { margin: 0; font-size: 13px; }
+.train-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.train-next p { margin: 0; }
+.train-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.train-status { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid; border-radius: 8px; }
+.train-dot {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    color: var(--panel);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+}
+.train-text { flex: 1; }
+.train-status a { color: inherit; font-weight: 600; white-space: nowrap; }
+.train-good { background: var(--good-bg); border-color: var(--good); color: var(--good-text); }
+.train-good .train-dot { background: var(--good); }
+.train-warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn-text); }
+.train-warn .train-dot { background: var(--warn); }
+.train-bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad-text); }
+.train-bad .train-dot { background: var(--bad); }
+
 /* ---- Allow/Block list ------------------------------------------------------- */
 
 .visually-hidden {
@@ -835,6 +873,12 @@ h2.set-label { font-size: 17px; font-weight: 700; }
     .welcome-level .seg label, .welcome-level .seg span { flex: 1; justify-content: center; min-height: 44px; }
     .welcome-level .btn, .welcome-delete .btn { width: 100%; min-height: 44px; }
     .welcome-delete summary { padding: 12px 0; }
+    .train-row { grid-template-columns: 1fr auto; gap: 6px 12px; }
+    .train-track { grid-column: 1 / -1; grid-row: 2; }
+    .train-buttons, .train-buttons .btn { width: 100%; min-height: 44px; }
+    .train-status { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
+    .train-text { flex: 1 1 calc(100% - 40px); }
+    .train-status a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0 -10px 34px; }
     .mail-view { padding: 14px; }
     .mail-view-nav a, .mail-view-steps span { display: inline-flex; align-items: center; min-height: 44px; }
     .mail-view-steps { width: 100%; }

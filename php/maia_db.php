@@ -108,3 +108,4 @@
     require_once "maia_db/domains.php";
     require_once "maia_db/addresses.php";
     require_once "maia_db/cache_management.php";
+    require_once "maia_db/training.php";

@@ -287,6 +287,76 @@ if (isset($_SESSION["firsttime"])) {
    // number in all of them together.
    $smarty->assign("lists", mail_lists($euid));
    $smarty->assign("itemcount", $hamcount + $spamcount + $viruscount + $bannedcount + $headercount);
+
+   // Personalized filter training (filter_training()), in the redesigned
+   // themes: progress toward the minimums, then how recently mail was
+   // confirmed.
+   $training = theme_has_own_page("welcome.tpl") ? null : filter_training($euid);
+if ($training !== null && $training["active"]) {
+    $training["state_text"] = $lang['text_training_state_' . $training["state"]];
+    if ($training["state"] == "bad") {
+        $training["detail"] = sprintf($lang['text_training_stale'], $training["days"]);
+    } else {
+        if ($training["days"] === null) {
+            $last = $lang['text_training_last_none'];
+        } elseif ($training["days"] == 0) {
+            $last = $lang['text_training_last_today'];
+        } elseif ($training["days"] == 1) {
+            $last = $lang['text_training_last_yesterday'];
+        } else {
+            $last = sprintf($lang['text_training_last_days'], $training["days"]);
+        }
+        $training["detail"] = $last . " &middot; " . sprintf($lang['text_training_learned'], $training["ham"], $training["spam"]);
+    }
+} elseif ($training !== null) {
+    $training["sides"] = array();
+    $training["need_ham"] = 0;
+    $training["need_spam"] = 0;
+    foreach (array("ham", "spam") as $side) {
+        $min = $training["min_" . $side];
+        $learned = $training[$side];
+        $waiting = $training[$side . "_waiting"];
+        $reached = ($learned >= $min);
+        if ($reached) {
+            $text = sprintf($lang['text_training_reached'], $learned);
+        } elseif ($waiting > 0) {
+            $text = sprintf($lang['text_training_learned_waiting'], $learned, $waiting, $min);
+        } else {
+            $text = sprintf($lang['text_training_learned_of'], $learned, $min);
+        }
+        $learned_pct = min(100, round(100 * $learned / $min, 1));
+        $training["sides"][] = array(
+            "label" => $lang['text_training_' . $side],
+            "text" => $text,
+            "reached" => $reached,
+            "learned_pct" => $learned_pct,
+            "waiting_pct" => $reached ? 0 : min(100 - $learned_pct, round(100 * $waiting / $min, 1)),
+        );
+        $training["need_" . $side] = max(0, $min - $learned - $waiting);
+    }
+    $training["until"] = ($training["min_ham"] == $training["min_spam"])
+        ? sprintf($lang['text_training_until_both'], $training["min_ham"])
+        : sprintf($lang['text_training_until'], $training["min_ham"], $training["min_spam"]);
+    $training["waiting"] = ($training["ham_waiting"] + $training["spam_waiting"] > 0);
+    // Without false-negative management delivered mail is learned as
+    // non-spam by itself; there is nothing to confirm it from.
+    $need_ham = $training["ham_list"] ? $training["need_ham"] : 0;
+    $need_spam = $training["need_spam"];
+    if ($need_ham > 0 && $need_spam > 0) {
+        $training["next"] = sprintf($lang['text_training_next_both'], $need_ham, $need_spam);
+    } elseif ($need_ham > 0) {
+        $training["next"] = sprintf($lang['text_training_next_ham'], $need_ham);
+    } elseif ($need_spam > 0) {
+        $training["next"] = sprintf($lang['text_training_next_spam'], $need_spam);
+    } elseif ($training["need_ham"] > 0) {
+        $training["next"] = $lang['text_training_next_delivered'];
+    } else {
+        $training["next"] = $lang['text_training_next_ready'];
+    }
+    $training["button_ham"] = ($need_ham > 0);
+    $training["button_spam"] = ($need_spam > 0);
+}
+   $smarty->assign("training", $training);
     $smarty->display("welcome.tpl");
 
 ?>

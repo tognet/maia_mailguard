@@ -166,16 +166,30 @@
   // Set this to the same value as $sa_per_user_bayes in maiad.conf and
   // maia.conf. With true, a user's statistics page shows how far their own
   // Bayes database has learned ("Personal spam filter: learning" or
-  // "active"). It changes nothing else: if it does not match the other two
-  // files, the line is shown or hidden when it should not be.
+  // "active"), and the Welcome page its training ($show_filter_training
+  // below). It changes nothing else: if it does not match the other two
+  // files, these are shown or hidden when they should not be.
   $sa_per_user_bayes = false;
 
   // How many legitimate (ham) and spam messages a Bayes database must have
   // learned before SpamAssassin uses it: bayes_min_ham_num and
   // bayes_min_spam_num in SpamAssassin's settings, 200 each unless changed
-  // there. Used only for the statistics line above.
+  // there. Used only for showing how far a database has learned.
   $bayes_min_ham_num = 200;
   $bayes_min_spam_num = 200;
+
+  // Personalized filter training: with $sa_per_user_bayes, the Welcome page
+  // of the redesigned themes shows how far a user's own Bayes database has
+  // learned toward the minimums above and, once it is in use, how recently
+  // the user confirmed mail: up to date within $filter_training_warn_days
+  // days of the last confirmation, falling behind after that, and out of
+  // date after $filter_training_stale_days days, when mail the filter gets
+  // wrong is no longer being learned from. The page after confirming a list
+  // adds how many more are needed. false hides all of it; the statistics
+  // line stays.
+  $show_filter_training = true;
+  $filter_training_warn_days = 14;
+  $filter_training_stale_days = 60;
 
   // Chart font to use.  The location and availability of truetype fonts varies 
   // from system to system.  if the font path is set up right, all you have to 

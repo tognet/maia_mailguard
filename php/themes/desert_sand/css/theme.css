@@ -119,6 +119,17 @@
     --wb-line: #E8DDD0;
     --wb-th: #DFCFBF;
     --wb-th-text: #3A2E22;
+
+    /* Status: good, needs attention, bad (filter training, success messages) */
+    --good: #2E7D32;
+    --good-bg: #EAF3E4;
+    --good-text: #1F4D22;
+    --warn: #9A6200;
+    --warn-bg: #FBF0D4;
+    --warn-text: #553800;
+    --bad: #A50000;
+    --bad-bg: #FBE7E4;
+    --bad-text: #6E0F0F;
 }
 
 :root[data-mode="dark"] {
@@ -234,6 +245,17 @@
     --wb-line: #1A1612;
     --wb-th: #332A21;
     --wb-th-text: #F1E9E0;
+
+    /* Status: good, needs attention, bad (filter training, success messages) */
+    --good: #6FBF73;
+    --good-bg: #1F2E1C;
+    --good-text: #CFE8C9;
+    --warn: #E0B23C;
+    --warn-bg: #33290F;
+    --warn-text: #F2DFA6;
+    --bad: #D9604F;
+    --bad-bg: #3A1B16;
+    --bad-text: #F4C9C1;
 }
 
 /* ---- Layout: the banner, menu and tools form a sidebar on the left ------ */

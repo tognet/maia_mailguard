@@ -89,6 +89,7 @@ class MessageCache
     var $deleted = 0;
     var $rescued = 0;
     var $resent = 0;
+    var $failed = 0;    // rescues that could not be delivered
     
     // function MessageCache($type, & $dbh, $dbtype, & $smarty) {
     function __construct($type, & $dbh, $dbtype, & $smarty)
@@ -311,6 +312,7 @@ class MessageCache
                             $this->rescued++;
                         } else {
                             $message .= $result . "\n";                    
+                            $this->failed++;
                         }                      
                     }              
                     //delete item.
@@ -407,6 +409,8 @@ class MessageCache
             return $this->deleted;
         case 'resent':
             return $this->resent;
+        case 'failed':
+            return $this->failed;
         }
         
     }
