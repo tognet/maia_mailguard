@@ -350,8 +350,11 @@ if [ "$no_web" != 1 ]; then
 
     # configtest.php without PEAR's registry, as when the PEAR modules come
     # from Composer or are unpacked by hand: the registry and PEAR/Config.php
-    # are moved aside for a moment, and every module row must still say OK,
-    # with its version not known
+    # are moved aside for a moment, and every PEAR row that said OK with them
+    # must still say OK, with its version not known (an optional module that
+    # is not installed, such as Net_IMAP, is skipped either way)
+    pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR'; }
+    rows_before=$(pear_rows "$page")
     # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
     # and the RHEL family, /var/lib/pear; else in its php_dir)
     pear_php=$(pear config-get php_dir 2>/dev/null)
@@ -363,10 +366,9 @@ if [ "$no_web" != 1 ]; then
         page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
         mv "$pear_meta/.registry-maia-test" "$pear_meta/.registry"
         mv "$pear_php/PEAR/Config.php-maia-test" "$pear_php/PEAR/Config.php"
-        rows=$(echo "$page" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR')
+        rows=$(pear_rows "$page")
         bad=
-        for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
-                PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+        for m in $(echo "$rows_before" | awk '$2 == "OK" { print $1 }'); do
             row=$(echo "$rows" | grep "^$m OK" | head -n 1)
             case "$row" in
                 *"version not known"*) ;;
@@ -376,6 +378,9 @@ if [ "$no_web" != 1 ]; then
         done
         if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
             fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
+        elif [ "$(echo "$rows_before" | awk '$2 == "OK"' | wc -l)" -lt 7 ]; then
+            fail "with PEAR's registry, fewer than 7 PEAR rows say OK:
+$rows_before"
         elif [ -n "$bad" ]; then
             fail "without PEAR's registry, these PEAR rows are not OK with their version not known:$bad"
         elif echo "$page" | grep -q 'FAILED'; then
