@@ -352,12 +352,16 @@ if [ "$no_web" != 1 ]; then
     # from Composer or are unpacked by hand: the registry and PEAR/Config.php
     # are moved aside for a moment, and every module row must still say OK,
     # with its version not known
+    # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
+    # and the RHEL family, /var/lib/pear; else in its php_dir)
     pear_php=$(pear config-get php_dir 2>/dev/null)
-    if [ -n "$pear_php" ] && [ -d "$pear_php/.registry" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
-        mv "$pear_php/.registry" "$pear_php/.registry-maia-test"
+    pear_meta=$(pear config-get metadata_dir 2>/dev/null)
+    [ -n "$pear_meta" ] || pear_meta=$pear_php
+    if [ -n "$pear_php" ] && [ -d "$pear_meta/.registry" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
+        mv "$pear_meta/.registry" "$pear_meta/.registry-maia-test"
         mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test"
         page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
-        mv "$pear_php/.registry-maia-test" "$pear_php/.registry"
+        mv "$pear_meta/.registry-maia-test" "$pear_meta/.registry"
         mv "$pear_php/PEAR/Config.php-maia-test" "$pear_php/PEAR/Config.php"
         rows=$(echo "$page" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR')
         bad=
@@ -380,7 +384,7 @@ if [ "$no_web" != 1 ]; then
             ok "without PEAR's registry, admin/configtest.php finds every PEAR module on PHP's include path"
         fi
     else
-        fail "PEAR's registry is not in $(pear config-get php_dir 2>&1 | head -n 1)"
+        fail "PEAR's registry or PEAR/Config.php is not where pear says: $pear_meta/.registry, $pear_php/PEAR/Config.php"
     fi
 fi
 
