@@ -39,15 +39,19 @@ fi
 
 note "changes a site would make"
 echo "<!-- this site's own change -->" >>"$templates/digest.tpl"
+# as maiad.conf was before 1.0.6: maiad keeps the _maia group alone, not
+# ClamAV's, which clamd's socket is in
+perl -pi -e 's/^\$daemon_group\s*=.*/\$daemon_group = \x27_maia\x27;/' /etc/maia/maiad.conf
 echo "# this site's own setting" >>/etc/maia/maiad.conf
 cp /etc/maia/maiad.conf /tmp/maiad.conf.before
 [ -f "$web/$theme_file" ] && echo "/* this site's own style */" >>"$web/$theme_file"
 rm -f "$scripts/configtest.pl"
-# as the installer left clamd.conf before 1.0.6: the socket in ClamAV's
-# group, which maiad does not keep (clamd itself is not restarted)
-perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup _clamav/' /etc/clamd.conf
+# as clamd.conf was in 1.0.6's first OpenBSD and NetBSD installers: the
+# socket given to the _maia group, which clamd cannot do (clamd is not
+# restarted, so its socket stays in ClamAV's group, as it would)
+perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup _maia/' /etc/clamd.conf
 echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl;"
-echo "clamd.conf's LocalSocketGroup is _clamav, as before 1.0.6"
+echo "maiad.conf's \$daemon_group is _maia alone, and clamd.conf's LocalSocketGroup _maia"
 
 note "without UPGRADE in installer.tmpl, the installer stops and changes nothing"
 grep -v -e '^UPGRADE' installer.tmpl >/tmp/installer.tmpl && cp /tmp/installer.tmpl installer.tmpl
@@ -103,24 +107,34 @@ grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtes
     || ok "configtest.pl, at its end, reported nothing"
 
 note "clamd's socket in a group maiad does not keep"
-# the upgrade says so, and gives the command that puts it in maiad's group
-if grep -q "clamd's socket is in the _clamav group" /tmp/upgrade.log; then
+# the upgrade says so, and gives the commands that set it right: clamd.conf
+# back to ClamAV's group, and maiad keeping that group too
+if grep -q "is in the _clamav group, which maiad does not keep" /tmp/upgrade.log; then
     ok "the upgrade says clamd's socket is out of maiad's reach"
 else
     fail "the upgrade does not say clamd's socket is out of maiad's reach"
 fi
-fix=$(grep "^  perl -pi -e 's/^LocalSocketGroup" /tmp/upgrade.log | head -n 1)
-if [ -n "$fix" ] && sh -c "$fix" >/tmp/clamd-fix.log 2>&1 &&
-        grep -q '^LocalSocketGroup _maia' /etc/clamd.conf; then
-    ok "its command put the socket in the _maia group"
+grep "^  perl -pi -e" /tmp/upgrade.log >/tmp/clamd-fix.sh
+if [ "$(wc -l </tmp/clamd-fix.sh | tr -d ' ')" = 2 ]; then
+    ok "it gives two commands, for clamd.conf and maiad.conf"
 else
-    fail "its command did not put the socket in the _maia group: $fix"
-    cat /tmp/clamd-fix.log
+    fail "it does not give the two commands, for clamd.conf and maiad.conf:"
+    cat /tmp/clamd-fix.sh
 fi
+while read -r line; do
+    sh -c "$line" >>/tmp/clamd-fix.log 2>&1 || { fail "this command failed: $line"; cat /tmp/clamd-fix.log; }
+done </tmp/clamd-fix.sh
+grep -q '^LocalSocketGroup _clamav$' /etc/clamd.conf && ok "clamd.conf gives the socket to the _clamav group again" \
+    || fail "clamd.conf does not give the socket to the _clamav group: $(grep '^LocalSocketGroup' /etc/clamd.conf)"
+grep -q "^\$daemon_group = '_maia _clamav';" /etc/maia/maiad.conf && ok "maiad.conf's \$daemon_group is '_maia _clamav'" \
+    || fail "maiad.conf's \$daemon_group is not '_maia _clamav': $(grep '^\$daemon_group' /etc/maia/maiad.conf)"
 i=0
 while [ $i -lt 300 ] && ! [ -S /var/db/clamav/clamd.sock ]; do sleep 2; i=$((i + 2)); done
-[ "$(stat -f '%Sg' /var/db/clamav/clamd.sock 2>/dev/null)" = _maia ] && ok "clamd's socket is in the _maia group" \
-    || fail "clamd's socket is not in the _maia group: $(ls -l /var/db/clamav/clamd.sock 2>&1)"
+[ "$(stat -f '%Sg' /var/db/clamav/clamd.sock 2>/dev/null)" = _clamav ] && ok "clamd's socket is in the _clamav group" \
+    || fail "clamd's socket is not in the _clamav group: $(ls -l /var/db/clamav/clamd.sock 2>&1)"
+i=0
+while [ $i -lt 60 ] && ! rcctl check maiad >/dev/null 2>&1; do sleep 2; i=$((i + 2)); done
+rcctl check maiad >/dev/null 2>&1 && ok "maiad runs again" || fail "maiad does not run after its restart"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
