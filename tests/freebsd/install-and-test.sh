@@ -26,6 +26,17 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# maiad's syslog files, and how big they were when the test started: what
+# maiad logs from then on is checked for virus scanners that failed
+maiad_logs_start=/tmp/maiad-logs-at-start
+for f in /var/log/maillog /var/log/maiad.log /var/log/maia/maiad.log; do
+    echo "$f $(wc -c 2>/dev/null <"$f" | tr -d ' ')"
+done >"$maiad_logs_start"
+maiad_logged() {
+    while read -r f n; do
+        [ -f "$f" ] && tail -c "+$((${n:-0} + 1))" "$f"
+    done <"$maiad_logs_start"
+}
 # wait_until SECONDS COMMAND...: try the command once a second.
 wait_until() {
     _limit=$1
@@ -243,6 +254,17 @@ if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' /var/ma
     fail "spam or a virus was delivered to the mailbox"
 else
     ok "neither spam nor a virus was delivered"
+fi
+# A virus scanner that failed: maiad then goes on to the next, the backup
+# scanner (clamscan) last, which still finds the test viruses, only slowly.
+# clamd has to scan the mail itself.
+scanner_failed=$(maiad_logged | grep -e 'av-scanner FAILED' -e 'ask_av (.*) FAILED' \
+    -e 'all primary virus scanners failed' -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure')
+if [ -n "$scanner_failed" ]; then
+    fail "a virus scanner failed, and maiad went on to the next:"
+    echo "$scanner_failed" | tail -n 5 | cut -c1-240
+else
+    ok "clamd scanned the mail itself: no virus scanner failed"
 fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql

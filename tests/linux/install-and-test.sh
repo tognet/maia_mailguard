@@ -26,6 +26,9 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# when the test started: what maiad logs from then on is checked for virus
+# scanners that failed
+test_started=$(date '+%Y-%m-%d %H:%M:%S')
 # wait_until SECONDS COMMAND...: try the command once a second.
 wait_until() {
     local limit=$1 n=0
@@ -288,11 +291,17 @@ if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' "$mailb
 else
     ok "neither spam nor a virus was delivered"
 fi
-if journalctl --no-pager -q 2>/dev/null | grep -q -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure'; then
-    fail "clamd could not read what maiad gave it, or the scan failed:"
-    journalctl --no-pager -q | grep -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure' | tail -n 5 | cut -c1-240
+# A virus scanner that failed: maiad then goes on to the next, the backup
+# scanner (clamscan) last, which still finds the test viruses, only slowly.
+# clamd has to scan the mail itself.
+scanner_failed=$(journalctl --no-pager -q --since "$test_started" 2>/dev/null |
+    grep -e 'av-scanner FAILED' -e 'ask_av (.*) FAILED' -e 'all primary virus scanners failed' \
+         -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure')
+if [ -n "$scanner_failed" ]; then
+    fail "a virus scanner failed, and maiad went on to the next:"
+    echo "$scanner_failed" | tail -n 5 | cut -c1-240
 else
-    ok "clamd read every part maiad gave it"
+    ok "clamd scanned the mail itself: no virus scanner failed"
 fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql

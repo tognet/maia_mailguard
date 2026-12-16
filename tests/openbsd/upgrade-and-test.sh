@@ -43,7 +43,11 @@ echo "# this site's own setting" >>/etc/maia/maiad.conf
 cp /etc/maia/maiad.conf /tmp/maiad.conf.before
 [ -f "$web/$theme_file" ] && echo "/* this site's own style */" >>"$web/$theme_file"
 rm -f "$scripts/configtest.pl"
-echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl"
+# as the installer left clamd.conf before 1.0.6: the socket in ClamAV's
+# group, which maiad does not keep (clamd itself is not restarted)
+perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup _clamav/' /etc/clamd.conf
+echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl;"
+echo "clamd.conf's LocalSocketGroup is _clamav, as before 1.0.6"
 
 note "without UPGRADE in installer.tmpl, the installer stops and changes nothing"
 grep -v -e '^UPGRADE' installer.tmpl >/tmp/installer.tmpl && cp /tmp/installer.tmpl installer.tmpl
@@ -98,6 +102,26 @@ rcctl check maiad >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run
 grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtest.pl reported problems" \
     || ok "configtest.pl, at its end, reported nothing"
 
+note "clamd's socket in a group maiad does not keep"
+# the upgrade says so, and gives the command that puts it in maiad's group
+if grep -q "clamd's socket is in the _clamav group" /tmp/upgrade.log; then
+    ok "the upgrade says clamd's socket is out of maiad's reach"
+else
+    fail "the upgrade does not say clamd's socket is out of maiad's reach"
+fi
+fix=$(grep "^  perl -pi -e 's/^LocalSocketGroup" /tmp/upgrade.log | head -n 1)
+if [ -n "$fix" ] && sh -c "$fix" >/tmp/clamd-fix.log 2>&1 &&
+        grep -q '^LocalSocketGroup _maia' /etc/clamd.conf; then
+    ok "its command put the socket in the _maia group"
+else
+    fail "its command did not put the socket in the _maia group: $fix"
+    cat /tmp/clamd-fix.log
+fi
+i=0
+while [ $i -lt 300 ] && ! [ -S /var/db/clamav/clamd.sock ]; do sleep 2; i=$((i + 2)); done
+[ "$(stat -f '%Sg' /var/db/clamav/clamd.sock 2>/dev/null)" = _maia ] && ok "clamd's socket is in the _maia group" \
+    || fail "clamd's socket is not in the _maia group: $(ls -l /var/db/clamav/clamd.sock 2>&1)"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 
@@ -110,6 +134,9 @@ else
     fail "upgrading again changed something, or stopped"
     cat /tmp/upgrade-again.log
 fi
+grep -q "clamd's socket is in the" /tmp/upgrade-again.log \
+    && fail "upgrading again still says clamd's socket is out of maiad's reach" \
+    || ok "upgrading again says nothing about clamd's socket"
 
 note "rollback.sh puts the install back as it was"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
