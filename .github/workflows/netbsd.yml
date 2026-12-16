@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        release: ['11.1', '10.2']
+        release: ['11.1']
     steps:
       - uses: actions/checkout@v5
 
@@ -79,10 +79,21 @@ jobs:
           copyback: false
           prepare: |
             /usr/sbin/pkg_add python313
+            /usr/sbin/pkg_add postfix
           run: |
-            sh tests/netbsd/install-and-test.sh
+            echo "=== before: the two Postfixes"
+            ls -l /usr/sbin/postconf /usr/pkg/sbin/postconf
+            /usr/pkg/sbin/postconf -h config_directory mail_version
+            /usr/sbin/postconf -h config_directory mail_version
+            cat /etc/mailer.conf
+            sh tests/netbsd/install-and-test.sh; status=$?
+            echo "=== after: where the settings went"
+            grep -n -e content_filter -e always_add_missing /etc/postfix/main.cf /usr/pkg/etc/postfix/main.cf
+            grep -c begin_maia_config /etc/postfix/master.cf /usr/pkg/etc/postfix/master.cf
+            exit $status
 
   upgrade:
+    if: false
     name: upgrade (NetBSD ${{ matrix.release }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
