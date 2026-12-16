@@ -22,6 +22,44 @@
 </div>
 {/foreach}
 </section>
+{* Personalized filter training ($training from filter_training()): until
+   the account's own Bayes database is in use, a card with how far each
+   side has learned; after that, one line saying how recently mail was
+   confirmed. *}
+{if $training}
+{if $training.active}
+<section class="welcome-part train-line" aria-label="{$lang.header_training|escape:'html':'UTF-8'}">
+<div class="train-status train-{$training.state}">
+<span class="train-dot" aria-hidden="true">{if $training.state == "good"}&#10003;{else}!{/if}</span>
+<span class="train-text"><b>{$lang.header_training}: {$training.state_text}.</b> {$training.detail}</span>
+{if $training.state != "good"}<a href="list-cache.php{$msid}cache_type=spam">{$lang.link_training_review}</a>{/if}
+</div>
+</section>
+{else}
+<section class="card welcome-part train">
+<h2>{$lang.header_training}</h2>
+<div class="train-bars">
+{foreach from=$training.sides item=side}
+<div class="train-row">
+<span class="train-label">{$side.label}</span>
+<span class="train-track" aria-hidden="true"><span class="train-learned" style="width:{$side.learned_pct}%"></span>{if $side.waiting_pct > 0}<span class="train-waiting" style="left:{$side.learned_pct}%;width:{$side.waiting_pct}%"></span>{/if}</span>
+<span class="train-count">{if $side.reached}<span class="train-reached" aria-hidden="true">&#10003;</span> {/if}{$side.text}</span>
+</div>
+{/foreach}
+</div>
+<p class="muted train-note">{$training.until}{if $training.waiting} {$lang.text_training_waiting}{/if}</p>
+<div class="train-next">
+<p>{$training.next}</p>
+{if $training.button_ham || $training.button_spam}
+<div class="train-buttons">
+{if $training.button_ham}<a class="btn btn-primary" href="list-cache.php{$msid}cache_type=ham">{$lang.button_training_ham}</a>{/if}
+{if $training.button_spam}<a class="btn btn-primary" href="list-cache.php{$msid}cache_type=spam">{$lang.button_training_spam}</a>{/if}
+</div>
+{/if}
+</div>
+</section>
+{/if}
+{/if}
 <div class="welcome-row">
 <section class="card welcome-part">
 <h2>{$lang.text_welcome_current_level} {$lang.radio_protection.$protection}</h2>

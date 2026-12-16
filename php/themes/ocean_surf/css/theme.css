@@ -119,6 +119,17 @@
     --wb-line: #D5EEF8;
     --wb-th: #B0ECFF;
     --wb-th-text: #0A3A57;
+
+    /* Status: good, needs attention, bad (filter training, success messages) */
+    --good: #1E7B3A;
+    --good-bg: #E6F4EA;
+    --good-text: #14532A;
+    --warn: #A66A00;
+    --warn-bg: #FFF4D6;
+    --warn-text: #5C3D00;
+    --bad: #B3261E;
+    --bad-bg: #FDE8E6;
+    --bad-text: #7A1712;
 }
 
 :root[data-mode="dark"] {
@@ -234,4 +245,15 @@
     --wb-line: #0B1D29;
     --wb-th: #173B4D;
     --wb-th-text: #DCEEF6;
+
+    /* Status: good, needs attention, bad (filter training, success messages) */
+    --good: #4CC38A;
+    --good-bg: #12352A;
+    --good-text: #C6F2DB;
+    --warn: #E0B23C;
+    --warn-bg: #3A3012;
+    --warn-text: #F5E2A8;
+    --bad: #E0656B;
+    --bad-bg: #3D1719;
+    --bad-text: #F8CBCD;
 }

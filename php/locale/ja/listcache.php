@@ -107,4 +107,11 @@
     $lang['button_deliver'] = "Release";
     $lang['button_confirm_items'] = 'これらのメールの状態を確定する';   // no number in it yet: this language's own wording of the button
 
+    // Personalized filter training, after confirming a list in the
+    // redesigned themes (a Bayes database for each account)
+    $lang['text_training_note'] = "Personalized filter training: %s.";
+    $lang['text_training_note_ham'] = "%d of %d non-spam (%d to go)";
+    $lang['text_training_note_spam'] = "%d of %d spam (%d to go)";
+    $lang['text_training_note_ready'] = "Personalized filter training reaches its minimums of %d non-spam and %d spam at the next learning run.";
+
 ?>

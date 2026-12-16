@@ -17,7 +17,7 @@
 </div>
 {/if}
 </div>
-{if $message}<div class="notice" role="status">{$message}</div>{/if}
+{if $message}<div class="notice{if $message_ok} notice-ok{/if}" role="status">{$message}{if $training_note}{$training_note}{/if}</div>{/if}
 {if $row}{include file="mail_pages.tpl"}{/if}
 {form action="list-cache.php`$msid`cache_type=`$cache_type`" name="cache"}
 <section class="mail-list">
