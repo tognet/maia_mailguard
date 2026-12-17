@@ -75,16 +75,25 @@ def messages(to, rnd_label):
     m = base(s("spammy urls"), to)
     m.set_content("Cheap meds, act now! " + " ".join("http://spam%d.example.biz/buy?x=%d" % (i, i) for i in range(150)) + "\n" + wrapped(3000)); yield "spammy-urls", m
 
+def sized(to, rnd_label, targets):
+    for t in targets:
+        m = base("repro %s %d bytes" % (rnd_label, t), to)
+        m.set_content(wrapped(t - 700), cte="7bit")
+        yield "text-%d" % t, m
+
 def main():
     rnd_label, to = sys.argv[1], sys.argv[2]
+    mode = sys.argv[3] if len(sys.argv) > 3 else "mix"
     log = "/var/log/maillog"
     results = []
-    for kind, msg in messages(to, rnd_label):
+    gen = messages(to, rnd_label) if mode == "mix" else \
+        sized(to, rnd_label, [15000000, 16000000, 16400000, 16700000, 16900000, 17500000, 30000000])
+    for kind, msg in gen:
         data = msg.as_bytes()
         start = os.path.getsize(log)
         t0 = time.time()
         try:
-            with smtplib.SMTP("127.0.0.1", 25, timeout=120) as smtp:
+            with smtplib.SMTP("127.0.0.1", 25, timeout=300) as smtp:
                 smtp.ehlo("client.example.net")
                 smtp.mail("sender@example.net", ["SIZE=%d" % len(data)] if "size" in smtp.esmtp_features else [])
                 smtp.rcpt(to)

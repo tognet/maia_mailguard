@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        release: ['11.1', '10.2']
+        release: ['11.1']
     steps:
       - uses: actions/checkout@v5
       - name: qemu for the virtual machine
@@ -33,4 +33,4 @@ jobs:
             /usr/sbin/pkg_add python313
           run: |
             sh tests/netbsd/install-and-test.sh > /tmp/install-test.log 2>&1; echo "install test exit $?"; tail -n 15 /tmp/install-test.log
-            sh tests/netbsd/lmtp-repro.sh
+            sh tests/netbsd/lmtp-boundary.sh
