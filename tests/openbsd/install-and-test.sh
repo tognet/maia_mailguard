@@ -269,10 +269,10 @@ if [ "$no_web" != 1 ]; then
     # files/composer/composer.lock, in /var/www/maia-php/vendor (/maia-php/vendor in the chroot):
     # configtest.php says so, and has each module there with its version.
     rows=$(echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' \
-        | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR')
+        | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep -E '^(PEAR|Net_IMAP )')
     bad=
     for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
-            PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+            Net_IMAP PEAR::Net_POP3 PEAR::Log; do
         echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad $m"
     done
     if ! echo "$rows" | grep -q '^PEAR modules from OK : Composer, in /maia-php/vendor'; then
@@ -303,6 +303,22 @@ if [ "$no_web" != 1 ]; then
     else
         fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
     fi
+
+    # Maia's IMAP client, as auth_imap() loads it: from Composer's folder, and
+    # a server that can not be reached is a refusal at once, not a hang
+    imap=$(cd /var/www/maia && "$php_cli" -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+        $c = new ReflectionClass("Net_IMAP"); echo $c->getFileName(), "\n";
+        $auth_imap_timeout = 5;
+        $i = new Net_IMAP("127.0.0.1", 1);
+        $r = $i->login("someone", "secret", false, false);
+        $i->disconnect();
+        echo is_object($r) ? $r->getMessage() : var_export($r, true), "\n";' 2>/dev/null)
+    case "$imap" in
+        */maia/net-imap/Net/IMAP.php*"could not be reached"*)
+            ok "Maia's IMAP client is the Net_IMAP PHP finds, and refuses a server that is not there" ;;
+        *)
+            fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
+    esac
 fi
 
 if [ "$failures" -gt 0 ]; then

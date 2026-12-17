@@ -357,7 +357,7 @@ if [ "$no_web" != 1 ]; then
     # says so, and has each module there with its version, with PEAR's own
     # registry and PEAR/Config.php moved aside for a moment (the modules
     # depend on neither).
-    pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep '^PEAR'; }
+    pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep -E '^(PEAR|Net_IMAP )'; }
     # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
     # and the RHEL family, /var/lib/pear; else in its php_dir)
     pear_php=$(pear config-get php_dir 2>/dev/null)
@@ -375,7 +375,7 @@ if [ "$no_web" != 1 ]; then
     rows=$(pear_rows "$page")
     bad=
     for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
-            PEAR::Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+            Net_IMAP PEAR::Net_POP3 PEAR::Log; do
         echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad
   $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)"
     done
@@ -405,6 +405,74 @@ if [ "$no_web" != 1 ]; then
     else
         fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
     fi
+
+    # Maia's IMAP client, as auth_imap() loads it: from Composer's folder, and
+    # a server that can not be reached is a refusal at once, not a hang
+    imap=$(cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+        $c = new ReflectionClass("Net_IMAP"); echo $c->getFileName(), "\n";
+        $auth_imap_timeout = 5;
+        $i = new Net_IMAP("127.0.0.1", 1);
+        $r = $i->login("someone", "secret", false, false);
+        $i->disconnect();
+        echo is_object($r) ? $r->getMessage() : var_export($r, true), "\n";' 2>/dev/null)
+    case "$imap" in
+        */maia/net-imap/Net/IMAP.php*"could not be reached"*)
+            ok "Maia's IMAP client is the Net_IMAP PHP finds, and refuses a server that is not there" ;;
+        *)
+            fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
+    esac
+
+    # Its defaults, as PEAR's Net_IMAP had them: an IMAP server on this host
+    # that offers no STARTTLS gets the login unencrypted, unless
+    # $auth_imap_allow_plaintext is false (a stand-in server, on port 14143)
+    python3 - <<'PY' &
+import socket, threading
+def serve(c):
+    f = c.makefile("rwb")
+    f.write(b"* OK stand-in IMAP\r\n"); f.flush()
+    for line in f:
+        tag, cmd = (line.decode().strip().split(" ", 1) + [""])[:2]
+        if cmd.upper().startswith("CAPABILITY"):
+            f.write(("* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n%s OK\r\n" % tag).encode())
+        elif cmd.upper().startswith("AUTHENTICATE"):
+            f.write(b"+ \r\n"); f.flush(); f.readline()
+            f.write(("%s OK logged in\r\n" % tag).encode())
+        elif cmd.upper().startswith("LOGOUT"):
+            f.write(("* BYE\r\n%s OK\r\n" % tag).encode()); f.flush(); break
+        else:
+            f.write(("%s OK\r\n" % tag).encode())
+        f.flush()
+    c.close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 14143)); s.listen(5); s.settimeout(60)
+try:
+    while True:
+        c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+except socket.timeout:
+    pass
+PY
+    imap_server=$!
+    sleep 1
+    imap_login() {
+        (cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+            if ($argv[1] !== "") { $auth_imap_allow_plaintext = false; }
+            $i = new Net_IMAP("localhost", 14143);
+            $r = $i->login("someone", "secret", false, false);
+            $i->disconnect();
+            echo $r === true ? "logged in" : $r->getMessage();' "$1" 2>/dev/null)
+    }
+    got=$(imap_login "")
+    if [ "$got" = "logged in" ]; then
+        ok "Maia's IMAP client logs in to a server on this host that offers no STARTTLS"
+    else
+        fail "Maia's IMAP client did not log in to a server on this host without STARTTLS: $got"
+    fi
+    got=$(imap_login no-plaintext)
+    case "$got" in
+        *"could not be reached"*) ok "with \$auth_imap_allow_plaintext false, it refuses that server" ;;
+        *) fail "with \$auth_imap_allow_plaintext false, it did not refuse that server: $got" ;;
+    esac
+    kill "$imap_server" 2>/dev/null
 fi
 
 if [ "$failures" -gt 0 ]; then
