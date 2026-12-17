@@ -80,8 +80,10 @@ conf_set() {
 stage "Setting up ClamAV"
 # The configuration files come with a line that keeps clamd and freshclam
 # from starting until it is removed. clamd's socket goes in its database
-# folder, which stays across reboots; the _maia account is in the _clamav
-# group to reach it.
+# folder, which stays across reboots, in the _clamav group, mode 660 (clamd
+# makes it as _clamav, so cannot give it to a group that account is not
+# in). maiad reaches it because maiad.conf's $daemon_group names _clamav
+# as well: maiad is started as root and keeps only the groups named there.
 sed -i '/^Example/d' /etc/clamd.conf /etc/freshclam.conf
 install -d -o _clamav -g _clamav -m 755 /var/db/clamav
 conf_set /etc/clamd.conf LocalSocket /var/db/clamav/clamd.sock

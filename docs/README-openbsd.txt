@@ -62,9 +62,10 @@ Accounts
   _maia     maiad and the scripts run as it; home /var/lib/maia, no login
             shell. Run a command as it with
             su -s /bin/sh _maia -c COMMAND
-  _clamav   ClamAV's. _maia is in the _clamav group, to reach clamd's
-            socket, and /var/lib/maia/tmp, where maiad unpacks mail,
-            belongs to that group (mode 2775) so that clamd can read it.
+  _clamav   ClamAV's. maiad keeps this group too ($daemon_group in
+            maiad.conf), to reach clamd's socket, and /var/lib/maia/tmp,
+            where maiad unpacks mail, belongs to it (mode 2775) so that
+            clamd can read it.
   www       httpd's and PHP-FPM's. The themes' compiled folders are
             _maia:www, 775.
 
@@ -74,9 +75,18 @@ Packages
 
 Everything is an OpenBSD package, installed with pkg_add, except:
 
-- From PEAR, with pear: Mail, Mail_Mime, Mail_mimeDecode (with a fix for
-  PHP 8), Pager, Net_Socket, Net_SMTP, Auth_SASL, Log, Net_POP3, Net_IMAP,
-  Numbers_Roman, Numbers_Words and Math_BigInteger.
+- The PEAR modules the web interface loads, with Composer, from
+  files/composer/composer.lock (files/composer/README.txt), in
+  /var/www/maia-php/vendor (/maia-php/vendor in the chroot): Mail_mimeDecode
+  (Maia's own copy, fixed for PHP 8), Pager, Net_Socket, Net_SMTP,
+  Auth_SASL, Log, Net_POP3, Maia's own IMAP client in place of PEAR's
+  Net_IMAP, and what these need. Composer and the modules come from
+  github.com, and git is installed for it. Should that fail, they come from
+  the copies shipped in files/pear instead (pear.php.net is only an archive
+  now; files/pear/README.txt), with pear install --offline: Mail, Mail_Mime,
+  Mail_mimeDecode, Pager, Net_Socket, Net_SMTP, Auth_SASL, Log, Net_POP3,
+  Numbers_Roman, Numbers_Words and Math_BigInteger, and what these need,
+  with Maia's copies of Mail_mimeDecode and of its IMAP client.
 - Smarty 3.1.34 and HTML Purifier 4.18.0, from files/ in the source tree.
 
 Not packaged for OpenBSD, and so not installed: arj and unarj, nomarch,
@@ -106,9 +116,18 @@ They start at boot: rcctl enable has been run for each.
   from the package, points /etc/mailer.conf at it. Postfix hands mail to
   maiad on 127.0.0.1:10024 and takes it back on 127.0.0.1:10025, as on
   the other platforms (the maia_config lines in /etc/postfix/master.cf).
-- clamd listens on /var/db/clamav/clamd.sock, set in /etc/clamd.conf. It
-  is given five minutes to start (rcctl set clamd timeout 300), as it
-  takes a while to load its signatures.
+- clamd listens on /var/db/clamav/clamd.sock, set in /etc/clamd.conf, in
+  the _clamav group, mode 660 (LocalSocketGroup, LocalSocketMode). maiad
+  is started as root and keeps only the groups maiad.conf's $daemon_group
+  names, so that names _clamav as well as _maia: '_maia _clamav'. A socket
+  in a group maiad does not keep is out of its reach, and every message is
+  then scanned by the backup scanner, clamscan, which is much slower.
+  clamd makes the socket as _clamav, so it can not give it to the _maia
+  group. An install from before 1.0.6, or from 1.0.6's first installer,
+  has maiad keep _maia alone, and the latter asks clamd for the _maia
+  group; the upgrade says so, and gives the commands that set both right.
+  clamd is given five minutes to start (rcctl set clamd timeout 300), as
+  it takes a while to load its signatures.
 - SpamAssassin is the package; sa-update keeps its rules in
   /var/db/spamassassin, and the installer loads them into Maia's database
   with load-sa-rules.pl. maiad runs SpamAssassin itself: spamd is not
@@ -130,9 +149,13 @@ its server.
 Inside the chroot PHP sees only /var/www, so what the pages load while
 they run is copied in there:
 
-  /var/www/usr/local/share/pear  the PEAR modules: a copy of
+  /var/www/maia-php/vendor     the PEAR modules, installed with Composer
+                               (/maia-php/vendor in the chroot;
+                               composer.lock beside it)
+  /var/www/usr/local/share/pear  PEAR's folder: a copy of
                                /usr/local/share/pear, where pear installs
-                               them, at the same path inside the chroot
+                               the PEAR modules when Composer could not,
+                               at the same path inside the chroot
   /var/www/maia-php/Smarty     Smarty 3
   /var/www/var/htmlpurifier    HTML Purifier
   /var/www/cache               HTML Purifier's cache

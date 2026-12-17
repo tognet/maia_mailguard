@@ -30,6 +30,10 @@ theme_file=themes/ocean_surf/templates/login.tpl
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f "$installer" ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 release=$(uname -r)
 
 note "a fresh install, tested"
@@ -42,11 +46,40 @@ fi
 
 note "changes a site would make"
 echo "<!-- this site's own change -->" >>"$templates/digest.tpl"
+# as maiad.conf was before 1.0.6: maiad keeps the _maia group alone, not
+# ClamAV's, which clamd's socket is in
+perl -pi -e 's/^\$daemon_group\s*=.*/\$daemon_group = \x27_maia\x27;/' /etc/maia/maiad.conf
 echo "# this site's own setting" >>/etc/maia/maiad.conf
 cp /etc/maia/maiad.conf /tmp/maiad.conf.before
 [ -f "$web/$theme_file" ] && echo "/* this site's own style */" >>"$web/$theme_file"
 rm -f "$scripts/configtest.pl"
-echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl"
+# as clamd.conf was in 1.0.6's first OpenBSD and NetBSD installers: the
+# socket given to the _maia group, which clamd cannot do (clamd is not
+# restarted, so its socket stays in ClamAV's group, as it would)
+perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup _maia/' /usr/pkg/etc/clamd.conf
+echo "changed digest.tpl, maiad.conf and $theme_file; removed configtest.pl;"
+echo "maiad.conf's \$daemon_group is _maia alone, and clamd.conf's LocalSocketGroup _maia"
+# Postfix as an install from before 1.0.6 had it: NetBSD's own, in
+# /etc/postfix, with Maia's settings. pkgsrc's stays installed, not in use
+# and without Maia's content_filter: pkgsrc's postconf comes first in PATH,
+# and the upgrade must look at the Postfix /etc/mailer.conf names.
+pkg_pf=/usr/pkg/etc/postfix
+/usr/pkg/sbin/postfix stop >/dev/null 2>&1
+for k in inet_interfaces myhostname mydomain content_filter always_add_missing_headers; do
+    /usr/sbin/postconf -e "$k=$(/usr/pkg/sbin/postconf -c $pkg_pf -h $k)"
+done
+{ echo "#"; sed -n '/^# begin_maia_config/,/^# end_maia_config/p' $pkg_pf/master.cf; } >>/etc/postfix/master.cf
+awk '!done && /^#smtp[ \t]+inet[ \t]/ { sub(/^#/, ""); done = 1 } { print }' /etc/postfix/master.cf >/tmp/master.cf
+cat /tmp/master.cf >/etc/postfix/master.cf
+/usr/pkg/sbin/postconf -c $pkg_pf -X content_filter
+rm -f /etc/rc.conf.d/postfix
+cat "$(ls /etc/mailer.conf-save-* | head -n 1)" >/etc/mailer.conf
+/etc/rc.d/postfix start >/dev/null 2>&1
+if ps -ax -o command | grep -q '^/usr/libexec/postfix/master'; then
+    echo "Postfix is NetBSD's own again, with Maia's settings in /etc/postfix; pkgsrc's has none"
+else
+    fail "NetBSD's own Postfix does not run: $(/usr/sbin/postfix status 2>&1)"
+fi
 
 note "without UPGRADE in installer.tmpl, the installer stops and changes nothing"
 grep -v -e '^UPGRADE' installer.tmpl >/tmp/installer.tmpl && cp /tmp/installer.tmpl installer.tmpl
@@ -83,6 +116,13 @@ for role in scan web; do
     fi
 done
 grep -E '^  cron +dormant ' /tmp/upgrade.log >/dev/null && ok "cron: dormant" || fail "cron is not shown dormant"
+# found through NetBSD's own Postfix, the one /etc/mailer.conf names
+grep -E '^  mx +yes +Postfix hands mail to maiad' /tmp/upgrade.log >/dev/null \
+    && ok "mx: Postfix hands mail to maiad (NetBSD's own, which mailer.conf names)" \
+    || fail "mx is not shown: $(grep -E '^  mx ' /tmp/upgrade.log)"
+grep -q -x 'sendmail[[:space:]]*/usr/libexec/postfix/sendmail' /etc/mailer.conf \
+    && [ ! -e /etc/rc.conf.d/postfix ] && ok "the upgrade left Postfix as it was" \
+    || fail "the upgrade changed /etc/mailer.conf or /etc/rc.conf.d/postfix"
 
 note "what the upgrade did"
 [ -f "$scripts/configtest.pl" ] && ok "configtest.pl is back" || fail "configtest.pl is still missing"
@@ -101,6 +141,36 @@ maiad_runs && ok "maiad runs" || fail "maiad does not run"
 grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtest.pl reported problems" \
     || ok "configtest.pl, at its end, reported nothing"
 
+note "clamd's socket in a group maiad does not keep"
+# the upgrade says so, and gives the commands that set it right: clamd.conf
+# back to ClamAV's group, and maiad keeping that group too
+if grep -q "is in the clamav group, which maiad does not keep" /tmp/upgrade.log; then
+    ok "the upgrade says clamd's socket is out of maiad's reach"
+else
+    fail "the upgrade does not say clamd's socket is out of maiad's reach"
+fi
+grep "^  perl -pi -e" /tmp/upgrade.log >/tmp/clamd-fix.sh
+if [ "$(wc -l </tmp/clamd-fix.sh | tr -d ' ')" = 2 ]; then
+    ok "it gives two commands, for clamd.conf and maiad.conf"
+else
+    fail "it does not give the two commands, for clamd.conf and maiad.conf:"
+    cat /tmp/clamd-fix.sh
+fi
+while read -r line; do
+    sh -c "$line" >>/tmp/clamd-fix.log 2>&1 || { fail "this command failed: $line"; cat /tmp/clamd-fix.log; }
+done </tmp/clamd-fix.sh
+grep -q '^LocalSocketGroup clamav$' /usr/pkg/etc/clamd.conf && ok "clamd.conf gives the socket to the clamav group again" \
+    || fail "clamd.conf does not give the socket to the clamav group: $(grep '^LocalSocketGroup' /usr/pkg/etc/clamd.conf)"
+grep -q "^\$daemon_group = '_maia clamav';" /etc/maia/maiad.conf && ok "maiad.conf's \$daemon_group is '_maia clamav'" \
+    || fail "maiad.conf's \$daemon_group is not '_maia clamav': $(grep '^\$daemon_group' /etc/maia/maiad.conf)"
+i=0
+while [ $i -lt 300 ] && ! [ -S /var/clamav/clamd.sock ]; do sleep 2; i=$((i + 2)); done
+[ "$(stat -f '%Sg' /var/clamav/clamd.sock 2>/dev/null)" = clamav ] && ok "clamd's socket is in the clamav group" \
+    || fail "clamd's socket is not in the clamav group: $(ls -l /var/clamav/clamd.sock 2>&1)"
+i=0
+while [ $i -lt 60 ] && ! kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null; do sleep 2; i=$((i + 2)); done
+kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null && ok "maiad runs again" || fail "maiad does not run after its restart"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 # maiad and the scripts the upgrade put in place point at pkgsrc's Perl too
@@ -117,6 +187,9 @@ else
     fail "upgrading again changed something, or stopped"
     cat /tmp/upgrade-again.log
 fi
+grep -q "clamd's socket is in the" /tmp/upgrade-again.log \
+    && fail "upgrading again still says clamd's socket is out of maiad's reach" \
+    || ok "upgrading again says nothing about clamd's socket"
 
 note "rollback.sh puts the install back as it was"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"

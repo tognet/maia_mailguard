@@ -39,7 +39,8 @@ not the Linux one that the OpenBSD and NetBSD installs share:
                                              ...)
   /usr/local/share/maia-mailguard/templates  a link to the templates
   /var/maiad                                 the vscan account's home:
-    tmp/, db/                                maiad's working folders
+    tmp/, db/                                maiad's working folders; tmp/
+                                             is vscan:clamav (see below)
   /var/log/maia/maiad.log                    maiad's log
   /var/run/maia, /var/lock/maia              its pid and lock files; the rc
                                              script makes the folders
@@ -54,7 +55,10 @@ not the Linux one that the OpenBSD and NetBSD installs share:
                                              interface's folder
   /var/htmlpurifier                          HTML Purifier (a link to
                                              /var/htmlpurifier-4.18.0)
-  /usr/local/share/pear                      the PEAR modules, and
+  /usr/local/share/maia-mailguard/vendor     the PEAR modules, installed
+                                             with Composer (composer.lock
+                                             beside it)
+  /usr/local/share/pear                      FreeBSD's PEAR modules, and
                                              phpseclib with its
                                              mcrypt_compat
   /usr/local/share/php/Smarty                Smarty 3: a link to the
@@ -98,9 +102,17 @@ ripole, rpm2cpio, 7-zip), Apache 2.4, PHP 8.3 with its extensions, most
 PEAR modules (php83-pear-*) and Smarty (smarty3-php83). The rest:
 
 - From CPAN, with cpanm: Net::LDAP::LDIF, which maiadbtool.pl needs.
-- From PEAR, with pear: Log.
-- Mail_mimeDecode gets a fix for PHP 8
-  (freebsd/scripts/fixup-Mail_mimeDecode.sh).
+- The PEAR modules the web interface loads, with Composer, from
+  files/composer/composer.lock (files/composer/README.txt), in
+  /usr/local/share/maia-mailguard/vendor: Mail_mimeDecode (Maia's own copy,
+  fixed for PHP 8), Pager, Net_Socket, Net_SMTP, Auth_SASL, Log, Net_POP3,
+  Maia's own IMAP client in place of PEAR's Net_IMAP, and what these need.
+  Composer and the modules come from github.com, and git-lite, php83-phar
+  and php83-filter are installed for it. FreeBSD's packages of the PEAR
+  modules are there too, with Log from the copies shipped in files/pear
+  (pear.php.net is only an archive now; files/pear/README.txt), installed
+  with pear install --offline, and Maia's copies of Mail_mimeDecode and of
+  its IMAP client: the web interface uses them should Composer fail.
 - HTML Purifier 4.18.0, from files/ in the source tree.
 - mcrypt: the php83-mcrypt or php83-pecl-mcrypt package where there is
   one, and phpseclib with its mcrypt_compat, fetched from GitHub
@@ -141,6 +153,13 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   that it does not hold port 25.
 - clamd listens on /var/run/clamav/clamd.sock, the package's own setting,
   which maiad.conf names.
+- clamd reads the mail maiad unpacks in /var/maiad/tmp through that
+  folder's group, clamav: FreeBSD gives a new folder its parent's group,
+  and maiad makes its folders readable by their group only. Before
+  1.0.6 the folder was in vscan's group, clamd could not read the mail
+  ("File path check failure: Permission denied" in maiad's log), and
+  every message was scanned by the backup scanner, clamscan, which is
+  much slower. The upgrade puts the folder in the clamav group.
 - SpamAssassin's package comes without rules, and without them nothing
   is found to be spam. The installer runs sa-update, which keeps them in
   /var/db/spamassassin, and load-sa-rules.pl, which loads them into

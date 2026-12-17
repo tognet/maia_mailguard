@@ -94,6 +94,18 @@ What it does
    can not be told, config.php is left as it is, and the upgrade says so.
    The owner and mode they had are in modes.txt in the backup folder.
 
+   On FreeBSD, maiad's work folder (/var/maiad/tmp) is put in clamd's
+   account's group, where that account can not read it: clamd reads the
+   mail maiad unpacks there through that group, and before 1.0.6 the
+   folder was in vscan's group, so every message went to the backup
+   scanner, clamscan, instead. Its owner and mode are kept in modes.txt
+   too. On OpenBSD and NetBSD the upgrade says so, at its end, when
+   clamd's socket is in a group maiad does not keep, with the commands
+   that have maiad keep ClamAV's group too ($daemon_group in maiad.conf),
+   and that give the socket back to ClamAV's group where clamd.conf asks
+   for another, which clamd can not do. Neither file is changed by the
+   upgrade: maiad.conf is the site's, and clamd.conf ClamAV's.
+
    The daemon account maiad.conf names, and its home, stay as they are.
 
 7. It starts maiad, if the host scans mail, and checks that it answers,
@@ -130,13 +142,15 @@ running here (Apache, nginx, lighttpd): a DocumentRoot, root or Alias that
 is the folder or a folder above it, or a link to the folder in one of them.
 cron is found in /etc/crontab, the cron.d folders, the users' crontabs and
 the scripts in /etc/cron.hourly, daily and weekly. mx is shown for
-information: the upgrade never changes Postfix. On a host that does not
-scan mail, where Postfix still hands mail to maiad on 127.0.0.1:10024 (a
-web-only host installed before this version, say), nothing listens there
-and the host's own mail waits in Postfix's queue: the upgrade says so at
-its end, with the command that takes the filter out. Nor does it install,
-upgrade or remove a database server: the database is named so that it is
-clear which one the host uses.
+information: the upgrade never changes Postfix. (On NetBSD it looks at the
+Postfix /etc/mailer.conf points the mail programs at: pkgsrc's, which the
+installer sets up since 1.0.6, or NetBSD's own, which it set up before.) On
+a host that does not scan mail, where Postfix still hands mail to maiad on
+127.0.0.1:10024 (a web-only host installed before this version, say),
+nothing listens there and the host's own mail waits in Postfix's queue: the
+upgrade says so at its end, with the command that takes the filter out. Nor
+does it install, upgrade or remove a database server: the database is named
+so that it is clear which one the host uses.
 
 A part of Maia that is here but not in use is dormant: a maiad that is not
 set to start and does not run, scripts cron does not run, a web folder no
@@ -184,6 +198,26 @@ first, as in the installer; on Debian 13 the web interface's lines add the
 packages.sury.org repository for PHP's extras, as the installer does.
 Installing can upgrade packages already installed. After PHP modules are
 installed, the web servers that run here, and PHP-FPM, are restarted.
+
+The PEAR modules the web interface loads are installed with Composer, from
+files/composer/composer.lock, whenever that lock file differs from the copy
+beside them (files/composer/README.txt says where): git, and on FreeBSD
+PHP's phar and filter extensions, are installed for it when they are
+missing, and github.com is the one site it needs. When Composer can not
+install them, the modules PHP has already are used, as before.
+
+IMAP logins ($auth_method "imap" in config.php) go through Maia's own IMAP
+client now, in place of PEAR's Net_IMAP. Like PEAR's, it encrypts the
+connection with STARTTLS when the server offers it, sends the password
+unencrypted when the server does not, and checks the server's certificate;
+for a server on this host (localhost, 127.0.0.1, ::1) any certificate is
+accepted. Unlike PEAR's 1.1.4, it does not hang when a STARTTLS handshake
+fails: a login that can not be checked fails at once, and why goes to PHP's
+error log. Its settings ($auth_imap_allow_plaintext = false refuses logins
+that are not encrypted) are in the IMAP section of this version's
+config.php template. On a host whose web interface logs users in with
+IMAP, the upgrade connects to that server as a login would, sending no
+password, and says at its end why it could not, if it could not.
 
 Nothing is installed for a dormant part (see "Roles"): it is only
 replaced. On FreeBSD, the web interface's packages are PHP 8.3's: on a host
@@ -440,8 +474,9 @@ starts what ran before: maiad, or the old service of an install from before
 
 It also puts back a web interface from before 1.05 that the upgrade moved
 to the backup folder or upgraded (the old folder, or the old config.php),
-gives the configuration files it made mode 640 the owner and mode they
-had, and sets maiad to start at boot or not, as it was. The packages the upgrade
+gives the configuration files it made mode 640, and maiad's work folder
+on FreeBSD, the owner and mode they had, and sets maiad to start at boot
+or not, as it was. The packages the upgrade
 installed stay.
 
 When the upgrade stops before it is done, once it has changed something
