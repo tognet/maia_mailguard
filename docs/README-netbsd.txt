@@ -18,12 +18,14 @@ or, from the top of the source tree, as root:
 The installer asks a few questions, then puts everything on one machine:
 ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface with
 Apache and PHP 8.3, and, when asked to, MariaDB with Maia's database, and
-sets up NetBSD's own Postfix to hand mail to maiad.
+Postfix from pkgsrc, which takes over from NetBSD's own and hands mail to
+maiad.
 
-What sets NetBSD apart: everything but Postfix comes from pkgsrc and
-lives under /usr/pkg; Perl is pkgsrc's, so maiad and the scripts are
-pointed at it as they are installed; and Perl's MySQL driver is built
-from CPAN, as pkgsrc's does not work with MariaDB.
+What sets NetBSD apart: everything comes from pkgsrc and lives under
+/usr/pkg, Postfix too, though NetBSD has a Postfix of its own; Perl is
+pkgsrc's, so maiad and the scripts are pointed at it as they are
+installed; and Perl's MySQL driver is built from CPAN, as pkgsrc's does
+not work with MariaDB.
 
 
 What goes where
@@ -52,7 +54,9 @@ account it runs as.
   /var/www/cache                    HTML Purifier's cache
   /var/htmlpurifier                 HTML Purifier (a link to
                                     /var/htmlpurifier-4.18.0)
-  /usr/pkg/lib/php/8.3              the PEAR modules, Smarty 3, and
+  /var/lib/maia/vendor              the PEAR modules, installed with
+                                    Composer (composer.lock beside it)
+  /usr/pkg/lib/php/8.3              PEAR's folder, Smarty 3, and
                                     phpseclib with its mcrypt_compat
                                     ("pear config-get php_dir" says where)
   /usr/pkg/etc/spamassassin         SpamAssassin's configuration, with
@@ -75,9 +79,10 @@ Accounts
 
   _maia     maiad and the scripts run as it; home /var/lib/maia, no login
             shell. Run a command as it with su -m _maia -c COMMAND
-  clamav    ClamAV's. _maia is in the clamav group, to reach clamd's
-            socket, and /var/lib/maia/tmp, where maiad unpacks mail,
-            belongs to that group (mode 2775) so that clamd can read it.
+  clamav    ClamAV's. maiad keeps this group too ($daemon_group in
+            maiad.conf), to reach clamd's socket, and /var/lib/maia/tmp,
+            where maiad unpacks mail, belongs to it (mode 2775) so that
+            clamd can read it.
   www       Apache's and PHP-FPM's. The themes' compiled folders are
             _maia:www, the cache folder www:www, both 775.
 
@@ -93,9 +98,18 @@ is checked afterwards, and for one that is missing the installer shows
 what pkg_add said. The rest:
 
 - Perl's MySQL driver, built from CPAN: see below.
-- From PEAR, with pear: Mail, Mail_Mime, Mail_mimeDecode (with a fix for
-  PHP 8), Pager, Net_Socket, Net_SMTP, Auth_SASL, Log, Net_POP3, Net_IMAP,
-  Numbers_Roman, Numbers_Words and Math_BigInteger.
+- The PEAR modules the web interface loads, with Composer, from
+  files/composer/composer.lock (files/composer/README.txt), in
+  /var/lib/maia/vendor: Mail_mimeDecode (Maia's own copy, fixed for PHP 8),
+  Pager, Net_Socket, Net_SMTP, Auth_SASL, Log, Net_POP3, Maia's own IMAP
+  client in place of PEAR's Net_IMAP, and what these need. Composer and the
+  modules come from github.com, and git is installed for it. Should that
+  fail, they come from the copies shipped in files/pear instead
+  (pear.php.net is only an archive now; files/pear/README.txt), with pear
+  install --offline: Mail, Mail_Mime, Mail_mimeDecode, Pager, Net_Socket,
+  Net_SMTP, Auth_SASL, Log, Net_POP3, Numbers_Roman, Numbers_Words and
+  Math_BigInteger, and what these need, with Maia's copies of
+  Mail_mimeDecode and of its IMAP client.
 - Smarty 3.1.34 and HTML Purifier 4.18.0, from files/ in the source tree.
 - mcrypt: pkgsrc has no PHP mcrypt extension. phpseclib and its
   mcrypt_compat, fetched from GitHub, go in PEAR's folder and take its
@@ -148,7 +162,7 @@ pkgsrc leaves its rc.d scripts among its examples, in
 maiad's own:
 
   maiad=YES        /etc/rc.d/maiad start|stop|status
-  postfix=YES
+  postfix=YES      NetBSD's own script, starting pkgsrc's Postfix (below)
   clamd=YES
   freshclamd=YES   keeps ClamAV's signatures up to date
   apache=YES       the web interface
@@ -158,14 +172,41 @@ maiad's own:
 After a pkgsrc upgrade of one of those packages, compare its script in
 /usr/pkg/share/examples/rc.d with the copy in /etc/rc.d.
 
-- Postfix is NetBSD's own, in the base system, with its configuration in
-  /etc/postfix; /etc/mailer.conf points the mail programs at it. Its
-  master.cf comes with the smtpd on port 25 commented out, so a fresh
-  NetBSD takes no mail from the network: the installer turns it on.
+- Postfix is pkgsrc's, with its configuration in /usr/pkg/etc/postfix,
+  as Postfix comes from packages on Maia's other platforms: the newest
+  Postfix, updated with pkgin. NetBSD's own, in the base system, is there
+  so that a system's mail works; the installer stops it and points the
+  mail programs at pkgsrc's in /etc/mailer.conf (the old file is kept as
+  /etc/mailer.conf-save-NNNN), and has NetBSD's /etc/rc.d/postfix start
+  pkgsrc's, with the three lines its package's notes give, in
+  /etc/rc.conf.d/postfix:
+
+    postfix_command='/usr/pkg/sbin/postfix'
+    required_files='/usr/pkg/etc/postfix/main.cf'
+    postconf='/usr/pkg/sbin/postconf'
+
+  The two share the queue, /var/spool/postfix. What was set in
+  /etc/postfix is not carried over: set it again in /usr/pkg/etc/postfix.
   Postfix hands mail to maiad on 127.0.0.1:10024 and takes it back on
   127.0.0.1:10025, as on the other platforms (the maia_config lines in
-  /etc/postfix/master.cf).
-- clamd listens on /var/clamav/clamd.sock, set in /usr/pkg/etc/clamd.conf.
+  /usr/pkg/etc/postfix/master.cf). Mind that /usr/pkg/sbin comes first in
+  root's PATH: postconf and postfix there are pkgsrc's.
+
+  An install from before 1.0.6 set up NetBSD's own Postfix, in
+  /etc/postfix, and the upgrade leaves it so: it looks at the Postfix
+  /etc/mailer.conf names. Installing pkgsrc's Postfix by hand without
+  the steps above leaves NetBSD's own running, and postconf, from
+  /usr/pkg/sbin, then changes a main.cf that is not in use.
+- clamd listens on /var/clamav/clamd.sock, set in /usr/pkg/etc/clamd.conf,
+  in the clamav group, mode 660 (LocalSocketGroup, LocalSocketMode). maiad
+  is started as root and keeps only the groups maiad.conf's $daemon_group
+  names, so that names clamav as well as _maia: '_maia clamav'. A socket
+  in a group maiad does not keep is out of its reach, and every message is
+  then scanned by the backup scanner, clamscan, which is much slower.
+  clamd makes the socket as clamav, so it can not give it to the _maia
+  group. An install from before 1.0.6, or from 1.0.6's first installer,
+  has maiad keep _maia alone, and the latter asks clamd for the _maia
+  group; the upgrade says so, and gives the commands that set both right.
 - SpamAssassin is the package; sa-update keeps its rules in
   /var/spamassassin/<version>, which maia.conf names ($system_rules_dir),
   and the installer loads them into Maia's database with

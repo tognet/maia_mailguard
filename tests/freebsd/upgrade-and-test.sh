@@ -32,6 +32,10 @@ role_shown() {
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f upgrade/maia-upgrade.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 old=${1:?"name the earlier version's source tree"}
 major=$(freebsd-version -u | cut -d . -f 1)
 installer=installers/freebsd-$major.sh
@@ -81,7 +85,7 @@ echo "# this site's own setting" >>"$conf/maia.conf"
 echo "changed digest.tpl, $theme_file and maia.conf"
 # the configuration files' owner and mode as the earlier version left them,
 # for rollback.sh to put back
-modes() { stat -f '%Su:%Sg %Lp %N' "$conf/maiad.conf" "$conf/maia.conf" "$web/config.php"; }
+modes() { stat -f '%Su:%Sg %Lp %N' "$conf/maiad.conf" "$conf/maia.conf" "$web/config.php" /var/maiad/tmp; }
 modes >/tmp/modes.before
 sed 's/^/  /' /tmp/modes.before
 
@@ -149,6 +153,10 @@ for spec in "$conf/maiad.conf vscan" "$conf/maia.conf vscan" "$web/config.php ww
     got=$(stat -f '%Su:%Sg %Lp' "$f")
     [ "$got" = "root:$g 640" ] && ok "$f is root:$g, mode 640 now" || fail "$f is '$got', not 'root:$g 640'"
 done
+# maiad's work folder, in vscan's group before 1.0.6: clamd could not read
+# what maiad unpacked there
+[ "$(stat -f '%Sg' /var/maiad/tmp)" = clamav ] && ok "/var/maiad/tmp is in the clamav group now" \
+    || fail "/var/maiad/tmp is not in the clamav group: $(stat -f '%Su:%Sg %Lp' /var/maiad/tmp)"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 
@@ -172,8 +180,8 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
 
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
-modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
-    || { fail "the configuration files' owner and mode are not as before:"; modes | sed 's/^/  /'; }
+modes | cmp -s - /tmp/modes.before && ok "the configuration files and /var/maiad/tmp have their owner and mode from before again" \
+    || { fail "the configuration files' or /var/maiad/tmp's owner and mode are not as before:"; modes | sed 's/^/  /'; }
 cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is the earlier version's again" \
     || fail "/usr/local/sbin/maiad is not the earlier version's"
 [ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \

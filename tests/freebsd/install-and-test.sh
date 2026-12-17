@@ -26,6 +26,17 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# maiad's syslog files, and how big they were when the test started: what
+# maiad logs from then on is checked for virus scanners that failed
+maiad_logs_start=/tmp/maiad-logs-at-start
+for f in /var/log/maillog /var/log/maiad.log /var/log/maia/maiad.log; do
+    echo "$f $(wc -c 2>/dev/null <"$f" | tr -d ' ')"
+done >"$maiad_logs_start"
+maiad_logged() {
+    while read -r f n; do
+        [ -f "$f" ] && tail -c "+$((${n:-0} + 1))" "$f"
+    done <"$maiad_logs_start"
+}
 # wait_until SECONDS COMMAND...: try the command once a second.
 wait_until() {
     _limit=$1
@@ -42,6 +53,10 @@ sql() { mysql --batch --skip-column-names maia; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f installers/freebsd-15.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 
 release=$(freebsd-version -u)
 major=${release%%.*}
@@ -202,10 +217,16 @@ send() {
     esac
     return "$_status"
 }
-delivered() { grep -q "^Subject: $1\$" /var/mail/tester 2>/dev/null; }
+# Mail and quarantined copies from an earlier run of this test on this host
+# (the upgrade tests run it more than once) do not count: only what comes
+# after this point.
+mail_from=$(wc -c 2>/dev/null </var/mail/tester | tr -d ' ')
+first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
+new_mail() { tail -c "+$((${mail_from:-0} + 1))" /var/mail/tester 2>/dev/null; }
+delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
-           WHERE m.subject = '$1' AND r.type IN ($2);" | sql | tr -d '[:space:]'
+           WHERE m.subject = '$1' AND r.type IN ($2) AND m.id > ${first_id:-0};" | sql | tr -d '[:space:]'
 }
 caught() { [ "$(quarantined "$1" "$2")" = 1 ]; }
 
@@ -215,7 +236,7 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
-if grep -q '^X-Virus-Scanned\|^X-Spam' /var/mail/tester 2>/dev/null; then
+if new_mail | grep -q '^X-Virus-Scanned\|^X-Spam'; then
     ok "it carries the filter's headers"
 else
     fail "the delivered message has no header from the filter"
@@ -239,10 +260,21 @@ for kind in virus zip-virus rar-virus 7z-virus; do
     fi
 done
 sleep 5
-if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' /var/mail/tester 2>/dev/null; then
+if new_mail | grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test'; then
     fail "spam or a virus was delivered to the mailbox"
 else
     ok "neither spam nor a virus was delivered"
+fi
+# A virus scanner that failed: maiad then goes on to the next, the backup
+# scanner (clamscan) last, which still finds the test viruses, only slowly.
+# clamd has to scan the mail itself.
+scanner_failed=$(maiad_logged | grep -e 'av-scanner FAILED' -e 'ask_av (.*) FAILED' \
+    -e 'all primary virus scanners failed' -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure')
+if [ -n "$scanner_failed" ]; then
+    fail "a virus scanner failed, and maiad went on to the next:"
+    echo "$scanner_failed" | tail -n 5 | cut -c1-240
+else
+    ok "clamd scanned the mail itself: no virus scanner failed"
 fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
@@ -285,6 +317,61 @@ PY
     else
         ok "admin/configtest.php has nothing to complain about"
     fi
+
+    # The PEAR modules, as Composer installed them from
+    # files/composer/composer.lock, in /usr/local/share/maia-mailguard/vendor:
+    # configtest.php says so, and has each module there with its version.
+    rows=$(echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' \
+        | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep -E '^(PEAR|Net_IMAP )')
+    bad=
+    for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
+            Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+        echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad $m"
+    done
+    if ! echo "$rows" | grep -q '^PEAR modules from OK : Composer, in /usr/local/share/maia-mailguard/vendor'; then
+        fail "the PEAR modules do not come from Composer: $(echo "$rows" | grep '^PEAR modules from' | cut -c1-200)"
+    elif [ -n "$bad" ]; then
+        fail "these PEAR modules are not there with their versions:$bad"
+    else
+        ok "the PEAR modules come from Composer, in /usr/local/share/maia-mailguard/vendor, each with its version"
+    fi
+    if grep -q 'lock file is not up to date' /tmp/install.log 2>/dev/null; then
+        fail "files/composer/composer.lock is not up to date with composer.json"
+    fi
+
+    # Mail_mimeDecode as the message viewer uses it, from the web interface's
+    # folder with nothing but autoload.php to find it: a quoted-printable body
+    # (PEAR's release 1.5.6 stops PHP 8 there, with create_function)
+    php_cli=php
+    for p in php php-8.3 php83; do
+        if command -v "$p" >/dev/null 2>&1; then php_cli=$p; break; fi
+    done
+    printf 'Subject: qp\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =3D 1\r\n' >/tmp/qp.eml
+    body=$(cd /usr/local/www/maia-mailguard && "$php_cli" -d include_path=. -r 'require "autoload.php"; require_once "Mail/mimeDecode.php";
+        $m = new Mail_mimeDecode(file_get_contents($argv[1]));
+        $s = $m->decode(array("include_bodies" => true, "decode_bodies" => true, "decode_headers" => false));
+        echo trim($s->body);' /tmp/qp.eml 2>&1)
+    if [ "$body" = "Café = 1" ]; then
+        ok "Mail_mimeDecode decodes a quoted-printable body"
+    else
+        fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
+    fi
+
+    # Maia's IMAP client, as auth_imap() loads it: from Composer's folder, and
+    # a server that can not be reached is a refusal at once, not a hang
+    imap=$(cd /usr/local/www/maia-mailguard && "$php_cli" -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+        $c = new ReflectionClass("Net_IMAP"); echo $c->getFileName(), "\n";
+        $auth_imap_timeout = 5;
+        $i = new Net_IMAP("127.0.0.1", 1);
+        $r = $i->login("someone", "secret", false, false);
+        $i->disconnect();
+        echo is_object($r) ? $r->getMessage() : var_export($r, true), "\n";' 2>/dev/null)
+    case "$imap" in
+        */maia/net-imap/Net/IMAP.php*"could not be reached"*)
+            ok "Maia's IMAP client is the Net_IMAP PHP finds, and refuses a server that is not there" ;;
+        *)
+            fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
+    esac
 fi
 
 if [ "$failures" -gt 0 ]; then

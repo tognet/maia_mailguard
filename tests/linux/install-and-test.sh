@@ -26,6 +26,9 @@ failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
+# when the test started: what maiad logs from then on is checked for virus
+# scanners that failed
+test_started=$(date '+%Y-%m-%d %H:%M:%S')
 # wait_until SECONDS COMMAND...: try the command once a second.
 wait_until() {
     local limit=$1 n=0
@@ -42,6 +45,10 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f installers/debian-12.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 
 if [ $# -gt 0 ]; then
     installer=$1
@@ -244,10 +251,16 @@ send() {
     esac
     return "$status"
 }
-delivered() { grep -q "^Subject: $1\$" "$mailbox" 2>/dev/null; }
+# Mail and quarantined copies from an earlier run of this test on this host
+# (the upgrade tests run it more than once) do not count: only what comes
+# after this point.
+mail_from=$(wc -c 2>/dev/null <"$mailbox" | tr -d ' ')
+first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
+new_mail() { tail -c "+$((${mail_from:-0} + 1))" "$mailbox" 2>/dev/null; }
+delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
-           WHERE m.subject = '$1' AND r.type IN ($2);" | sql | tr -d '[:space:]'
+           WHERE m.subject = '$1' AND r.type IN ($2) AND m.id > ${first_id:-0};" | sql | tr -d '[:space:]'
 }
 caught() { [ "$(quarantined "$1" "$2")" = 1 ]; }
 
@@ -257,7 +270,7 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
-if grep -q '^X-Virus-Scanned\|^X-Spam' "$mailbox" 2>/dev/null; then
+if new_mail | grep -q '^X-Virus-Scanned\|^X-Spam'; then
     ok "it carries the filter's headers"
 else
     fail "the delivered message has no header from the filter"
@@ -283,16 +296,22 @@ for kind in virus zip-virus 7z-virus; do
     fi
 done
 sleep 5
-if grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test' "$mailbox" 2>/dev/null; then
+if new_mail | grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test'; then
     fail "spam or a virus was delivered to the mailbox"
 else
     ok "neither spam nor a virus was delivered"
 fi
-if journalctl --no-pager -q 2>/dev/null | grep -q -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure'; then
-    fail "clamd could not read what maiad gave it, or the scan failed:"
-    journalctl --no-pager -q | grep -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure' | tail -n 5 | cut -c1-240
+# A virus scanner that failed: maiad then goes on to the next, the backup
+# scanner (clamscan) last, which still finds the test viruses, only slowly.
+# clamd has to scan the mail itself.
+scanner_failed=$(journalctl --no-pager -q --since "$test_started" 2>/dev/null |
+    grep -e 'av-scanner FAILED' -e 'ask_av (.*) FAILED' -e 'all primary virus scanners failed' \
+         -e 'ALL VIRUS SCANNERS FAILED' -e 'File path check failure')
+if [ -n "$scanner_failed" ]; then
+    fail "a virus scanner failed, and maiad went on to the next:"
+    echo "$scanner_failed" | tail -n 5 | cut -c1-240
 else
-    ok "clamd read every part maiad gave it"
+    ok "clamd scanned the mail itself: no virus scanner failed"
 fi
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
@@ -332,6 +351,128 @@ if [ "$no_web" != 1 ]; then
     else
         fail "the web interface has neither the mcrypt extension nor phpseclib's mcrypt_compat"
     fi
+
+    # The PEAR modules, as Composer installed them from
+    # files/composer/composer.lock, in /usr/share/maia/vendor: configtest.php
+    # says so, and has each module there with its version, with PEAR's own
+    # registry and PEAR/Config.php moved aside for a moment (the modules
+    # depend on neither).
+    pear_rows() { echo "$1" | tr -d '\n' | sed 's|</tr>|\n|g' | sed -e 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //' | grep -E '^(PEAR|Net_IMAP )'; }
+    # (the registry is in PEAR's metadata_dir where it has one, as on Fedora
+    # and the RHEL family, /var/lib/pear; else in its php_dir)
+    pear_php=$(pear config-get php_dir 2>/dev/null)
+    pear_meta=$(pear config-get metadata_dir 2>/dev/null)
+    [ -n "$pear_meta" ] || pear_meta=$pear_php
+    moved=
+    if [ -n "$pear_php" ] && [ -d "$pear_meta/.registry" ]; then
+        mv "$pear_meta/.registry" "$pear_meta/.registry-maia-test" && moved="$moved $pear_meta/.registry"
+    fi
+    if [ -n "$pear_php" ] && [ -f "$pear_php/PEAR/Config.php" ]; then
+        mv "$pear_php/PEAR/Config.php" "$pear_php/PEAR/Config.php-maia-test" && moved="$moved $pear_php/PEAR/Config.php"
+    fi
+    page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+    for f in $moved; do mv "$f-maia-test" "$f"; done
+    rows=$(pear_rows "$page")
+    bad=
+    for m in PEAR PEAR::Mail_mimeDecode PEAR::Pager PEAR::Net_Socket PEAR::Net_SMTP PEAR::Auth_SASL \
+            Net_IMAP PEAR::Net_POP3 PEAR::Log; do
+        echo "$rows" | grep -q "^$m OK : [0-9]" || bad="$bad
+  $m: $(echo "$rows" | grep "^$m " | head -n 1 | cut -c1-160)"
+    done
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "without PEAR's registry, admin/configtest.php ends in a PHP error"
+    elif ! echo "$rows" | grep -q '^PEAR modules from OK : Composer, in /usr/share/maia/vendor'; then
+        fail "the PEAR modules do not come from Composer: $(echo "$rows" | grep '^PEAR modules from' | cut -c1-200)"
+    elif [ -n "$bad" ]; then
+        fail "these PEAR modules are not there with their versions:$bad"
+    else
+        ok "the PEAR modules come from Composer, in /usr/share/maia/vendor, each with its version"
+    fi
+    if grep -q 'lock file is not up to date' /tmp/install.log 2>/dev/null; then
+        fail "files/composer/composer.lock is not up to date with composer.json"
+    fi
+
+    # Mail_mimeDecode as the message viewer uses it, from the web interface's
+    # folder with nothing but autoload.php to find it: a quoted-printable body
+    # (PEAR's release 1.5.6 stops PHP 8 there, with create_function)
+    printf 'Subject: qp\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=C3=A9 =3D 1\r\n' >/tmp/qp.eml
+    body=$(cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Mail/mimeDecode.php";
+        $m = new Mail_mimeDecode(file_get_contents($argv[1]));
+        $s = $m->decode(array("include_bodies" => true, "decode_bodies" => true, "decode_headers" => false));
+        echo trim($s->body);' /tmp/qp.eml 2>&1)
+    if [ "$body" = "Café = 1" ]; then
+        ok "Mail_mimeDecode decodes a quoted-printable body"
+    else
+        fail "Mail_mimeDecode does not decode a quoted-printable body: $(echo "$body" | head -n 2 | cut -c1-200)"
+    fi
+
+    # Maia's IMAP client, as auth_imap() loads it: from Composer's folder, and
+    # a server that can not be reached is a refusal at once, not a hang
+    imap=$(cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+        $c = new ReflectionClass("Net_IMAP"); echo $c->getFileName(), "\n";
+        $auth_imap_timeout = 5;
+        $i = new Net_IMAP("127.0.0.1", 1);
+        $r = $i->login("someone", "secret", false, false);
+        $i->disconnect();
+        echo is_object($r) ? $r->getMessage() : var_export($r, true), "\n";' 2>/dev/null)
+    case "$imap" in
+        */maia/net-imap/Net/IMAP.php*"could not be reached"*)
+            ok "Maia's IMAP client is the Net_IMAP PHP finds, and refuses a server that is not there" ;;
+        *)
+            fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
+    esac
+
+    # Its defaults, as PEAR's Net_IMAP had them: an IMAP server on this host
+    # that offers no STARTTLS gets the login unencrypted, unless
+    # $auth_imap_allow_plaintext is false (a stand-in server, on port 14143)
+    python3 - <<'PY' &
+import socket, threading
+def serve(c):
+    f = c.makefile("rwb")
+    f.write(b"* OK stand-in IMAP\r\n"); f.flush()
+    for line in f:
+        tag, cmd = (line.decode().strip().split(" ", 1) + [""])[:2]
+        if cmd.upper().startswith("CAPABILITY"):
+            f.write(("* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n%s OK\r\n" % tag).encode())
+        elif cmd.upper().startswith("AUTHENTICATE"):
+            f.write(b"+ \r\n"); f.flush(); f.readline()
+            f.write(("%s OK logged in\r\n" % tag).encode())
+        elif cmd.upper().startswith("LOGOUT"):
+            f.write(("* BYE\r\n%s OK\r\n" % tag).encode()); f.flush(); break
+        else:
+            f.write(("%s OK\r\n" % tag).encode())
+        f.flush()
+    c.close()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 14143)); s.listen(5); s.settimeout(60)
+try:
+    while True:
+        c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+except socket.timeout:
+    pass
+PY
+    imap_server=$!
+    sleep 1
+    imap_login() {
+        (cd /var/www/html/maia && php -d include_path=. -r 'require "autoload.php"; require_once "Net/IMAP.php";
+            if ($argv[1] !== "") { $auth_imap_allow_plaintext = false; }
+            $i = new Net_IMAP("localhost", 14143);
+            $r = $i->login("someone", "secret", false, false);
+            $i->disconnect();
+            echo $r === true ? "logged in" : $r->getMessage();' "$1" 2>/dev/null)
+    }
+    got=$(imap_login "")
+    if [ "$got" = "logged in" ]; then
+        ok "Maia's IMAP client logs in to a server on this host that offers no STARTTLS"
+    else
+        fail "Maia's IMAP client did not log in to a server on this host without STARTTLS: $got"
+    fi
+    got=$(imap_login no-plaintext)
+    case "$got" in
+        *"could not be reached"*) ok "with \$auth_imap_allow_plaintext false, it refuses that server" ;;
+        *) fail "with \$auth_imap_allow_plaintext false, it did not refuse that server: $got" ;;
+    esac
+    kill "$imap_server" 2>/dev/null
 fi
 
 if [ "$failures" -gt 0 ]; then

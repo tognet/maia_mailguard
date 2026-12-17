@@ -36,6 +36,10 @@ wait_until() {
 }
 
 [ -f installers/debian-13-web-only.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 . /etc/os-release
 
 host=web

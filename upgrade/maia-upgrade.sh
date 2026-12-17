@@ -127,6 +127,18 @@ netbsd)
     # pkgsrc's programs, Perl among them
     PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH
     export PATH
+    # Postfix: the one /etc/mailer.conf points the mail programs at, pkgsrc's
+    # (the installer's since 1.0.6) or NetBSD's own, in the base system
+    # (before). pkgsrc's comes first in PATH even where it is installed but
+    # not in use, so postconf and postfix are that one's, by its path.
+    case "$(awk '$1 == "sendmail" { print $2; exit }' /etc/mailer.conf 2>/dev/null)" in
+    /usr/pkg/*) pf_sbin=/usr/pkg/sbin ;;
+    *) pf_sbin=/usr/sbin ;;
+    esac
+    if [ -x "$pf_sbin/postconf" ]; then
+        postconf() { "$pf_sbin/postconf" "$@"; }
+        postfix() { "$pf_sbin/postfix" "$@"; }
+    fi
     ;;
 *)
     fail "no upgrade for $OS"
@@ -484,6 +496,35 @@ tighten() {
             warn "$_f could not be made root:$2, mode 640"
         fi
     done
+}
+
+# clamd_reach: on FreeBSD, maiad's work folder ($TEMPBASE) put in ClamAV's
+# group, where clamd's account cannot read it. FreeBSD gives a new folder its
+# parent's group, and maiad makes its folders readable by their group only,
+# so clamd reads what maiad unpacks there through that group. Installs before
+# 1.0.6 had the folder in maiad's own group, which clamd could not read:
+# every message was scanned by the backup scanner, clamscan, instead.
+clamd_reach() {
+    _cu=$(sed -n 's/^User[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' /usr/local/etc/clamd.conf 2>/dev/null | tail -n 1)
+    [ -n "$_cu" ] || _cu=clamav
+    # no ClamAV here
+    id "$_cu" >/dev/null 2>&1 || return 0
+    _home=$(setting "$conf_dir/maiad.conf" MYHOME)
+    _tb=$(setting "$conf_dir/maiad.conf" TEMPBASE | sed "s|[$]MYHOME|$_home|")
+    [ -n "$_tb" ] || _tb=$_home/tmp
+    [ -d "$_tb" ] || return 0
+    _tg=$(group_of "$_tb")
+    # clamd's account can read it already
+    id -Gn "$_cu" | tr ' ' '\n' | grep -q -x "$_tg" && return 0
+    _cg=$(id -gn "$_cu")
+    make_backup
+    echo "$(mode_of "$_tb") $(owner_of "$_tb") $_tb" >>"$backup/modes.txt"
+    if chgrp "$_cg" "$_tb"; then
+        ok "$_tb is in the $_cg group now: clamd can read the mail maiad unpacks there"
+    else
+        warn "$_tb could not be put in the $_cg group: clamd cannot read the mail maiad"
+        warn "unpacks there, and every message is scanned by clamscan instead"
+    fi
 }
 
 # rollback_start: how rollback.sh starts what ran before the upgrade, and
@@ -1049,6 +1090,11 @@ if [ "$has_web" = 1 ] && [ -n "$web_hold" ]; then
 elif [ "$has_web" = 1 ]; then
     echo "  - the web interface's code in $web_dir is replaced$( [ "$role_web" = 0 ] && echo ' (dormant)')"
 fi
+if [ "$web_check" = 1 ] && [ -z "$web_hold" ] && ! composer_current; then
+    echo "  - the PEAR modules the web interface loads are installed with Composer, from"
+    echo "    files/composer/composer.lock and github.com, in $maia_vendor"
+    composer_tools_here || echo "    (what Composer needs, git and PHP's phar and filter extensions, is installed for it)"
+fi
 if [ -n "$conv_from" ] && [ -z "$web_hold" ]; then
     if [ "$from_package" = 1 ]; then
         echo "  - its web interface is upgraded: this version goes in $web_dir, with a"
@@ -1152,6 +1198,20 @@ if [ "$need_web" = 1 ]; then
     pkg_after
     [ "$from_package" = 1 ] || nothing="Maia is as it was; the packages installed stay"
     web_restart
+fi
+
+# The PEAR modules the web interface loads, with Composer, from this
+# version's files/composer/composer.lock (install_web_packages, above, has
+# installed them when it ran). When that can not be done, the modules PHP
+# has already are used, as before.
+if [ "$web_check" = 1 ] && [ -z "$web_hold" ] && [ "${composer_done:-0}" != 1 ] && ! composer_current; then
+    stage "Installing the PEAR modules with Composer"
+    if ! composer_tools_here; then
+        pkg_guard composer_tools
+        composer_tools
+        pkg_after
+    fi
+    composer_modules || composer_fallback "the PEAR modules PHP has already are used, as before"
 fi
 
 # The web interface is checked again with what was installed; one from
@@ -1428,6 +1488,9 @@ if [ "$has_web" = 1 ] && [ -f "$web_path/config.php" ]; then
     fi
 fi
 
+# maiad's work folder, where clamd cannot read it (FreeBSD; see clamd_reach)
+[ "$OS" = freebsd ] && [ "$has_scanner" = 1 ] && [ -f "$conf_dir/maiad.conf" ] && clamd_reach
+
 [ "$from_legacy" = 1 ] && legacy_service
 
 if [ "$has_scanner" = 1 ] && [ "$OS" = linux ] \
@@ -1551,7 +1614,90 @@ filter_left() {
     warn "this host: what is sent with sendmail, such as cron's mail, waits in its queue."
     echo "Where this host has the web interface alone, take the filter out (the web"
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
-    echo "  postconf -X content_filter && postfix reload"
+    echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
+}
+# imap_left: the web interface checks logins against an IMAP server
+# ($auth_method "imap" in config.php), now with Maia's own IMAP client
+# (files/composer/net-imap). It connects to the server as a login would, and
+# asks with no user name, so no password is sent: when it can not get that
+# far (the server can not be reached, its certificate is not accepted, or
+# config.php refuses a connection that is not encrypted), every IMAP login
+# would fail too, and why is said. Said, not changed: config.php is the
+# site's.
+imap_left() {
+    [ "${has_web:-0}" = 1 ] && [ -f "${web_path:-$web_dir}/config.php" ] || return 0
+    [ "$(setting "${web_path:-$web_dir}/config.php" auth_method)" = imap ] || return 0
+    php_cli || return 0
+    _why=$(cd "${web_path:-$web_dir}" && "$php_bin" -d display_errors=0 -d log_errors=1 -d error_log= -r '
+        require "./autoload.php";
+        @include "./config.php";
+        require_once "Net/IMAP.php";
+        if (!defined("Net_IMAP::MSG_DENIED")) {
+            exit(0);
+        }
+        $imap = new Net_IMAP(isset($auth_imap_host) ? $auth_imap_host : "localhost",
+                             isset($auth_imap_port) ? $auth_imap_port : 143);
+        $r = $imap->login("", "", false, false);
+        $imap->disconnect();
+        exit(is_object($r) && $r->getMessage() !== Net_IMAP::MSG_DENIED ? 1 : 0);' 2>&1)
+    [ $? = 1 ] || return 0
+    echo
+    warn "The web interface checks logins against IMAP with Maia's own IMAP client now,"
+    warn "and it can not log in to the IMAP server config.php names, so every IMAP"
+    warn "login fails:"
+    echo "$_why" | sed -n 's/^.*Maia IMAP authentication/  Maia IMAP authentication/p' | head -n 3
+    echo "Set it right in config.php (its IMAP section, in $cfg_tpl/config.php.tmpl, has"
+    echo "the settings: \$auth_imap_tls_ca_file, \$auth_imap_tls_peer_name and the rest;"
+    echo "docs/upgrade.txt)."
+}
+# clamd_socket_left: clamd's socket is in a group maiad does not keep, and
+# only that group may use it. maiad is started as root and keeps only the
+# groups maiad.conf's $daemon_group names, so it cannot reach clamd, and
+# every message is scanned by the backup scanner, clamscan, instead. The
+# OpenBSD and NetBSD installers before 1.0.6 named _maia alone there. Some
+# also had clamd.conf give the socket to the _maia group, which clamd, as
+# it makes the socket as ClamAV's account, cannot do: it stays in ClamAV's
+# group. Said, not changed: maiad.conf is the site's, clamd.conf ClamAV's.
+clamd_socket_left() {
+    [ "${has_scanner:-0}" = 1 ] || return 0
+    case "$OS" in
+    openbsd) _cc=/etc/clamd.conf; _cr="rcctl restart clamd"; _mr="rcctl restart maiad" ;;
+    netbsd)  _cc=/usr/pkg/etc/clamd.conf; _cr="/etc/rc.d/clamd restart"; _mr="/etc/rc.d/maiad restart" ;;
+    *) return 0 ;;
+    esac
+    [ -f "$_cc" ] && [ -f "$conf_dir/maiad.conf" ] || return 0
+    _sock=$(sed -n 's/^LocalSocket[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' "$_cc" | tail -n 1)
+    _csg=$(sed -n 's/^LocalSocketGroup[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' "$_cc" | tail -n 1)
+    _sm=$(sed -n 's/^LocalSocketMode[[:space:]]\{1,\}\([0-7]*\).*/\1/p' "$_cc" | tail -n 1)
+    # clamd's account's group: the one it can give the socket to
+    _cu=$(sed -n 's/^User[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' "$_cc" | tail -n 1)
+    [ -n "$_cu" ] || { [ "$OS" = openbsd ] && _cu=_clamav || _cu=clamav; }
+    _cg=$(id -gn "$_cu" 2>/dev/null) || return 0
+    # the group and mode the socket has, or else will have
+    if [ -n "$_sock" ] && [ -S "$_sock" ]; then
+        _sg=$(group_of "$_sock"); _sm=$(mode_of "$_sock")
+    else
+        _sg=$_csg
+    fi
+    [ -n "$_sg" ] && [ -n "$_sm" ] || return 0
+    # every account may use it
+    case "$_sm" in *[67]) return 0 ;; esac
+    _dg=$(setting "$conf_dir/maiad.conf" daemon_group)
+    for _g in $(echo "$_dg" | tr ',' ' '); do
+        [ "$_g" = "$_sg" ] && return 0
+    done
+    _first=$(echo "$_dg" | tr ',' ' ' | awk '{print $1}')
+    [ -n "$_first" ] || return 0
+    echo
+    warn "clamd's socket ($_sock) is in the $_sg group, which maiad does not keep: it"
+    warn "runs in the $_dg group alone. It cannot reach clamd, and every message is"
+    warn "scanned by the backup scanner, clamscan, which is much slower."
+    if [ "$_sg" != "$_cg" ] || [ "$_csg" != "$_cg" ]; then
+        echo "clamd makes the socket as $_cu, and can give it to the $_cg group alone:"
+        echo "  perl -pi -e 's/^LocalSocketGroup.*/LocalSocketGroup $_cg/' $_cc && $_cr"
+    fi
+    echo "Have maiad keep the $_cg group too (\$daemon_group in maiad.conf):"
+    echo "  perl -pi -e 's/^\\\$daemon_group\\s*=.*/\\\$daemon_group = \\x27$_first $_cg\\x27;/' $conf_dir/maiad.conf && $_mr"
 }
 say_web_left() {
     if [ -n "$web_held" ]; then
@@ -1570,6 +1716,8 @@ if [ "$backup_made" = 0 ]; then
     ok "nothing needed changing: this host already has this version"
     say_web_left
     filter_left
+    clamd_socket_left
+    imap_left
     if [ -s "$tmp/pending" ]; then
         echo
         warn "These are still waiting for their .pkgnew to be merged in:"
@@ -1611,6 +1759,8 @@ if [ "$web_converted" = 1 ]; then
 fi
 say_web_left
 filter_left
+clamd_socket_left
+imap_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
 if [ "$from_package" = 1 ]; then

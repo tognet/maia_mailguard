@@ -28,26 +28,14 @@ install_web_packages() {
 
   stage "Installing the PEAR modules"
 
-  pear channel-update pear.php.net
-
-  pear install Mail_mimeDecode
-  pear install Pager
-  pear install Net_Socket
-  pear install Net_SMTP
-  pear install Auth_SASL
-  pear install Log-1.13.3
-  #pear install Image_Color
-  #pear install Image_Canvas-0.3.5
-  #pear install Image_Graph-0.8.0
-  pear install Numbers_Roman
-  pear install Numbers_Words-0.18.2
-  pear list
+  # with Composer, from files/composer/composer.lock; when that can not be
+  # done, from files/pear, without the network (pear_modules, in
+  # installer-lib.sh)
+  pear_modules Mail_mimeDecode Pager Net_Socket Net_SMTP Auth_SASL Log-1.13.3 Numbers_Roman Numbers_Words-0.18.2
 
   # install html purifier separately -
   tar -C /var -xvf files/htmlpurifier-4.18.0.tar.gz
   [ -e /var/htmlpurifier ] || ln -s /var/htmlpurifier-4.18.0 /var/htmlpurifier
   chown -R root:root /var/htmlpurifier*
 
-  stage "Fixing up Mail_mimeDecode"
-  fixup-Mail_mimeDecode.sh
 }
