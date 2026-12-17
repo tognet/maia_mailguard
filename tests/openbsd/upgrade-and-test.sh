@@ -140,6 +140,12 @@ i=0
 while [ $i -lt 60 ] && ! rcctl check maiad >/dev/null 2>&1; do sleep 2; i=$((i + 2)); done
 rcctl check maiad >/dev/null 2>&1 && ok "maiad runs again" || fail "maiad does not run after its restart"
 
+# The install has the 25 MB limits of a new one, maiad's and Postfix's: the
+# upgrade says nothing about them
+grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/upgrade.log \
+    && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
+    || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 

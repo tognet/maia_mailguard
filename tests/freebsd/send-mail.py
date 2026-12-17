@@ -10,6 +10,9 @@
   --kind rar-virus  the same in a RAR archive (needs the "rar" program)
   --kind 7z-virus   the same in a 7z archive (needs 7zz, 7z or 7za)
 
+  --size BYTES      makes the message about BYTES long, with an attachment of
+                    random bytes (base64) added
+
 Exit status: 0 sent and accepted, 1 not accepted, 3 the archive could not be
 made because its program is not installed.
 """
@@ -53,6 +56,7 @@ def main():
     parser.add_argument("--kind", default="clean",
                         choices=("clean", "spam", "virus", "zip-virus", "rar-virus", "7z-virus"))
     parser.add_argument("--subject", default="Maia test")
+    parser.add_argument("--size", type=int, default=0)
     args = parser.parse_args()
 
     message = EmailMessage()
@@ -82,6 +86,13 @@ def main():
             print(f"no program to make {name}", file=sys.stderr)
             return 3
         message.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+
+    # padding to --size bytes or a little more: base64 takes 4 bytes for 3,
+    # in lines of 76 and their line ends
+    missing = args.size - len(message.as_bytes())
+    if missing > 0:
+        message.add_attachment(os.urandom(missing * 3 * 76 // (4 * 77) + 1024), maintype="application",
+                               subtype="octet-stream", filename="padding.bin")
 
     try:
         with smtplib.SMTP(args.host, args.port, timeout=120) as smtp:
