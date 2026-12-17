@@ -106,6 +106,11 @@ else
 fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
+# NetBSD's own Postfix is the one in use here (as before 1.0.6, above): the
+# note on running pkgsrc's postconf and the rest by their path is not for it
+grep -q '/usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p' /tmp/upgrade.log \
+    && fail "the upgrade says to run pkgsrc's postconf by its path, with NetBSD's own Postfix in use" \
+    || ok "with NetBSD's own Postfix in use, the upgrade does not point at pkgsrc's postconf"
 
 note "the roles it found"
 for role in scan web; do

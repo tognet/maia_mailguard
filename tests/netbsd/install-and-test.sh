@@ -94,6 +94,11 @@ echo "--- end of the installer's output"
 # pkgsrc's clamd script, told to restart a clamd that is not running
 grep -q '^usage: kill' /tmp/install.log && fail "the installer's output has a kill usage message (clamd's restart)" \
     || ok "no kill usage message in the installer's output"
+# root's PATH finds NetBSD's own postconf first: the installer says to run
+# pkgsrc's by its path
+grep -q '/usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p' /tmp/install.log \
+    && ok "the installer says to run pkgsrc's postconf, postqueue and postfix by their path" \
+    || fail "the installer does not say to run pkgsrc's postconf and the rest by their path"
 fi
 
 note "what the installer left behind"
