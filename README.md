@@ -62,7 +62,7 @@ The install scripts are simple-minded sequences of shell commands which save tim
 
 Contributed scripts for additional distros/platforms are welcome.
 
-POP3 and IMAP authentication ("pop3" and "imap" in config.php) have been tested and work in this fork under PHP 8. This replaces the remark in the older README below that authentication mechanisms other than "internal" are probably broken. IMAP authentication needs PEAR Net_IMAP 1.1.4 or later, which configtest.php checks for. The other methods (ldap, exchange, sql) have not been retested.
+POP3 and IMAP authentication ("pop3" and "imap" in config.php) have been tested and work in this fork under PHP 8. This replaces the remark in the older README below that authentication mechanisms other than "internal" are probably broken. IMAP authentication uses Maia's own IMAP client (files/composer/net-imap) in place of PEAR's Net_IMAP, whose releases either cannot connect under PHP 8 or can hang when a STARTTLS handshake fails. It checks the mail server's certificate and sends no password over a connection that is not encrypted, unless config.php allows it: the settings are in config.php's IMAP section. The other methods (ldap, exchange, sql) have not been retested.
 
 
 -- 
