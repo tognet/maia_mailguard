@@ -159,6 +159,17 @@ done
     || fail "/var/maiad/tmp is not in the clamav group: $(stat -f '%Su:%Sg %Lp' /var/maiad/tmp)"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+# maiad's size limit, 1 MB on an install from before 1.0.6, is below
+# Postfix's own, 10 MB: said at the end of the upgrade, and left as it is,
+# as is Postfix's
+grep -q 'maiad up to 1000000: those in between are bounced' /tmp/upgrade.log \
+    && ok "the upgrade says maiad's size limit, 1 MB, is below Postfix's" \
+    || fail "the upgrade does not say maiad's size limit, 1 MB, is below Postfix's"
+size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | mysql --batch --skip-column-names maia | tr -d '[:space:]')
+[ "$size" = 1000000 ] && ok "maia_config.size_limit is left at 1000000" \
+    || fail "maia_config.size_limit is $size, not 1000000 as before"
+[ -z "$(postconf -n message_size_limit)" ] && ok "Postfix's message_size_limit is left as it was, unset" \
+    || fail "the upgrade set Postfix's message_size_limit: $(postconf -n message_size_limit)"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"

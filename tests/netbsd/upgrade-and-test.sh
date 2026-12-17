@@ -176,6 +176,12 @@ i=0
 while [ $i -lt 60 ] && ! kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null; do sleep 2; i=$((i + 2)); done
 kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null && ok "maiad runs again" || fail "maiad does not run after its restart"
 
+# The install has the 25 MB limits of a new one, maiad's and Postfix's: the
+# upgrade says nothing about them
+grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/upgrade.log \
+    && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
+    || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 # maiad and the scripts the upgrade put in place point at pkgsrc's Perl too
