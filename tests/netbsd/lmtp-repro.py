@@ -100,9 +100,9 @@ def main():
                 code, resp = smtp.data(data)
             qid = resp.decode().split("queued as ")[-1].strip() if code == 250 else None
         except Exception as e:
-            results.append((kind, len(data), "SMTP error: %s" % e)); continue
+            results.append((kind, len(data), "SMTP error: %s" % e)); print("%-18s %9d  %s" % results[-1], flush=True); continue
         if not qid:
-            results.append((kind, len(data), "not queued: %s %s" % (code, resp))); continue
+            results.append((kind, len(data), "not queued: %s %s" % (code, resp))); print("%-18s %9d  %s" % results[-1], flush=True); continue
         status = "no LMTP result within 300 s"
         while time.time() - t0 < 300:
             with open(log, "rb") as f:
