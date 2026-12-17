@@ -27,6 +27,10 @@ theme_file=themes/ocean_surf/templates/login.tpl
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f "$installer" ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+
+# The PEAR modules must come from Composer, not files/pear: a system where
+# Composer does not work shows here (composer_fallback, in installer-lib.sh).
+export MAIA_COMPOSER_REQUIRED=1
 release=$(uname -r)
 
 note "a fresh install, tested"
