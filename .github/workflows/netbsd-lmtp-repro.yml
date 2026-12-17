@@ -1,0 +1,36 @@
+name: netbsd-lmtp-repro
+# Scratch: tests/netbsd/lmtp-repro.sh after the NetBSD install test
+on:
+  push:
+    branches: [netbsd-lmtp-repro]
+permissions:
+  contents: read
+jobs:
+  repro:
+    name: NetBSD ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['11.1', '10.2']
+    steps:
+      - uses: actions/checkout@v5
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || true
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then exit 0; fi
+            sleep 30
+          done
+          exit 1
+      - name: Install, then the LMTP reproduction
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: |
+            /usr/sbin/pkg_add python313
+          run: |
+            sh tests/netbsd/install-and-test.sh > /tmp/install-test.log 2>&1; echo "install test exit $?"; tail -n 15 /tmp/install-test.log
+            sh tests/netbsd/lmtp-repro.sh
