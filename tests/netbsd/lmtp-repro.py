@@ -75,11 +75,14 @@ def messages(to, rnd_label):
     m = base(s("spammy urls"), to)
     m.set_content("Cheap meds, act now! " + " ".join("http://spam%d.example.biz/buy?x=%d" % (i, i) for i in range(150)) + "\n" + wrapped(3000)); yield "spammy-urls", m
 
+EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 def sized(to, rnd_label, targets):
     for t in targets:
         m = base("repro %s %d bytes" % (rnd_label, t), to)
-        m.set_content(wrapped(t - 700), cte="7bit")
-        yield "text-%d" % t, m
+        m.set_content(wrapped(t - 1200), cte="7bit")
+        if rnd_label.startswith("virus"):
+            m.add_attachment(EICAR.encode(), "application", "octet-stream", filename="eicar.com")
+        yield "%s-%d" % ("virus" if rnd_label.startswith("virus") else "text", t), m
 
 def main():
     rnd_label, to = sys.argv[1], sys.argv[2]
@@ -87,7 +90,7 @@ def main():
     log = "/var/log/maillog"
     results = []
     gen = messages(to, rnd_label) if mode == "mix" else \
-        sized(to, rnd_label, [15000000, 16000000, 16400000, 16700000, 16900000, 17500000, 30000000])
+        sized(to, rnd_label, [1000000, 15000000, 16000000, 16400000, 16600000, 16700000])
     for kind, msg in gen:
         data = msg.as_bytes()
         start = os.path.getsize(log)
