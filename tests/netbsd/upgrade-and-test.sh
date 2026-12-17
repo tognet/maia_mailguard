@@ -106,6 +106,9 @@ else
 fi
 cat /tmp/upgrade.log
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
+grep -q '/usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p' /tmp/upgrade.log \
+    && ok "the upgrade says to run pkgsrc's postconf, postqueue and postfix by their path" \
+    || fail "the upgrade does not say to run pkgsrc's postconf and the rest by their path"
 
 note "the roles it found"
 for role in scan web; do
