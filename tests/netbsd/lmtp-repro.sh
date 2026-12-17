@@ -31,17 +31,20 @@ report() {
     grep 'lost connection with 127.0.0.1\[127.0.0.1\] while' /var/log/maillog | tail -n 5 | cut -c1-300
     echo "=== processes that died on a signal"
     grep -i 'exited on signal' /var/log/messages | tail -n 10
-    echo "=== maiad.log: what looks like trouble"
-    grep -i -E 'die[ds]? |panic|out of memory|error|fail|abort|signal|TROUBLE|exit|warn' /var/log/maia/maiad.log \
+    echo "=== maiad in maillog: what looks like trouble"
+    grep -E 'maiad|perl' /var/log/maillog | grep -i -E 'die[ds]? |panic|out of memory|error|fail|abort|signal|TROUBLE|exit|warn|child' \
         | grep -v -e 'bounce_killed' | tail -n 60 | cut -c1-300
 }
 
+echo "=== maiad's size limit raised to 20 MB, so big messages are scanned"
+mariadb maia -e "UPDATE maia_config SET size_limit = 20000000;"
+/etc/rc.d/maiad stop; sleep 3; /etc/rc.d/maiad start; sleep 10
 echo "=== round 1: the database as installed"
 "$python" tests/netbsd/lmtp-repro.py db-local "$to"
 report db-local
 
 echo "=== round 2: the database over TCP, to this host's network address"
-ip=$(ifconfig -a | awk '/inet / && $2 != "127.0.0.1" { print $2; exit }')
+ip=$(ifconfig -a | awk '/inet / && $2 !~ /^127\./ { sub("/.*", "", $2); print $2; exit }')
 user=$(perl -ne "print \$1 if /lookup_sql_dsn.*?\['[^']*',\s*'([^']*)'/" "$conf")
 pw=$(perl -ne "print \$1 if /lookup_sql_dsn.*?\['[^']*',\s*'[^']*',\s*'([^']*)'/" "$conf")
 echo "network address $ip, database user $user"

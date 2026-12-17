@@ -2,7 +2,7 @@
 """Scratch: sends a set of real-world-like messages through Postfix to maiad,
 one at a time, and reports what Postfix's LMTP client logged for each
 (sent, deferred, lost connection). Usage: lmtp-repro.py ROUND RECIPIENT"""
-import io, os, random, smtplib, sys, tarfile, time, zipfile
+import io, os, random, smtplib, subprocess, sys, tarfile, time, zipfile
 from email.message import EmailMessage
 from email.headerregistry import Address
 
@@ -106,6 +106,9 @@ def main():
             time.sleep(1)
         results.append((kind, len(data), "%s (%.0f s)" % (status, time.time() - t0)))
         print("%-18s %9d  %s" % results[-1], flush=True)
+        ps = subprocess.run(["ps", "-axo", "pid,rss,vsz,command"], capture_output=True, text=True).stdout
+        kids = [l.split()[:3] for l in ps.splitlines() if "maiad (ch" in l]
+        print("    children (pid rss vsz, KB): %s" % "  ".join("/".join(k) for k in kids), flush=True)
     bad = [r for r in results if not r[2].startswith("sent")]
     print("ROUND %s: %d of %d not sent" % (rnd_label, len(bad), len(results)))
 
