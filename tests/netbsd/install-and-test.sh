@@ -195,9 +195,9 @@ note "configtest.pl, as _maia"
 su -m _maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
-# (Razor2 is not packaged for NetBSD; SpamAssassin needs it only for its
-# Razor checks: netbsd/scripts/scanner-packages.sh)
-if [ "$status" = 0 ] && ! grep -v '^Razor2::Client::Agent ' /tmp/configtest.log | grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED'; then
+# (Razor2 too, which the installer builds from CPAN: pkgsrc has no package
+# of it, netbsd/scripts/scanner-packages.sh)
+if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
     ok "configtest.pl has nothing to complain about"
 else
     fail "configtest.pl (status $status) reports problems, above"
@@ -206,6 +206,18 @@ if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
 else
     fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# The installer keeps main.cf and master.cf as they were, before its
+# changes
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    for f in main.cf master.cf; do
+        if ls /usr/pkg/etc/postfix/$f-save-* >/dev/null 2>&1; then
+            ok "/usr/pkg/etc/postfix/$f as it was is saved ($(ls /usr/pkg/etc/postfix/$f-save-* | head -n 1))"
+        else
+            fail "the installer saved no copy of /usr/pkg/etc/postfix/$f before changing it"
+        fi
+    done
 fi
 
 # A new install takes messages of up to 25 MB: Postfix, maiad
@@ -370,6 +382,16 @@ if [ "$no_web" != 1 ]; then
     else
         ok "admin/configtest.php has nothing to complain about"
     fi
+    # gd, for the statistics charts: pkgsrc's needs the X libraries of the
+    # xbase set, which the installer adds (netbsd/scripts/web-packages.sh)
+    if echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' | sed -e 's/<[^>]*>/ /g' \
+            | tr -s ' ' | sed 's/^ //' | grep -q '^gd graphics library OK'; then
+        ok "configtest.php finds the gd graphics library OK"
+    else
+        fail "configtest.php does not find the gd graphics library OK"
+    fi
+    [ -e /usr/X11R7/lib/libfreetype.so ] && ok "the X libraries (xbase) are in /usr/X11R7" \
+        || fail "the X libraries (xbase) are not in /usr/X11R7"
 
     # The PEAR modules, as Composer installed them from
     # files/composer/composer.lock, in /var/lib/maia/vendor:
