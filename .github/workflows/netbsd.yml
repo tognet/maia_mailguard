@@ -43,6 +43,13 @@ on:
 permissions:
   contents: read
 
+# Since 2026-12-18 cdn.NetBSD.org refuses the VMs' connections, by IPv4 too,
+# while the runner reaches it: the installer and the tests take pkgsrc's
+# packages and the release's sets from ftp.NetBSD.org instead
+# (netbsd/scripts/packages-lib.sh)
+env:
+  MAIA_NETBSD_MIRROR: https://ftp.NetBSD.org
+
 concurrency:
   group: netbsd-${{ github.ref }}
   cancel-in-progress: true
@@ -72,26 +79,14 @@ jobs:
           done
           exit 1
 
-      # cdn.NetBSD.org by its IPv4 address, in the VM's /etc/hosts: since
-      # 2026-12-18 the VMs got "Connection refused" from it for every
-      # package, while the runner reached it over IPv4 (the VM has no IPv6
-      # route out, it seems)
-      - name: cdn.NetBSD.org's IPv4 address
-        run: |
-          v4=$(getent ahostsv4 cdn.NetBSD.org | awk 'NR == 1 { print $1 }')
-          echo "cdn.NetBSD.org: $v4"
-          echo "CDN_V4=$v4" >>"$GITHUB_ENV"
-
       - name: Install on a fresh NetBSD, then send mail through it
         uses: vmactions/netbsd-vm@v1
         with:
           release: ${{ matrix.release }}
           copyback: false
-          envs: 'CDN_V4'
+          envs: 'MAIA_NETBSD_MIRROR'
           prepare: |
-            getent hosts cdn.NetBSD.org || true
-            [ -n "$CDN_V4" ] && echo "$CDN_V4 cdn.NetBSD.org cdn.netbsd.org" >>/etc/hosts
-            /usr/sbin/pkg_add python313
+            PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
           run: |
             sh tests/netbsd/install-and-test.sh
 
@@ -119,25 +114,13 @@ jobs:
           done
           exit 1
 
-      # cdn.NetBSD.org by its IPv4 address, in the VM's /etc/hosts: since
-      # 2026-12-18 the VMs got "Connection refused" from it for every
-      # package, while the runner reached it over IPv4 (the VM has no IPv6
-      # route out, it seems)
-      - name: cdn.NetBSD.org's IPv4 address
-        run: |
-          v4=$(getent ahostsv4 cdn.NetBSD.org | awk 'NR == 1 { print $1 }')
-          echo "cdn.NetBSD.org: $v4"
-          echo "CDN_V4=$v4" >>"$GITHUB_ENV"
-
       - name: Install, change, upgrade, and test the upgrade
         uses: vmactions/netbsd-vm@v1
         with:
           release: ${{ matrix.release }}
           copyback: false
-          envs: 'CDN_V4'
+          envs: 'MAIA_NETBSD_MIRROR'
           prepare: |
-            getent hosts cdn.NetBSD.org || true
-            [ -n "$CDN_V4" ] && echo "$CDN_V4 cdn.NetBSD.org cdn.netbsd.org" >>/etc/hosts
-            /usr/sbin/pkg_add python313
+            PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
           run: |
             sh tests/netbsd/upgrade-and-test.sh
