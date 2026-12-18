@@ -9,6 +9,10 @@
   --kind zip-virus  the EICAR test file in a ZIP archive
   --kind rar-virus  the same in a RAR archive (needs the "rar" program)
   --kind 7z-virus   the same in a 7z archive (needs 7zz, 7z or 7za)
+  --kind utf8       a plain message with UTF-8 text (curly quotes),
+                    quoted-printable, as most mail has: bytes over 0x7f that
+                    C code passing them to ctype(3) as negative chars
+                    crashes on, on NetBSD 11
 
   --size BYTES      makes the message about BYTES long, with an attachment of
                     random bytes (base64) added
@@ -54,7 +58,7 @@ def main():
     parser.add_argument("--from", dest="sender", default="sender@example.net")
     parser.add_argument("--to", required=True)
     parser.add_argument("--kind", default="clean",
-                        choices=("clean", "spam", "virus", "zip-virus", "rar-virus", "7z-virus"))
+                        choices=("clean", "spam", "virus", "zip-virus", "rar-virus", "7z-virus", "utf8"))
     parser.add_argument("--subject", default="Maia test")
     parser.add_argument("--size", type=int, default=0)
     args = parser.parse_args()
@@ -66,7 +70,11 @@ def main():
     body = "This is a test message for Maia Mailguard.\n"
     if args.kind == "spam":
         body += "\n" + GTUBE + "\n"
-    message.set_content(body)
+    if args.kind == "utf8":
+        body += "It\u2019s \u201cquoted\u201d, caf\u00e9, na\u00efve, \u2026 and \u00a0spaced.\n"
+        message.set_content(body, cte="quoted-printable")
+    else:
+        message.set_content(body)
 
     attachment = None
     if args.kind == "virus":

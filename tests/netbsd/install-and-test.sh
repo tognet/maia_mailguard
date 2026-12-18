@@ -303,6 +303,16 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
+# UTF-8 text, quoted-printable: Convert::UUlib, which maiad scans every
+# text part with, passes its bytes over 0x7f to tolower() as negative chars,
+# which NetBSD 11 crashes on (ctype(3)) unless LIBC_ALLOWCTYPEABUSE is set,
+# as netbsd/etc/maiad.rc does
+send utf8 "Maia UTF-8 test"
+if wait_until 240 delivered "Maia UTF-8 test"; then
+    ok "the message with UTF-8 text went through the filter and into the mailbox"
+else
+    fail "the message with UTF-8 text did not arrive in the mailbox: $(grep 'exited on signal' /var/log/messages | tail -n 2 | tr '\n' ' ')"
+fi
 if new_mail | grep -q -e '^X-Virus-Scanned' -e '^X-Spam'; then
     ok "it carries the filter's headers"
 else
