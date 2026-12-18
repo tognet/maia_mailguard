@@ -174,6 +174,14 @@ fi
 if wait_until 300 test -S /var/clamav/clamd.sock; then ok "clamd is listening"; else fail "clamd did not start"; fi
 /etc/rc.d/maiad restart >/dev/null 2>&1
 if /etc/rc.d/maiad status >/dev/null 2>&1; then ok "its rc.d script finds maiad running"; else fail "its rc.d script does not find maiad running"; fi
+# its rc.d script raises NetBSD's limits for it (netbsd/etc/maiad.rc)
+mpid=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+dsz=$(sysctl -n "proc.$mpid.rlimit.datasize.soft" 2>/dev/null)
+nof=$(sysctl -n "proc.$mpid.rlimit.descriptors.soft" 2>/dev/null)
+[ "$dsz" = 2147483648 ] && ok "maiad may use 2 GB of data (datasize)" \
+    || fail "maiad's datasize limit is ${dsz:-unknown}, not 2147483648"
+[ "$nof" = 4096 ] && ok "maiad may open 4096 files" \
+    || fail "maiad's open files limit is ${nof:-unknown}, not 4096"
 
 note "services"
 ports="25 10024 10025"
