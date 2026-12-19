@@ -26,6 +26,7 @@ on:
       - 'linux/cfg_tpl/config.php.tmpl'
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
       - '.github/workflows/copies.yml'
   push:
     branches: [maiad-hardening]
@@ -43,6 +44,7 @@ on:
       - 'linux/cfg_tpl/config.php.tmpl'
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
 
@@ -62,3 +64,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Compare the copies
         run: tests/check-copies.sh
+      # the installer's check that a database on another server can be
+      # reached (installer-lib.sh, the same in each copy), without one
+      - name: The installer's database check
+        run: |
+          sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
+          sh tests/db-reachable.sh
