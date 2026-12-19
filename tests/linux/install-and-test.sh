@@ -544,7 +544,11 @@ note "warnings"
 journalctl --no-pager -q --since "$test_started" >/tmp/maillog-test.txt 2>/dev/null
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
 [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
-if sh tests/warnings.sh "$installer" "$@"; then
+# an upgraded install is named so (debian-12-upgraded): what only the upgrade
+# leaves is listed for it alone
+platform="$installer"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && platform=$platform-upgraded
+if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"

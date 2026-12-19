@@ -7,3 +7,34 @@
 #
 # A warning that is not here fails the test. Before adding one, make sure it
 # is not something to fix.
+
+# The test machines and containers, not Maia
+freebsd-*,netbsd-*	install	^AH00557: httpd: apr_sockaddr_info_get\(\) failed for (freebsd|netbsd)$	the CI machine's own host name is in no DNS or /etc/hosts; Apache falls back to 127.0.0.1
+netbsd-*	install	\[Warning\] failed to retrieve the MAC address$	MariaDB finds no network card's address in the CI machine; it uses one only to make unique IDs
+debian-*,ubuntu-*	install	^WARNING: /etc/aliases exists, but does not have a root alias\.$	the container image's /etc/aliases has no root alias; Postfix's package says so
+debian-*,ubuntu-*	*	^debconf: delaying package configuration, since apt-utils is not installed$	the container image has no apt-utils
+ubuntu-*	install	^update-alternatives: warning: skip creation of /usr/share/man/	Ubuntu's container image leaves out manual pages
+ubuntu-*	install	^info: The home dir /nonexistent you specified can't be accessed	adduser's note for a package's own system account, which has no home on purpose
+almalinux-*,rocky-*,centos-*,rhel-*,fedora	install	^warning: /etc/adjtime created as /etc/adjtime\.rpmnew$	the container image's own /etc/adjtime, which util-linux leaves as it is
+centos-*	install	^warning: Certificate [0-9A-F]+:$	EPEL's signing key: CentOS Stream 10's crypto policy rejects one of its SHA-1 signatures and imports the key all the same
+
+# What other software says, as it should
+*	install	^WARNING: Clamd was NOT notified: Can't connect to clamd through 	freshclam runs first, to fetch the signatures clamd needs before it can start
+almalinux-*,rocky-*,centos-*,rhel-*,fedora	install	^WARNING: (Your ClamAV installation is OUTDATED!|Local version: .* Recommended version: |Incremental update failed, trying to download daily\.cvd|downloadFile: file not found: https://database\.clamav\.net/daily-[0-9]+\.cdiff|downloadPatch: Can't download daily-[0-9]+\.cdiff from )	EPEL's ClamAV can be a release behind ClamAV's newest; freshclam fetches the whole daily file when a patch is missing
+openbsd-*	install	^useradd: Warning: home directory `/var/db/spamassassin' doesn't exist, and -m was not specified$	SpamAssassin's package makes its account before the folder it then makes
+arch	install	^PHP Warning:  Private methods cannot be final as they are never overridden by other classes in .*/install-pear-nozlib-[0-9.]+\.phar on line [0-9]+$	PEAR's own installer, written for an older PHP
+arch	install	^warning: pear/PEAR dependency package "pear/(Archive_Tar|Structures_Graph)" installed version [0-9.]+ is not the recommended version [0-9.]+$	PEAR's installer brings newer versions of these than PEAR names
+arch	install	^WARNING: channel "pecl\.php\.net" has updated its protocols, use "pecl channel-update pecl\.php\.net" to update$	the channel file PEAR's installer leaves; pecl builds mcrypt from it all the same
+arch	install	^shtool:echo:Warning: unable to determine terminal sequence for bold mode$	pecl builds mcrypt with no terminal
+
+# What the upgrade tests set up on purpose, and the upgrade explains
+*	upgrade	^warning: Kept as they are, with this version beside them as \.pkgnew:$	the upgrade tests change these files first, as a site would; the upgrade keeps the site's
+*	upgrade	^warning: (Postfix here takes messages of up to [0-9]+ bytes \(message_size_limit\),|maiad up to [0-9]+: those in between are bounced \(oversize_policy\)\.)$	the earlier version's limits (10 MB for Postfix, 1 MB for maiad), which the upgrade keeps and says how to match
+openbsd-*,netbsd-*	upgrade	^warning: (clamd's socket \(.*\) is in the _?clamav group, which maiad does not keep: it|runs in the _maia group alone\. It cannot reach clamd, and every message is|scanned by the backup scanner, clamscan, which is much slower\.)$	the upgrade tests set clamd's socket group as the installers before 1.0.6 did; the upgrade says how to fix it
+debian-*	upgrade	^warning: (This is a big change: Maia here is laid out as before 1\.05, and moves to|where 1\.05 keeps it\. A link is left at each old place, so that paths in the|configuration, cron jobs and your own scripts keep working:)$	a host laid out as before 1.05: the upgrade says what moves
+debian-*	upgrade	^(warning: This version needs what is missing here:|the web interface: .+: Not installed\.|Text::CSV +: +N/A : NOT INSTALLED \(required by maiadbtool\.pl\)|maiadbtool\.pl needs Text::CSV, which is not installed\.)$	the host from before 1.05 lacks what this version needs: the upgrade lists it and installs it first
+debian-*	upgrade	^warning: (maiadbtool\.pl needs a Perl module that is missing\. The upgrade installs the|missing packages first \(under "What the upgrade does", below\), then checks the|database's layout, before anything else changes\.)$	the host from before 1.05 has no Text::CSV: the upgrade installs it before it checks the database
+freebsd-*	upgrade	^(warning: This is a big change: Maia here is maia-1\.0\.4_[0-9]+, from the FreeBSD package\.|warning: These packages are locked \(pkg lock\), and pkg install would not go on with them locked:|- It depends on packages that are not installed: postgresql[0-9]+-client\.)$	Maia 1.0.4 from the FreeBSD package: the upgrade says what it does with it, and with the packages locked for it
+
+# An upgraded install
+*-upgraded	configtest.pl	^GeoIP2::Database::Reader +: +N/A : NOT INSTALLED 	new in 1.0.6, for SpamAssassin's optional RelayCountry plugin: the installers install it, the upgrade, which installs only what is required, says it is missing

@@ -486,7 +486,11 @@ set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html
 # pkgin's "pkg_install warnings: N" are in its error log
 [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] \
     || set -- install:/tmp/install.log install:/var/db/pkgin/pkg_install-err.log "$@"
-if sh tests/warnings.sh "netbsd-$release" "$@"; then
+# an upgraded install is named so (debian-12-upgraded): what only the upgrade
+# leaves is listed for it alone
+platform="netbsd-$release"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && platform=$platform-upgraded
+if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"

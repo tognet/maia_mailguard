@@ -443,7 +443,11 @@ note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
 [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
-if sh tests/warnings.sh "freebsd-${release%%-*}" "$@"; then
+# an upgraded install is named so (debian-12-upgraded): what only the upgrade
+# leaves is listed for it alone
+platform="freebsd-${release%%-*}"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && platform=$platform-upgraded
+if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
