@@ -58,8 +58,11 @@ echo
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
 
-# set selinux to warn mode
-setenforce 0
+# set selinux to warn mode (where there is SELinux: a container, say, has
+# no setenforce)
+if command -v setenforce >/dev/null 2>&1; then
+  setenforce 0
+fi
 
 stage "Installing the base packages"
 # basic dependencies - 
@@ -134,7 +137,6 @@ mkdir -p /var/log/clamav
 chmod 775 /var/lib/clamav/
 
 mkdir -p  /var/lib/maia/tmp
-mkdir -p  /var/lib/maia/db
 mkdir -p  /var/lib/maia/scripts
 mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
@@ -144,7 +146,6 @@ install -o root -g root -m 755 ${OS}/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
 cp -r ${OS}/maia_scripts/* /var/lib/maia/scripts/
 cp -r maia_templates/* /var/lib/maia/templates/
-chown -R maia:maia /var/lib/maia/db
 chown -R maia:virusgroup /var/lib/maia/tmp
 chmod 2775 /var/lib/maia/tmp
 
@@ -159,7 +160,10 @@ yum install -y arc
 yum install -y arj
 yum install -y cpio
 yum install -y lzop
-yum install -y pax
+# No pax: Fedora's package leaves it as /usr/bin/opax, as its post-install
+# script never makes the pax link (it hands alternatives a stray argument and
+# fails). maiad does without it, as on RHEL: tar archives are read with
+# Archive::Tar, cpio and rpm archives are unpacked with 7-Zip.
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
 yum install -y 7zip || yum install -y p7zip p7zip-plugins || warn "7-Zip not found"
 
@@ -194,20 +198,20 @@ if [ $DB_INST -eq 1 ]; then
   # rows as large as the messages maiad keeps (installer-lib.sh)
   db_packet_conf /etc/my.cnf.d/maia.cnf
   systemctl start mariadb.service
-  mysqladmin create maia
+  db_admin create maia
   maia-grants.sh
   status=$?
   if [ $status -ne 0 ]; then
     fail "problem granting maia privileges - db needs attention"
     needs_attention
   fi
-  mysql maia < files/maia-mysql-linux.sql 
+  db_client maia < files/maia-mysql-linux.sql 
   status=$?
   if [ $status -ne 0 ]; then
     fail "problem importing maia schema - db needs attention"
     needs_attention
   fi
-  db_packet_check mysql
+  db_packet_check db_client
 fi
 
 ok "stage 1 complete"

@@ -30,7 +30,7 @@
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
   pkgin_all spamassassin \
-    p5-Archive-Zip p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
+    p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-postgresql \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
     p5-Encode-Detect p5-GeoIP2 p5-HTML-Parser p5-IO-Multiplex p5-IO-Socket-INET6 \
@@ -46,8 +46,11 @@ install_scanner_packages() {
   stage "Installing maiad's helper programs"
   # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip).
   # (Not rar: pkgsrc's is RARLAB's Linux program, which would bring Linux
-  # emulation with it; unrar unpacks RAR archives.)
-  pkgin_all 7-zip arc arj cabextract lha lzop nomarch ripole rpm2cpio \
+  # emulation with it; unrar unpacks RAR archives. Not lha: its license
+  # keeps its binary package off NetBSD's servers, and 7-Zip unpacks LHA
+  # archives. Not ripole: pkgsrc has none; ClamAV reads the objects in Word
+  # documents itself.)
+  pkgin_all 7-zip arc arj cabextract lzop nomarch rpm2cpio \
     unarj unrar unzoo zoo
 
   stage "Installing ClamAV"

@@ -12,7 +12,7 @@
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
   pkg install -y p5-Template-Toolkit p5-Archive-Zip \
-    p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
+    p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime \
     p5-Digest-SHA1 p5-GeoIP2 p5-IO-Multiplex \
@@ -27,7 +27,8 @@ install_scanner_packages() {
   cpanm Net/LDAP/LDIF.pm
 
   stage "Installing maiad's helper programs"
-  pkg install -y arc arj lha lzop nomarch rar unrar \
+  # (Not lha: 7-Zip unpacks LHA archives, as maiad prefers)
+  pkg install -y arc arj lzop nomarch rar unrar \
    unarj zoo unzoo cabextract ripole rpm2cpio
   # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
   pkg install -y 7-zip || warn "7-Zip not found"

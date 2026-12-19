@@ -117,9 +117,13 @@ perl -MNet::SMTP -e '
 ' "$fqdn" && ok "127.0.0.1:10025 takes the mail" || fail "127.0.0.1:10025 does not take the mail"
 wait_until 60 delivered "through 10025" && ok "mail through 127.0.0.1:10025 is delivered" \
     || fail "mail through 127.0.0.1:10025 is not delivered"
-queue=$(postqueue -p 2>&1)
-echo "$queue" | grep -q 'Mail queue is empty' && ok "Postfix's queue is empty" \
-    || { fail "mail waits in Postfix's queue:"; echo "$queue" | head -n 20; }
+# (Postfix removes a message from its queue a moment after it is delivered)
+queue_empty() { postqueue -p 2>&1 | grep -q 'Mail queue is empty'; }
+if wait_until 30 queue_empty; then
+    ok "Postfix's queue is empty"
+else
+    fail "mail waits in Postfix's queue:"; postqueue -p 2>&1 | head -n 20
+fi
 
 note "the web interface"
 page=$(curl -s -S --max-time 30 "http://127.0.0.1/maia/login.php" 2>&1)
@@ -171,6 +175,22 @@ grep -q 'postconf -X content_filter' /tmp/upgrade-filter.log && ok "the upgrade 
 [ "$(postconf -h content_filter)" = 'maia:[127.0.0.1]:10024' ] && ok "and leaves Postfix as it is" \
     || fail "the upgrade changed Postfix's content_filter"
 postconf -X content_filter
+
+# The exchange login method is gone in 1.0.6: a config.php that still names
+# it is said, and left as it is
+note "a config.php that logs users in with the exchange method: the upgrade says to use imap"
+cfg=/var/www/html/maia/config.php
+cp -p "$cfg" /tmp/config.php-before-exchange
+perl -pi -e 's/^(\s*)\$auth_method\s*=.*/$1\$auth_method = "exchange";/' "$cfg"
+MAIA_INSTALL_UNATTENDED=1 bash installers/debian-13-web-only.sh </dev/null >/tmp/upgrade-exchange.log 2>&1
+sed -n '/The upgrade is done/,$p' /tmp/upgrade-exchange.log | cut -c1-200
+grep -q 'logs users in with the exchange method, which this version removed' /tmp/upgrade-exchange.log \
+    && grep -q 'auth_method = "imap";' /tmp/upgrade-exchange.log \
+    && ok "the upgrade says the exchange method is gone, and to use imap" \
+    || fail "the upgrade says nothing about the exchange method"
+grep -q '^ *\$auth_method = "exchange";$' "$cfg" && ok "and leaves config.php as it is" \
+    || fail "the upgrade changed config.php"
+cp -p /tmp/config.php-before-exchange "$cfg"
 
 echo
 if [ "$failures" -gt 0 ]; then

@@ -955,16 +955,19 @@ layout_check() {
     stage "Checking the database's layout"
     perl "$dbtool" --check-layout >"$tmp/layout" 2>&1
     layout=$?
-    sed 's/^/  /' "$tmp/layout"
     # 2 is the answer "can be upgraded" only with the report of what that
     # takes: perl itself exits 2 when a module cannot be loaded
     if [ "$layout" = 2 ] && ! grep -q 'upgrade-layout would make these changes' "$tmp/layout"; then
         layout=1
     fi
     # a module it needs is missing (configtest.pl does not check them all),
-    # and the installer's package lines install it: checked after them
+    # and the installer's package lines install it: checked after them.
+    # Perl's own message (@INC, "BEGIN failed") is left out: the module's
+    # name is enough.
     if [ "$layout" = 1 ] && [ "${1:-}" = first ] && grep -q "Can't locate" "$tmp/layout" \
             && { [ "$pk_scan" = 1 ] || [ "$from_package" = 1 ]; }; then
+        sed -n "s|^Can't locate \([^ ]*\)\.pm .*|\1|p" "$tmp/layout" | head -n 1 \
+            | sed 's|/|::|g; s|^|  maiadbtool.pl needs |; s|$|, which is not installed.|'
         warn "maiadbtool.pl needs a Perl module that is missing. The upgrade installs the"
         warn "missing packages first (under \"What the upgrade does\", below), then checks the"
         warn "database's layout, before anything else changes."
@@ -975,6 +978,7 @@ layout_check() {
         layout_later=1
         return 0
     fi
+    sed 's/^/  /' "$tmp/layout"
     case "$layout" in
     0)
         ok "the database has the current layout"
@@ -1675,6 +1679,24 @@ imap_left() {
     echo "the settings: \$auth_imap_tls_ca_file, \$auth_imap_tls_peer_name and the rest;"
     echo "docs/upgrade.txt)."
 }
+# exchange_left: config.php logs users in with the exchange method, which
+# 1.0.6 removed, with PHP's imap extension it needed. It had not worked since
+# PHP 7.1 (its login code failed with an ArgumentCountError). Microsoft
+# Exchange Server takes IMAP logins, so the imap method does what it was
+# for. Said, not changed: config.php is the site's.
+exchange_left() {
+    [ "${has_web:-0}" = 1 ] && [ -f "${web_path:-$web_dir}/config.php" ] || return 0
+    [ "$(setting "${web_path:-$web_dir}/config.php" auth_method)" = exchange ] || return 0
+    echo
+    warn "config.php logs users in with the exchange method, which this version removed:"
+    warn "no one can log in to the web interface until it uses the imap method."
+    echo "Exchange Server takes IMAP logins when its IMAP service is on. In"
+    echo "${web_path:-$web_dir}/config.php, set"
+    echo "  \$auth_method = \"imap\";"
+    echo "with \$auth_imap_host and \$auth_imap_port naming the Exchange server (the IMAP"
+    echo "section of $cfg_tpl/config.php.tmpl has these and the rest). Its \$auth_exchange_"
+    echo "settings can go (docs/upgrade.txt)."
+}
 # clamd_socket_left: clamd's socket is in a group maiad does not keep, and
 # only that group may use it. maiad is started as root and keeps only the
 # groups maiad.conf's $daemon_group names, so it cannot reach clamd, and
@@ -1798,6 +1820,7 @@ if [ "$backup_made" = 0 ]; then
     size_left
     clamd_socket_left
     imap_left
+    exchange_left
     netbsd_postfix_left
     if [ -s "$tmp/pending" ]; then
         echo
@@ -1843,6 +1866,7 @@ filter_left
 size_left
 clamd_socket_left
 imap_left
+exchange_left
 netbsd_postfix_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
