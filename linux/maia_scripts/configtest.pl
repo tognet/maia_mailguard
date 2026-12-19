@@ -186,6 +186,9 @@
         {component => "IP::Country::Fast", type => "module", regexp => "", minver => "",
          reason => "SpamAssassin's optional RelayCountry plugin requires this"},
 
+        {component => "GeoIP2::Database::Reader", type => "module", regexp => "", minver => "",
+         reason => "SpamAssassin's optional RelayCountry plugin reads GeoIP2 (GeoLite2) databases with this"},
+
         {component => "libdb", type => "perl -e 'eval {require BerkeleyDB; print \$BerkeleyDB::db_version;}'", regexp => "", minver => "4.1.26",
          reason => "Optional features of SpamAssassin and Maia Mailguard use this"},
 

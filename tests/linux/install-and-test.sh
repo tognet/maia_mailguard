@@ -40,7 +40,7 @@ wait_until() {
     done
     return 1
 }
-sql() { mysql --batch --skip-column-names maia; }
+sql() { $(command -v mariadb || echo mysql) --batch --skip-column-names maia; }
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }

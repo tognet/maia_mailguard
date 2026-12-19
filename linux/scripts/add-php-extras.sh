@@ -11,8 +11,8 @@ apt-get update
 # needed for imap support
 apt install -y php8.4-imap
 # needed for crypt functions
-apt install -y php-phpseclib3
-apt install -y php8.4-mcrypt
+apt-get install -y php-phpseclib3
+apt-get install -y php8.4-mcrypt
 # more crypt functions
-apt install -y php-constant-time
-apt install -y php-random-compat
+apt-get install -y php-constant-time
+apt-get install -y php-random-compat
