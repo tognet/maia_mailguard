@@ -210,6 +210,29 @@ sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
+note "with the database server stopped, the upgrade says why it can not reach it"
+db_unit=
+for u in mariadb mysql mysqld; do systemctl is-active -q "$u" 2>/dev/null && { db_unit=$u; break; }; done
+if [ -z "$db_unit" ]; then
+    echo "skip - no database server unit runs here"
+else
+    systemctl stop "$db_unit"
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-nodb.log 2>&1; then
+        fail "the upgrade ran to its end without the database"
+    else
+        ok "without the database, the upgrade stops"
+    fi
+    sed -n '/Checking the database/,$p' /tmp/upgrade-nodb.log | head -n 30
+    grep -q "Nothing answers on this host's local socket" /tmp/upgrade-nodb.log \
+        && ok "it says nothing answers on the local socket, and what to check" \
+        || fail "it does not say why it can not reach the database"
+    grep -q 'parameter not set\|unbound variable' /tmp/upgrade-nodb.log \
+        && fail "the shell stopped it: $(grep -m 1 -e 'parameter not set' -e 'unbound variable' /tmp/upgrade-nodb.log)" \
+        || ok "the upgrade itself stops it, not the shell"
+    [ "$(backups)" = 1 ] && ok "nothing was changed" || fail "the upgrade without the database changed something"
+    systemctl start "$db_unit"
+fi
+
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
 modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
