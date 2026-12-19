@@ -129,6 +129,7 @@ else
     fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
 fi
 page=$(curl -s -S --max-time 60 "http://127.0.0.1/maia/admin/configtest.php" 2>&1)
+printf '%s\n' "$page" >/tmp/configtest-php.html
 echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
 if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
     fail "admin/configtest.php ends in a PHP error"
@@ -150,6 +151,16 @@ grep -q 'nothing needed changing' /tmp/upgrade.log && ok "nothing needed changin
     || fail "the upgrade changed something"
 grep -q 'postconf -X content_filter' /tmp/upgrade.log && fail "the upgrade says to take out a content_filter there is not" \
     || ok "the upgrade says nothing about a content_filter"
+
+# What the installer, configtest.php and the upgrade (which changed nothing)
+# warned about, each checked against tests/expected-warnings.txt
+note "warnings"
+if sh tests/warnings.sh debian-13-web-only install:/tmp/install.log \
+    configtest.php:/tmp/configtest-php.html upgrade:/tmp/upgrade.log; then
+    ok "nothing warned of but what tests/expected-warnings.txt lists"
+else
+    fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
 
 note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
 postconf -e 'content_filter=maia:[127.0.0.1]:10024'

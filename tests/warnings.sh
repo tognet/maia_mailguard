@@ -36,8 +36,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 # A word as a whole: not part of a package's or a file's name
 # (perl-encoding-warnings, Directive.Deprecated.txt)
-b='(^|[^-/._A-Za-z0-9])'
-e='([^-/._A-Za-z0-9]|$)'
+b='(^|[^-/._:A-Za-z0-9])'
+e='\.?([^-/._A-Za-z0-9]|$)'
 n=0
 for arg in "$@"; do
   kind=${arg%%:*}

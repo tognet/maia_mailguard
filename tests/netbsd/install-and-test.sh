@@ -476,7 +476,9 @@ fi
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
-[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
+# pkgin's "pkg_install warnings: N" are in its error log
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] \
+    || set -- install:/tmp/install.log install:/var/db/pkgin/pkg_install-err.log "$@"
 if sh tests/warnings.sh "netbsd-$release" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
