@@ -20,7 +20,7 @@
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
   pkg_add_all p5-Mail-SpamAssassin razor-agents \
-    p5-Archive-Zip p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
+    p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
     p5-GeoIP2 p5-HTML-Parser p5-IO-Multiplex p5-IO-Socket-INET6 \
@@ -31,7 +31,8 @@ install_scanner_packages() {
     || warn "configtest.pl lists what maiad and the scripts miss"
 
   stage "Installing maiad's helper programs"
-  pkg_add_all arc cabextract lha lzop ripole rpm2cpio unrar zoo
+  # (Not lha: 7-Zip unpacks LHA archives, as maiad prefers)
+  pkg_add_all arc cabextract lzop ripole rpm2cpio unrar zoo
   # 7-Zip, with its RAR support: maiad unpacks 7z, xz, lzma, zst, RAR and
   # ISO files with it ($sevenzip). It is 7zip on OpenBSD 8.0, p7zip on 7.9.
   if pkg_info -Q 7zip-rar 2>/dev/null | grep -q '^7zip-rar-'; then

@@ -955,18 +955,22 @@ layout_check() {
     stage "Checking the database's layout"
     perl "$dbtool" --check-layout >"$tmp/layout" 2>&1
     layout=$?
-    sed 's/^/  /' "$tmp/layout"
     # 2 is the answer "can be upgraded" only with the report of what that
     # takes: perl itself exits 2 when a module cannot be loaded
     if [ "$layout" = 2 ] && ! grep -q 'upgrade-layout would make these changes' "$tmp/layout"; then
         layout=1
     fi
     # a module it needs is missing (configtest.pl does not check them all),
-    # and the installer's package lines install it: checked after them
-    if [ "$layout" = 1 ] && [ "$1" = first ] && grep -q "Can't locate" "$tmp/layout" \
+    # and the installer's package lines install it: checked after them.
+    # Perl's own message (@INC, "BEGIN failed") is left out: the module's
+    # name is enough.
+    if [ "$layout" = 1 ] && [ "${1:-}" = first ] && grep -q "Can't locate" "$tmp/layout" \
             && { [ "$pk_scan" = 1 ] || [ "$from_package" = 1 ]; }; then
-        warn "maiadbtool.pl needs a Perl module that is missing: the database's layout is"
-        warn "checked once the missing packages are installed, before anything else changes."
+        sed -n "s|^Can't locate \([^ ]*\)\.pm .*|\1|p" "$tmp/layout" | head -n 1 \
+            | sed 's|/|::|g; s|^|  maiadbtool.pl needs |; s|$|, which is not installed.|'
+        warn "maiadbtool.pl needs a Perl module that is missing. The upgrade installs the"
+        warn "missing packages first (under \"What the upgrade does\", below), then checks the"
+        warn "database's layout, before anything else changes."
         if [ "$from_package" = 0 ] && [ "$need_scan" = 0 ]; then
             need_scan=1
             sed -n "s/^\(Can't locate [^ ]*\).*/maiadbtool.pl: \1/p" "$tmp/layout" | head -n 1 >>"$tmp/scan-missing"
@@ -974,6 +978,7 @@ layout_check() {
         layout_later=1
         return 0
     fi
+    sed 's/^/  /' "$tmp/layout"
     case "$layout" in
     0)
         ok "the database has the current layout"
@@ -1011,6 +1016,16 @@ layout_check() {
         fi
         ;;
     *)
+        # it could not connect: why, as far as the error says, and where
+        # the details are (db_why, in installer-lib.sh)
+        if grep -q -e 'DBI connect' -e "Can't connect to the Maia database" "$tmp/layout"; then
+            _dberr=$(sed -n 's/^.*DBI connect([^)]*) failed: \(.*\) at .* line [0-9]*\.*$/\1/p' "$tmp/layout" | head -n 1)
+            [ -n "$_dberr" ] || _dberr=$(db_try "$db_conf")
+            echo
+            db_why "$db_conf" "$_dberr"
+            echo "The upgrade checks the database's layout before it changes anything, so it"
+            echo "needs the database: run it again once maiadbtool.pl can reach it."
+        fi
         if ! grep -q -i 'layout' "$tmp/layout" || grep -q 'FATAL ERROR' "$tmp/layout"; then
             fail "maiadbtool.pl could not check the database (above): $nothing."
         else
@@ -1177,6 +1192,7 @@ if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
     pkg_after
     [ "$from_package" = 1 ] || nothing="Maia is as it was; the packages installed stay"
     if [ "$need_scan" = 1 ]; then
+        scan_razor=0
         scan_missing "$db_conf"
         if [ ! -s "$tmp/scan-missing" ]; then
             ok "maiad and the scripts have what this version needs"
@@ -1616,6 +1632,19 @@ filter_left() {
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
 }
+# netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's
+# since 1.0.6), root's PATH finds NetBSD's own postconf, postqueue and
+# postfix first, which work on /etc/postfix, not in use: said, so the admin
+# runs pkgsrc's by their path (docs/README-netbsd.txt)
+netbsd_postfix_left() {
+    [ "$OS" = netbsd ] && [ "${pf_sbin:-}" = /usr/pkg/sbin ] || return 0
+    echo
+    echo "Postfix is pkgsrc's, in /usr/pkg/etc/postfix. root's PATH finds NetBSD's"
+    echo "own postconf, postqueue and postfix first, in /usr/sbin, which work on"
+    echo "/etc/postfix, not in use: run pkgsrc's by their path, such as"
+    echo "  /usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p, /usr/pkg/sbin/postfix reload"
+    echo "(docs/README-netbsd.txt)."
+}
 # imap_left: the web interface checks logins against an IMAP server
 # ($auth_method "imap" in config.php), now with Maia's own IMAP client
 # (files/composer/net-imap). It connects to the server as a login would, and
@@ -1649,6 +1678,24 @@ imap_left() {
     echo "Set it right in config.php (its IMAP section, in $cfg_tpl/config.php.tmpl, has"
     echo "the settings: \$auth_imap_tls_ca_file, \$auth_imap_tls_peer_name and the rest;"
     echo "docs/upgrade.txt)."
+}
+# exchange_left: config.php logs users in with the exchange method, which
+# 1.0.6 removed, with PHP's imap extension it needed. It had not worked since
+# PHP 7.1 (its login code failed with an ArgumentCountError). Microsoft
+# Exchange Server takes IMAP logins, so the imap method does what it was
+# for. Said, not changed: config.php is the site's.
+exchange_left() {
+    [ "${has_web:-0}" = 1 ] && [ -f "${web_path:-$web_dir}/config.php" ] || return 0
+    [ "$(setting "${web_path:-$web_dir}/config.php" auth_method)" = exchange ] || return 0
+    echo
+    warn "config.php logs users in with the exchange method, which this version removed:"
+    warn "no one can log in to the web interface until it uses the imap method."
+    echo "Exchange Server takes IMAP logins when its IMAP service is on. In"
+    echo "${web_path:-$web_dir}/config.php, set"
+    echo "  \$auth_method = \"imap\";"
+    echo "with \$auth_imap_host and \$auth_imap_port naming the Exchange server (the IMAP"
+    echo "section of $cfg_tpl/config.php.tmpl has these and the rest). Its \$auth_exchange_"
+    echo "settings can go (docs/upgrade.txt)."
 }
 # clamd_socket_left: clamd's socket is in a group maiad does not keep, and
 # only that group may use it. maiad is started as root and keeps only the
@@ -1699,6 +1746,60 @@ clamd_socket_left() {
     echo "Have maiad keep the $_cg group too (\$daemon_group in maiad.conf):"
     echo "  perl -pi -e 's/^\\\$daemon_group\\s*=.*/\\\$daemon_group = \\x27$_first $_cg\\x27;/' $conf_dir/maiad.conf && $_mr"
 }
+# size_left: maiad treats mail larger than maia_config.size_limit as
+# oversized: it is bounced, or passed on unscanned (oversize_policy). Before
+# 1.0.6 a new install set that limit to 1 MB, while Postfix takes 10 MB (its
+# own default) or more; a new install sets both to 25 MB now. maiad also
+# takes no message larger than the MySQL or MariaDB server's
+# max_allowed_packet, less 1024 bytes, as it keeps a quarantined message in
+# one row (MariaDB's default is 16 MB). Said where Postfix here takes larger
+# mail than maiad, or where the database server is what limits maiad. Not
+# changed: the limits are the site's.
+size_left() {
+    [ "${has_scanner:-0}" = 1 ] && [ -f "${db_conf:-}" ] || return 0
+    command -v postconf >/dev/null 2>&1 || return 0
+    _pf=$(postconf -h message_size_limit 2>/dev/null)
+    case "$_pf" in ''|*[!0-9]*) return 0 ;; esac
+    _db=$(perl -MDBI -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0})
+            or exit 1;
+        my ($limit, $policy) = $dbh->selectrow_array(
+            "SELECT size_limit, oversize_policy FROM maia_config WHERE id = 0") or exit 1;
+        my $packet = "";
+        ($packet) = $dbh->selectrow_array(q{SELECT @@max_allowed_packet})
+            if $dsn =~ /^dbi:(mysql|mariadb):/i;
+        print join(" ", $limit // "", $policy // "", $packet // ""), "\n";' "$db_conf" 2>/dev/null) || return 0
+    set -- $_db
+    _limit=${1:-}; _policy=${2:-}; _packet=${3:-}
+    case "$_limit" in ''|*[!0-9]*) return 0 ;; esac
+    case "$_packet" in *[!0-9]*) _packet= ;; esac
+    _takes=$_limit
+    if [ -n "$_packet" ] && [ "$_limit" -gt "$_packet" ]; then
+        _takes=$((_packet - 1024))
+        echo
+        warn "maiad takes no message larger than $_takes bytes: the database server's"
+        warn "max_allowed_packet, $_packet, is below maiad's size limit, $_limit"
+        warn "(maia_config.size_limit)."
+        echo "Set max_allowed_packet = 64M on the database server, under [mysqld], and"
+        echo "restart it."
+    fi
+    [ "$_limit" -lt "$_pf" ] || return 0
+    case "$_policy" in
+    [pP]) _what="passed on unscanned" ;;
+    *) _what="bounced" ;;
+    esac
+    echo
+    warn "Postfix here takes messages of up to $_pf bytes (message_size_limit),"
+    warn "maiad up to $_takes: those in between are $_what (oversize_policy)."
+    echo "A new install sets both to 25 MB. To have maiad take as much as Postfix, set"
+    echo "its size limit on the web interface's System Configuration page, or:"
+    echo "  UPDATE maia_config SET size_limit = $_pf WHERE id = 0;"
+    if [ -n "$_packet" ] && [ "$_pf" -gt "$_packet" ]; then
+        echo "with max_allowed_packet on the database server at least $((_pf + 1024)) bytes."
+    fi
+    return 0
+}
 say_web_left() {
     if [ -n "$web_held" ]; then
         warn "The web interface in $web_held was left as it is: $web_hold."
@@ -1716,8 +1817,11 @@ if [ "$backup_made" = 0 ]; then
     ok "nothing needed changing: this host already has this version"
     say_web_left
     filter_left
+    size_left
     clamd_socket_left
     imap_left
+    exchange_left
+    netbsd_postfix_left
     if [ -s "$tmp/pending" ]; then
         echo
         warn "These are still waiting for their .pkgnew to be merged in:"
@@ -1759,8 +1863,11 @@ if [ "$web_converted" = 1 ]; then
 fi
 say_web_left
 filter_left
+size_left
 clamd_socket_left
 imap_left
+exchange_left
+netbsd_postfix_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
 if [ "$from_package" = 1 ]; then

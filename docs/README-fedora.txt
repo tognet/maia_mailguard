@@ -124,16 +124,23 @@ Red Hat Enterprise Linux family. The rest:
   in /usr/share/pear and take its place. The web interface needs it only
   to show mail that maiad stored encrypted.
 
-The programs maiad unpacks mail with: arc, arj, cpio, lzop, pax and 7-Zip
+The programs maiad unpacks mail with: arc, arj, cpio, lzop and 7-Zip
 (7zip). configtest.pl lists the unpackers it does not find; maiad does
 without them.
+
+pax is not installed: Fedora's package installs it as /usr/bin/opax and is
+meant to make the pax link with alternatives, but its post-install script
+fails (dnf then reports "Transaction failed") and no pax link is made.
+Without pax, maiad reads tar archives with Archive::Tar and unpacks cpio
+and rpm archives with 7-Zip, as on RHEL and its rebuilds.
 
 
 SELinux
 -------
 
-Maia has no SELinux policy. The installer says so and runs "setenforce 0",
-which makes SELinux permissive: it logs what it would refuse, and refuses
+Maia has no SELinux policy. The installer says so and runs "setenforce 0"
+where that program is installed (a container may not have it), which
+makes SELinux permissive: it logs what it would refuse, and refuses
 nothing.
 
 That lasts until the next boot. /etc/selinux/config is not changed, so a
@@ -184,6 +191,17 @@ All are enabled at boot.
   utf8mb4, and the account maia, with the tables from
   files/maia-mysql-linux.sql. The client, mariadb, is installed either
   way.
+- Message size: Postfix takes messages of up to 25 MB (message_size_limit
+  in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
+  does (maia_config.size_limit, on the web interface's System
+  Configuration page; oversize_policy says what becomes of larger ones).
+  maiad keeps a quarantined message whole, in one row, and takes none
+  larger than the database server's max_allowed_packet, less 1024 bytes.
+  MariaDB installed here has it at 64 MB, in /etc/my.cnf.d/maia.cnf
+  (MariaDB's own default is 16 MB). A database server elsewhere needs
+  max_allowed_packet = 64M, under [mysqld]; configtest.pl says when it is
+  below maiad's limit. While maiad scans a large message, its process
+  takes many times the message's size in memory: some 225 MB for 16 MB.
 
 
 The web interface

@@ -66,17 +66,17 @@ packages_find() {
 }
 
 # packages_refresh: before the first package is installed, the package
-# lists are brought up to date where the installer does that first (apt
+# lists are brought up to date where the installer does that first (apt-get
 # update, on Debian and Ubuntu), once
 pk_refreshed=0
 packages_refresh() {
     [ "$pk_refreshed" = 1 ] && return 0
     pk_refreshed=1
-    if [ "$OS" = linux ] && command -v apt >/dev/null 2>&1; then
+    if [ "$OS" = linux ] && command -v apt-get >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive
         export DEBIAN_FRONTEND
         stage "Updating the package lists"
-        apt update
+        apt-get update
     fi
     return 0
 }
@@ -106,6 +106,15 @@ scan_missing() {
     esac
     grep -e 'NOT INSTALLED (required' -e 'UPGRADE REQUIRED' "$tmp/configtest-before" \
         | grep -v -F "$_other" >"$tmp/scan-missing"
+    # NetBSD: Razor, which configtest.pl calls optional, is built from CPAN
+    # (netbsd/scripts/scanner-packages.sh, install_razor), which installers
+    # before this version did not do: listed, so that the upgrade builds it.
+    # Only before the packages are installed (scan_razor=0 after): Razor
+    # still missing then does not stop the upgrade.
+    if [ "$OS" = netbsd ] && [ "${scan_razor:-1}" = 1 ] \
+            && grep -q '^Razor2::Client::Agent .*NOT INSTALLED' "$tmp/configtest-before"; then
+        echo "Razor2::Client::Agent: NOT INSTALLED (SpamAssassin's Razor checks need it; built from CPAN)" >>"$tmp/scan-missing"
+    fi
     return 0
 }
 
@@ -152,6 +161,14 @@ web_missing() {
                   -e 's/  */ /g' -e 's/\. .*/./' \
             | grep -v -e '^File Permissions:' -e '^HTMLPurifier cache:'
     } | grep . >"$tmp/web-missing"
+    # NetBSD: pkgsrc's gd is built against the X libraries of the xbase
+    # set. Without them PHP can not load its gd extension, which the
+    # installer installs, and configtest.php only skips it: installing the
+    # web interface's packages adds the set (netbsd/scripts/web-packages.sh)
+    if [ "$OS" = netbsd ] && pkg_info -e 'php*-gd' >/dev/null 2>&1 \
+            && ! "$php_bin" -r 'exit(extension_loaded("gd") ? 0 : 1);' >/dev/null 2>&1; then
+        echo "gd: PHP can not load it, without the X libraries of NetBSD's xbase set" >>"$tmp/web-missing"
+    fi
     return 0
 }
 

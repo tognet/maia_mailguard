@@ -41,6 +41,8 @@ if sh tests/netbsd/install-and-test.sh >/tmp/first-install.log 2>&1; then
     ok "the install and its tests passed"
 else
     fail "the install or its tests failed"
+    grep -E '^(FAIL|=> |      \|)' /tmp/first-install.log
+    echo "--- its last lines"
     tail -n 60 /tmp/first-install.log
 fi
 
@@ -105,7 +107,18 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+# what it warned about, checked against tests/expected-warnings.txt
+if sh tests/warnings.sh "netbsd-$release" upgrade:/tmp/upgrade.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
+# NetBSD's own Postfix is the one in use here (as before 1.0.6, above): the
+# note on running pkgsrc's postconf and the rest by their path is not for it
+grep -q '/usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p' /tmp/upgrade.log \
+    && fail "the upgrade says to run pkgsrc's postconf by its path, with NetBSD's own Postfix in use" \
+    || ok "with NetBSD's own Postfix in use, the upgrade does not point at pkgsrc's postconf"
 
 note "the roles it found"
 for role in scan web; do
@@ -170,6 +183,12 @@ while [ $i -lt 300 ] && ! [ -S /var/clamav/clamd.sock ]; do sleep 2; i=$((i + 2)
 i=0
 while [ $i -lt 60 ] && ! kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null; do sleep 2; i=$((i + 2)); done
 kill -0 "$(cat /var/run/maia/maiad.pid 2>/dev/null)" 2>/dev/null && ok "maiad runs again" || fail "maiad does not run after its restart"
+
+# The install has the 25 MB limits of a new one, maiad's and Postfix's: the
+# upgrade says nothing about them
+grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/upgrade.log \
+    && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
+    || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"

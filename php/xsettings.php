@@ -520,14 +520,9 @@ if (isset($_POST["upone"])
     } else {
         $password = "";
     }
-    if (isset($_POST["domain"])) {
-        $domain = trim($_POST["domain"]);
-    } else {
-        $domain = "";
-    }
 
     if (($auth_method == "pop3" && !empty($routing_domain)) 
-        || $auth_method == "ldap" || $auth_method == "exchange" 
+        || $auth_method == "ldap"
         || $auth_method == "sql" || $auth_method == "internal" 
         || $auth_method == "external"
     ) {
@@ -537,7 +532,7 @@ if (isset($_POST["upone"])
         $address = $login;
         $user_name = "";
     }
-    list($authenticated, $email) = auth($user_name, $password, $address, $domain);
+    list($authenticated, $email) = auth($user_name, $password, $address);
 
     if ($authenticated === true) {
         $address_id = get_email_address_id($email);

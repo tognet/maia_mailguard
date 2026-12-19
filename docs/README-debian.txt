@@ -95,7 +95,7 @@ Everything comes from Debian's own packages with apt, except:
 - HTML Purifier 4.18.0, from files/ in the source tree.
 - On Debian 13, a third-party repository: packages.sury.org, added by
   linux/scripts/add-php-extras.sh (/etc/apt/sources.list.d/php.list). It
-  supplies php8.4-imap and php8.4-mcrypt, which Debian 13 does not have.
+  supplies php8.4-mcrypt, which Debian 13 does not have.
   apt may take later PHP 8.4 updates from it as well.
 
 mcrypt, which the web interface needs only to show mail that maiad stored
@@ -103,10 +103,10 @@ encrypted, is the php-mcrypt package on Debian 12, php8.4-mcrypt from
 packages.sury.org on Debian 13, and phpseclib's mcrypt_compat in
 /usr/share/php on Debian 11.
 
-The installer removes Exim (apt remove --purge exim4 and its packages), as
-Postfix takes its place, and replaces /etc/locale.gen with one that has
-en_US.UTF-8 alone, then runs locale-gen. Add your own locales back to it
-if you need them.
+The installer removes Exim (apt-get remove --purge exim4 and its
+packages), as Postfix takes its place, and replaces /etc/locale.gen with
+one that has en_US.UTF-8 alone, then runs locale-gen. Add your own locales
+back to it if you need them.
 
 
 The services
@@ -136,6 +136,18 @@ SpamAssassin itself.
   maiad asks it to scan.
 - MariaDB, when installed here: the database maia, utf8mb4, and the
   account maia, with the tables from files/maia-mysql-linux.sql.
+- Message size: Postfix takes messages of up to 25 MB (message_size_limit
+  in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
+  does (maia_config.size_limit, on the web interface's System
+  Configuration page; oversize_policy says what becomes of larger ones).
+  maiad keeps a quarantined message whole, in one row, and takes none
+  larger than the database server's max_allowed_packet, less 1024 bytes.
+  MariaDB installed here has it at 64 MB, in
+  /etc/mysql/mariadb.conf.d/90-maia.cnf (MariaDB's own default is 16 MB).
+  A database server elsewhere needs max_allowed_packet = 64M, under
+  [mysqld]; configtest.pl says when it is below maiad's limit. While maiad
+  scans a large message, its process takes many times the message's size
+  in memory: some 225 MB for 16 MB.
 
 
 The web interface

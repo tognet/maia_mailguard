@@ -102,6 +102,8 @@ process-changes.sh || exit 1
 
 . ./netbsd/scripts/scanner-packages.sh
 install_scanner_packages
+# a database on another server: do its details reach it? (installer-lib.sh)
+db_reachable
 
 stage "Setting up ClamAV"
 # clamd's socket is in its own folder, /var/clamav, readable by the clamav
@@ -138,7 +140,7 @@ if ! id _maia >/dev/null 2>&1; then
     -c "Maia Mailguard" _maia
 fi
 id -Gn _maia | tr ' ' '\n' | grep -q -x clamav || usermod -G clamav _maia
-install -d -o _maia -g _maia -m 755 /var/lib/maia /var/lib/maia/db \
+install -d -o _maia -g _maia -m 755 /var/lib/maia \
   /var/lib/maia/scripts /var/lib/maia/templates /var/log/maia
 # what maiad unpacks is scanned there by clamd, in the clamav group
 install -d -o _maia -g clamav -m 2775 /var/lib/maia/tmp
@@ -174,6 +176,8 @@ if [ "$db_install" = 1 ]; then
   pkgin_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   # (its rc.d script makes the system tables the first time it starts)
   rc_script mariadb
+  # rows as large as the messages maiad keeps (installer-lib.sh)
+  db_packet_conf /usr/pkg/etc/my.cnf
   /etc/rc.d/mariadb start
   _n=0
   until mariadb-admin ping >/dev/null 2>&1 || [ "$_n" -ge 60 ]; do
@@ -203,6 +207,7 @@ SQL
     fail "the tables could not be created"
     needs_attention
   fi
+  db_packet_check mysql_root
 fi
 
 stage "Fetching the SpamAssassin rules"
@@ -249,10 +254,14 @@ fi
 ok "pkgsrc's Postfix $(pf_conf -h mail_version) takes over from NetBSD's own"
 echo "Its configuration is in $pf_dir; what was set in /etc/postfix is not carried over."
 
+# main.cf as it was, before the changes below, as master.cf's is
+cp -p $pf_dir/main.cf "$pf_dir/main.cf-save-$$"
 pf_conf -e inet_interfaces=all
 pf_conf -e "myhostname=$fqdn"
 pf_conf -e "mydomain=$domain"
 pf_conf -e "content_filter=maia:[127.0.0.1]:10024"
+# messages of up to 25 MB, as maiad takes
+pf_message_size pf_conf
 # the web interface's mail (PEAR Mail) may come without a Message-ID
 pf_conf -e always_add_missing_headers=yes
 [ -n "$relay" ] && pf_conf -e "relayhost=$relay"
@@ -354,7 +363,13 @@ else
   /etc/rc.d/freshclamd start
 fi
 /etc/rc.d/maiad restart || fail "maiad did not start: /var/log/maia/maiad.log may say why"
-/etc/rc.d/postfix restart || fail "Postfix did not start"
+# (restarted only if it runs already: a restart would first stop it, and
+# Postfix says "fatal: the Postfix mail system is not running")
+if /usr/pkg/sbin/postfix status >/dev/null 2>&1; then
+  /etc/rc.d/postfix restart
+else
+  /etc/rc.d/postfix start
+fi || fail "Postfix did not start"
 /etc/rc.d/php_fpm83 restart || fail "PHP-FPM did not start"
 /etc/rc.d/apache restart || fail "Apache did not start: httpd -t checks its configuration"
 
@@ -372,3 +387,9 @@ echo "  http://$fqdn/maia/login.php?super=register"
 echo
 echo "Cron jobs keep the quarantine and the statistics up to date: see"
 echo "docs/cronjob.txt (on NetBSD, crontab -u _maia -e)."
+echo
+echo "Postfix is pkgsrc's, in /usr/pkg/etc/postfix. root's PATH finds NetBSD's"
+echo "own postconf, postqueue and postfix first, in /usr/sbin, which work on"
+echo "/etc/postfix, not in use: run pkgsrc's by their path, such as"
+echo "  /usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p, /usr/pkg/sbin/postfix reload"
+echo "(docs/README-netbsd.txt)."

@@ -159,7 +159,7 @@ origin: security/maia
 comment: "Web-based management system for amavisd-new and SpamAssassin"
 desc: "A stand-in for the maia-1.0.4_12 package, made for the upgrade test."
 maintainer: "ports@FreeBSD.org"
-www: "https://github.com/tognet/maia_mailguard_1.05"
+www: "https://github.com/tognet/maia_mailguard"
 prefix: /usr/local
 deps: {
 $deps
@@ -261,6 +261,12 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+# what it warned about, checked against tests/expected-warnings.txt
+if sh tests/warnings.sh "freebsd-$(freebsd-version -u | sed 's/-.*//')" upgrade:/tmp/upgrade.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
 
 note "the roles it found"

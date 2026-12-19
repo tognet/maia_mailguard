@@ -122,8 +122,9 @@ exist: set it to where sa-learn is ("command -v sa-learn" in a login
 shell says).
 
 The programs maiad unpacks mail with: arj, unarj, cabextract, lzop, pax,
-lhasa, rpmextract, unrar and 7-Zip (7zip). configtest.pl lists the
-unpackers it does not find; maiad does without them.
+rpmextract, unrar and 7-Zip (7zip), which unpacks LHA archives too.
+configtest.pl lists the unpackers it does not find; maiad does without
+them.
 
 The installer replaces /etc/locale.gen with one that has en_US.UTF-8
 alone, then runs locale-gen. Add your own locales back to it if you need
@@ -163,6 +164,17 @@ disabled: maiad runs SpamAssassin itself.
   which MariaDB would prefer to Maia's own for a connection from
   localhost: the installer drops them. Then the database maia, utf8mb4,
   and the account maia, with the tables from files/maia-mysql-linux.sql.
+- Message size: Postfix takes messages of up to 25 MB (message_size_limit
+  in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
+  does (maia_config.size_limit, on the web interface's System
+  Configuration page; oversize_policy says what becomes of larger ones).
+  maiad keeps a quarantined message whole, in one row, and takes none
+  larger than the database server's max_allowed_packet, less 1024 bytes.
+  MariaDB installed here has it at 64 MB, in /etc/my.cnf.d/maia.cnf
+  (MariaDB's own default is 16 MB). A database server elsewhere needs
+  max_allowed_packet = 64M, under [mysqld]; configtest.pl says when it is
+  below maiad's limit. While maiad scans a large message, its process
+  takes many times the message's size in memory: some 225 MB for 16 MB.
 
 
 The web interface

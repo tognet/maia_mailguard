@@ -69,6 +69,8 @@ process-changes.sh || exit 1
 
 . ./openbsd/scripts/scanner-packages.sh
 install_scanner_packages
+# a database on another server: do its details reach it? (installer-lib.sh)
+db_reachable
 
 # conf_set FILE KEY VALUE: KEY set to VALUE in a clamd-style configuration
 # file: the lines that set it already go, and the setting is added.
@@ -107,7 +109,7 @@ if ! userinfo -e _maia; then
     -c "Maia Mailguard" _maia
 fi
 usermod -G _clamav _maia
-install -d -o _maia -g _maia -m 755 /var/lib/maia /var/lib/maia/db \
+install -d -o _maia -g _maia -m 755 /var/lib/maia \
   /var/lib/maia/scripts /var/lib/maia/templates /var/log/maia
 # what maiad unpacks is scanned there by clamd, in the _clamav group
 install -d -o _maia -g _clamav -m 2775 /var/lib/maia/tmp
@@ -141,6 +143,8 @@ if [ "$db_install" = 1 ]; then
   if [ ! -d /var/mysql/mysql ]; then
     mariadb-install-db >/dev/null || { fail "mariadb-install-db failed"; needs_attention; }
   fi
+  # rows as large as the messages maiad keeps (installer-lib.sh)
+  db_packet_conf /etc/my.cnf
   rcctl enable mysqld
   rcctl start mysqld
   _n=0
@@ -171,6 +175,7 @@ SQL
     fail "the tables could not be created"
     needs_attention
   fi
+  db_packet_check mysql_root
 fi
 
 stage "Fetching the SpamAssassin rules"
@@ -192,10 +197,14 @@ pkg_info -e 'postfix-*' >/dev/null 2>&1 || { fail "Postfix could not be installe
 /usr/local/sbin/postfix-enable >/dev/null
 rcctl stop smtpd >/dev/null 2>&1
 rcctl disable smtpd
+# main.cf as it was, before the changes below, as master.cf's is
+cp -p /etc/postfix/main.cf "/etc/postfix/main.cf-save-$$"
 postconf -e inet_interfaces=all
 postconf -e "myhostname=$fqdn"
 postconf -e "mydomain=$domain"
 postconf -e "content_filter=maia:[127.0.0.1]:10024"
+# messages of up to 25 MB, as maiad takes
+pf_message_size postconf
 # the web interface's mail (PEAR Mail) may come without a Message-ID
 postconf -e always_add_missing_headers=yes
 [ -n "$relay" ] && postconf -e "relayhost=$relay"

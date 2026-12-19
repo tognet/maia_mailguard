@@ -61,18 +61,20 @@ stage "Installing the base packages"
 pacman -Syu --noconfirm
 
 # set locale for apt 
-pacman -S --noconfirm glibc-locales
+pacman -S --noconfirm --needed glibc-locales
 cp ${OS}/extras/locale.gen /etc
 locale-gen
 
 # basic requirements 
-pacman -S --noconfirm git perl postfix make gcc patch curl wget file vi less
+pacman -S --noconfirm --needed git perl postfix make gcc patch curl wget file vi less
 
 # find out what we need to change
 process-changes.sh
 
 #
 install_scanner_packages
+# a database on another server: do its details reach it? (installer-lib.sh)
+db_reachable
 
 
 stage "Installing ClamAV"
@@ -80,7 +82,7 @@ stage "Installing ClamAV"
 # clamav - installed before the maia directories are set up, so that the
 # clamav group exists when the temp directory is handed to it below
 #
-pacman -S --noconfirm clamav
+pacman -S --noconfirm --needed clamav
 # clamd listens where maiad looks for it (maiad.conf), as on Debian; Arch's
 # clamd.conf has no socket set.
 sed -i -e '/^#\{0,1\}LocalSocket /d' -e '/^#\{0,1\}LocalSocketGroup /d' \
@@ -107,7 +109,6 @@ mkdir -p /var/log/maia
 chown -R maia:maia /var/log/maia
 
 mkdir -p  /var/lib/maia/tmp
-mkdir -p  /var/lib/maia/db
 mkdir -p  /var/lib/maia/scripts
 mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
@@ -136,9 +137,10 @@ install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
 
 stage "Installing maiad's helper programs"
 # maiad helpers
-pacman -S  --noconfirm arj unarj cabextract lzop pax lhasa rpmextract unrar
+# (Not lhasa: 7-Zip unpacks LHA archives, as maiad prefers)
+pacman -S  --noconfirm --needed arj unarj cabextract lzop pax rpmextract unrar
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
-pacman -S  --noconfirm 7zip || warn "7-Zip not found"
+pacman -S  --noconfirm --needed 7zip || warn "7-Zip not found"
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
@@ -151,7 +153,7 @@ stage "Installing the web server and the web interface"
 # web interface
 #
 
-pacman -S --noconfirm apache
+pacman -S --noconfirm --needed apache
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
 
@@ -168,11 +170,14 @@ if [ $DB_INST -eq 1 ]; then
   # mariadb, not mariadb-lts: the Perl DBD packages need mariadb-libs, which
   # mariadb-lts's libraries conflict with
   # mariadb-install-db makes anonymous accounts, which MariaDB prefers to
-  # maia's own when maia connects from localhost; they are dropped
-  pacman -S --noconfirm mariadb && \
+  # maia's own when maia connects from localhost; they are dropped.
+  # max_allowed_packet: rows as large as the messages maiad keeps
+  # (installer-lib.sh)
+  pacman -S --noconfirm --needed mariadb && \
   sleep 1 && \
   mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql --skip-test-db && \
   sleep 1 && \
+  db_packet_conf /etc/my.cnf.d/maia.cnf && \
   systemctl enable --now mariadb && \
   sleep 1 && \
   mariadb -N -e "SELECT CONCAT('DROP USER ''''@''', Host, ''';') FROM mysql.user WHERE User = ''" | mariadb && \
@@ -185,12 +190,13 @@ if [ $DB_INST -eq 1 ]; then
     fail "problem granting maia privileges - you will need to set up the DB"
     needs_attention
   fi
-  mysql maia < files/maia-mysql-linux.sql
+  db_client maia < files/maia-mysql-linux.sql
   status=$?
   if [ $status -ne 0 ]; then
     fail "problem importing maia schema - you will need to set up the DB"
     needs_attention
   fi
+  db_packet_check db_client
 fi
 
 ok "stage 1 complete"

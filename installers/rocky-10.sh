@@ -46,8 +46,11 @@ echo
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
 
-# set selinux to warn mode
-setenforce 0
+# set selinux to warn mode (where there is SELinux: a container, say, has
+# no setenforce)
+if command -v setenforce >/dev/null 2>&1; then
+  setenforce 0
+fi
 
 stage "Installing the base packages"
 # EPEL and CRB hold packages Maia needs, ClamAV, 7-Zip, SpamAssassin and
@@ -90,6 +93,8 @@ firewall-cmd --permanent --add-service http
 firewall-cmd --reload
 
 install_scanner_packages
+# a database on another server: do its details reach it? (installer-lib.sh)
+db_reachable
 stage "Installing ClamAV"
 yum install -y clamav 
 yum install -y clamav-update 
@@ -122,7 +127,6 @@ mkdir -p /var/log/clamav
 chmod 775 /var/lib/clamav/
 
 mkdir -p  /var/lib/maia/tmp
-mkdir -p  /var/lib/maia/db
 mkdir -p  /var/lib/maia/scripts
 mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
@@ -132,7 +136,6 @@ install -o root -g root -m 755 ${OS}/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
 cp -r ${OS}/maia_scripts/* /var/lib/maia/scripts/
 cp -r maia_templates/* /var/lib/maia/templates/
-chown -R maia:maia /var/lib/maia/db
 chown -R maia:virusgroup /var/lib/maia/tmp
 chmod 2775 /var/lib/maia/tmp
 
@@ -177,20 +180,23 @@ if [ $DB_INST -eq 1 ]; then
   echo "creating maia database..."
   yum install -y mariadb-server
   systemctl enable mariadb.service
+  # rows as large as the messages maiad keeps (installer-lib.sh)
+  db_packet_conf /etc/my.cnf.d/maia.cnf
   systemctl start mariadb.service
-  mysqladmin create maia
+  db_admin create maia
   maia-grants.sh
   status=$?
   if [ $status -ne 0 ]; then
     fail "problem granting maia privileges - db needs attention"
     needs_attention
   fi
-  mysql maia < files/maia-mysql-linux.sql 
+  db_client maia < files/maia-mysql-linux.sql 
   status=$?
   if [ $status -ne 0 ]; then
     fail "problem importing maia schema - db needs attention"
     needs_attention
   fi
+  db_packet_check db_client
 fi
 
 ok "stage 1 complete"
