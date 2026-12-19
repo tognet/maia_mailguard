@@ -161,6 +161,22 @@ grep -q 'postconf -X content_filter' /tmp/upgrade-filter.log && ok "the upgrade 
     || fail "the upgrade changed Postfix's content_filter"
 postconf -X content_filter
 
+# The exchange login method is gone in 1.0.6: a config.php that still names
+# it is said, and left as it is
+note "a config.php that logs users in with the exchange method: the upgrade says to use imap"
+cfg=/var/www/html/maia/config.php
+cp -p "$cfg" /tmp/config.php-before-exchange
+perl -pi -e 's/^(\s*)\$auth_method\s*=.*/$1\$auth_method = "exchange";/' "$cfg"
+MAIA_INSTALL_UNATTENDED=1 bash installers/debian-13-web-only.sh </dev/null >/tmp/upgrade-exchange.log 2>&1
+sed -n '/The upgrade is done/,$p' /tmp/upgrade-exchange.log | cut -c1-200
+grep -q 'logs users in with the exchange method, which this version removed' /tmp/upgrade-exchange.log \
+    && grep -q 'auth_method = "imap";' /tmp/upgrade-exchange.log \
+    && ok "the upgrade says the exchange method is gone, and to use imap" \
+    || fail "the upgrade says nothing about the exchange method"
+grep -q '^ *\$auth_method = "exchange";$' "$cfg" && ok "and leaves config.php as it is" \
+    || fail "the upgrade changed config.php"
+cp -p /tmp/config.php-before-exchange "$cfg"
+
 echo
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed with installers/debian-13-web-only.sh"
