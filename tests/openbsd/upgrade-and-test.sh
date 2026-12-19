@@ -38,6 +38,8 @@ if sh tests/openbsd/install-and-test.sh >/tmp/first-install.log 2>&1; then
     ok "the install and its tests passed"
 else
     fail "the install or its tests failed"
+    grep -E '^(FAIL|=> |      \|)' /tmp/first-install.log
+    echo "--- its last lines"
     tail -n 60 /tmp/first-install.log
 fi
 
