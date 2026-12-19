@@ -22,10 +22,13 @@ centos-*	install	^warning: Certificate [0-9A-F]+:$	EPEL's signing key: CentOS St
 *	install	^WARNING: Clamd was NOT notified: Can't connect to clamd through 	freshclam runs first, to fetch the signatures clamd needs before it can start
 almalinux-*,rocky-*,centos-*,rhel-*,fedora	install	^WARNING: (Your ClamAV installation is OUTDATED!|Local version: .* Recommended version: |Incremental update failed, trying to download daily\.cvd|downloadFile: file not found: https://database\.clamav\.net/daily-[0-9]+\.cdiff|downloadPatch: Can't download daily-[0-9]+\.cdiff from )	EPEL's ClamAV can be a release behind ClamAV's newest; freshclam fetches the whole daily file when a patch is missing
 openbsd-*	install	^useradd: Warning: home directory `/var/db/spamassassin' doesn't exist, and -m was not specified$	SpamAssassin's package makes its account before the folder it then makes
+netbsd-*	install	^useradd: Warning: home directory `/(var/db/mariadb|nonexistent)' doesn't exist, and -m was not specified$	pkgsrc's MariaDB package makes its account before its folder, and Postfix's gives its account no home on purpose
+netbsd-*	install	^pkg_install warnings: [0-9]+, errors: 0$	pkgin's count of the warnings in its error log, which is checked line by line too
 arch	install	^PHP Warning:  Private methods cannot be final as they are never overridden by other classes in .*/install-pear-nozlib-[0-9.]+\.phar on line [0-9]+$	PEAR's own installer, written for an older PHP
 arch	install	^warning: pear/PEAR dependency package "pear/(Archive_Tar|Structures_Graph)" installed version [0-9.]+ is not the recommended version [0-9.]+$	PEAR's installer brings newer versions of these than PEAR names
 arch	install	^WARNING: channel "pecl\.php\.net" has updated its protocols, use "pecl channel-update pecl\.php\.net" to update$	the channel file PEAR's installer leaves; pecl builds mcrypt from it all the same
 arch	install	^shtool:echo:Warning: unable to determine terminal sequence for bold mode$	pecl builds mcrypt with no terminal
+arch	install	^warning: [^ ]+ is up to date -- skipping$	pacman's note that --needed leaves a package that is installed already as it is
 
 # What the upgrade tests set up on purpose, and the upgrade explains
 *	upgrade	^warning: Kept as they are, with this version beside them as \.pkgnew:$	the upgrade tests change these files first, as a site would; the upgrade keeps the site's

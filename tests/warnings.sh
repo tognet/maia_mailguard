@@ -10,7 +10,8 @@
 #   install, upgrade  the installer's or the upgrade's output: its warning:
 #                     and error: lines, and lines from the programs it runs
 #                     that warn, say something failed, is deprecated, missing
-#                     or not installed, or that cannot be done
+#                     or not installed, or that cannot be done (not the
+#                     upgrade's table of the host's roles: "scan  not here")
 #   configtest.pl     configtest.pl's output: rows whose result is not OK
 #                     or PASSED
 #   configtest.php    admin/configtest.php's page as fetched: rows that say
@@ -58,7 +59,8 @@ for arg in "$@"; do
         -e "[Cc]an't (locate|connect|open|find)" -e "$b[Cc]annot$e" \
         -e '[Nn]o such file' -e '[Pp]ermission denied' -e 'unmet' -e 'partial install' "$copy" \
       | grep -v -E -e '^ok:' -e '^==>' -e '^(ok|skip|FAIL) +- ' \
-          -e 'warnings: 0, errors: 0$' -e 'is not installed, so not removed$'
+          -e 'warnings: 0, errors: 0$' -e 'is not installed, so not removed$' \
+          -e '^  (scan|web|cron|mx)  +(in use|dormant|not here|yes|no) '
     ;;
   configtest.pl)
     awk -F' : ' 'NF >= 2 { r = $NF; sub(/^ +/, "", r); if (r !~ /^(OK|PASSED)/) print }' "$copy"
