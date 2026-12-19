@@ -174,6 +174,14 @@ fi
 if wait_until 300 test -S /var/clamav/clamd.sock; then ok "clamd is listening"; else fail "clamd did not start"; fi
 /etc/rc.d/maiad restart >/dev/null 2>&1
 if /etc/rc.d/maiad status >/dev/null 2>&1; then ok "its rc.d script finds maiad running"; else fail "its rc.d script does not find maiad running"; fi
+# its rc.d script raises NetBSD's limits for it (netbsd/etc/maiad.rc)
+mpid=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+dsz=$(sysctl -n "proc.$mpid.rlimit.datasize.soft" 2>/dev/null)
+nof=$(sysctl -n "proc.$mpid.rlimit.descriptors.soft" 2>/dev/null)
+[ "$dsz" = 2147483648 ] && ok "maiad may use 2 GB of data (datasize)" \
+    || fail "maiad's datasize limit is ${dsz:-unknown}, not 2147483648"
+[ "$nof" = 4096 ] && ok "maiad may open 4096 files" \
+    || fail "maiad's open files limit is ${nof:-unknown}, not 4096"
 
 note "services"
 ports="25 10024 10025"
@@ -195,9 +203,9 @@ note "configtest.pl, as _maia"
 su -m _maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
-# (Razor2 is not packaged for NetBSD; SpamAssassin needs it only for its
-# Razor checks: netbsd/scripts/scanner-packages.sh)
-if [ "$status" = 0 ] && ! grep -v '^Razor2::Client::Agent ' /tmp/configtest.log | grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED'; then
+# (Razor2 too, which the installer builds from CPAN: pkgsrc has no package
+# of it, netbsd/scripts/scanner-packages.sh)
+if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
     ok "configtest.pl has nothing to complain about"
 else
     fail "configtest.pl (status $status) reports problems, above"
@@ -206,6 +214,18 @@ if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
 else
     fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# The installer keeps main.cf and master.cf as they were, before its
+# changes
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    for f in main.cf master.cf; do
+        if ls /usr/pkg/etc/postfix/$f-save-* >/dev/null 2>&1; then
+            ok "/usr/pkg/etc/postfix/$f as it was is saved ($(ls /usr/pkg/etc/postfix/$f-save-* | head -n 1))"
+        else
+            fail "the installer saved no copy of /usr/pkg/etc/postfix/$f before changing it"
+        fi
+    done
 fi
 
 # A new install takes messages of up to 25 MB: Postfix, maiad
@@ -291,6 +311,17 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
+# UTF-8 in text and HTML, quoted-printable: Convert::UUlib, which maiad
+# scans the HTML part with (as file(1)'s "HTML document, Unicode text" is
+# text to it), passes its bytes over 0x7f to tolower() as negative chars,
+# which NetBSD 11 crashes on (ctype(3)) unless LIBC_ALLOWCTYPEABUSE is set,
+# as netbsd/etc/maiad.rc does
+send utf8 "Maia UTF-8 test"
+if wait_until 240 delivered "Maia UTF-8 test"; then
+    ok "the message with UTF-8 text went through the filter and into the mailbox"
+else
+    fail "the message with UTF-8 text did not arrive in the mailbox: $(grep 'exited on signal' /var/log/messages | tail -n 2 | tr '\n' ' ')"
+fi
 if new_mail | grep -q -e '^X-Virus-Scanned' -e '^X-Spam'; then
     ok "it carries the filter's headers"
 else
@@ -370,6 +401,16 @@ if [ "$no_web" != 1 ]; then
     else
         ok "admin/configtest.php has nothing to complain about"
     fi
+    # gd, for the statistics charts: pkgsrc's needs the X libraries of the
+    # xbase set, which the installer adds (netbsd/scripts/web-packages.sh)
+    if echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' | sed -e 's/<[^>]*>/ /g' \
+            | tr -s ' ' | sed 's/^ //' | grep -q '^gd graphics library OK'; then
+        ok "configtest.php finds the gd graphics library OK"
+    else
+        fail "configtest.php does not find the gd graphics library OK"
+    fi
+    [ -e /usr/X11R7/lib/libfreetype.so ] && ok "the X libraries (xbase) are in /usr/X11R7" \
+        || fail "the X libraries (xbase) are not in /usr/X11R7"
 
     # The PEAR modules, as Composer installed them from
     # files/composer/composer.lock, in /var/lib/maia/vendor:
