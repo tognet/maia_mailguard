@@ -17,7 +17,6 @@ install_scanner_packages() {
   #
   apt-get install -y file
   apt-get install -y libarchive-zip-perl
-  apt-get install -y libberkeleydb-perl
   apt-get install -y libconvert-tnef-perl
   apt-get install -y libconvert-uulib-perl
   apt-get install -y libcrypt-openssl-rsa-perl
@@ -66,7 +65,6 @@ install_web_packages() {
   apt-get install -y php-bcmath
   apt-get install -y php-gd
   apt-get install -y php-xml
-  apt-get install -y php-imap
   apt-get install -y php-pear
   # mcrypt: the web interface decrypts quarantined mail that maiad stored
   # encrypted ($key_file) with it
