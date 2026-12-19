@@ -311,8 +311,9 @@ if wait_until 240 delivered "Maia clean test"; then
 else
     fail "the clean message did not arrive in the mailbox"
 fi
-# UTF-8 text, quoted-printable: Convert::UUlib, which maiad scans every
-# text part with, passes its bytes over 0x7f to tolower() as negative chars,
+# UTF-8 in text and HTML, quoted-printable: Convert::UUlib, which maiad
+# scans the HTML part with (as file(1)'s "HTML document, Unicode text" is
+# text to it), passes its bytes over 0x7f to tolower() as negative chars,
 # which NetBSD 11 crashes on (ctype(3)) unless LIBC_ALLOWCTYPEABUSE is set,
 # as netbsd/etc/maiad.rc does
 send utf8 "Maia UTF-8 test"

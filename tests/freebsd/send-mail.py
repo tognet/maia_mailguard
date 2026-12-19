@@ -9,10 +9,12 @@
   --kind zip-virus  the EICAR test file in a ZIP archive
   --kind rar-virus  the same in a RAR archive (needs the "rar" program)
   --kind 7z-virus   the same in a 7z archive (needs 7zz, 7z or 7za)
-  --kind utf8       a plain message with UTF-8 text (curly quotes),
-                    quoted-printable, as most mail has: bytes over 0x7f that
-                    C code passing them to ctype(3) as negative chars
-                    crashes on, on NetBSD 11
+  --kind utf8       text and HTML (multipart/alternative) with UTF-8 in
+                    them (curly quotes), quoted-printable, as most mail has.
+                    maiad scans the HTML part ("HTML document, Unicode text",
+                    to file(1)) with Convert::UUlib, which passes its bytes
+                    over 0x7f to ctype(3) as negative chars: NetBSD 11
+                    crashes on those
 
   --size BYTES      makes the message about BYTES long, with an attachment of
                     random bytes (base64) added
@@ -71,8 +73,10 @@ def main():
     if args.kind == "spam":
         body += "\n" + GTUBE + "\n"
     if args.kind == "utf8":
-        body += "It\u2019s \u201cquoted\u201d, caf\u00e9, na\u00efve, \u2026 and \u00a0spaced.\n"
-        message.set_content(body, cte="quoted-printable")
+        utf8 = "It\u2019s \u201cquoted\u201d, caf\u00e9, na\u00efve, \u2026 and \u00a0spaced."
+        message.set_content(body + utf8 + "\n", cte="quoted-printable")
+        message.add_alternative("<html><body><p>%s</p>\n<p>%s</p>\n</body></html>\n"
+                                % (body.strip(), utf8), subtype="html", cte="quoted-printable")
     else:
         message.set_content(body)
 
