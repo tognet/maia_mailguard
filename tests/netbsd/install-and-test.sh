@@ -27,6 +27,8 @@ note() { echo; echo "=== $*"; }
 # maiad's syslog files, and how big they were when the test started: what
 # maiad logs from then on is checked for virus scanners that failed
 maiad_logs_start=/tmp/maiad-logs-at-start
+# admin/configtest.php's page, for tests/warnings.sh
+rm -f /tmp/configtest-php.html
 for f in /var/log/maillog /var/log/maiad.log /var/log/maia/maiad.log; do
     echo "$f $(wc -c 2>/dev/null <"$f" | tr -d ' ')"
 done >"$maiad_logs_start"
@@ -94,6 +96,11 @@ echo "--- end of the installer's output"
 # pkgsrc's clamd script, told to restart a clamd that is not running
 grep -q '^usage: kill' /tmp/install.log && fail "the installer's output has a kill usage message (clamd's restart)" \
     || ok "no kill usage message in the installer's output"
+# root's PATH finds NetBSD's own postconf first: the installer says to run
+# pkgsrc's by its path
+grep -q '/usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p' /tmp/install.log \
+    && ok "the installer says to run pkgsrc's postconf, postqueue and postfix by their path" \
+    || fail "the installer does not say to run pkgsrc's postconf and the rest by their path"
 fi
 
 note "what the installer left behind"
@@ -169,6 +176,14 @@ fi
 if wait_until 300 test -S /var/clamav/clamd.sock; then ok "clamd is listening"; else fail "clamd did not start"; fi
 /etc/rc.d/maiad restart >/dev/null 2>&1
 if /etc/rc.d/maiad status >/dev/null 2>&1; then ok "its rc.d script finds maiad running"; else fail "its rc.d script does not find maiad running"; fi
+# its rc.d script raises NetBSD's limits for it (netbsd/etc/maiad.rc)
+mpid=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+dsz=$(sysctl -n "proc.$mpid.rlimit.datasize.soft" 2>/dev/null)
+nof=$(sysctl -n "proc.$mpid.rlimit.descriptors.soft" 2>/dev/null)
+[ "$dsz" = 2147483648 ] && ok "maiad may use 2 GB of data (datasize)" \
+    || fail "maiad's datasize limit is ${dsz:-unknown}, not 2147483648"
+[ "$nof" = 4096 ] && ok "maiad may open 4096 files" \
+    || fail "maiad's open files limit is ${nof:-unknown}, not 4096"
 
 note "services"
 ports="25 10024 10025"
@@ -190,9 +205,16 @@ note "configtest.pl, as _maia"
 su -m _maia -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cut -c1-200 /tmp/configtest.log
-# (Razor2 is not packaged for NetBSD; SpamAssassin needs it only for its
-# Razor checks: netbsd/scripts/scanner-packages.sh)
-if [ "$status" = 0 ] && ! grep -v '^Razor2::Client::Agent ' /tmp/configtest.log | grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED'; then
+# (Razor2 too, which the installer builds from CPAN: pkgsrc has no package
+# of it, netbsd/scripts/scanner-packages.sh)
+# An upgraded install may lack GeoIP2::Database::Reader, new in 1.0.6 for
+# SpamAssassin's optional RelayCountry plugin: the installers install it,
+# the upgrade, which installs only what is required, says it is missing
+ct_problems=$(grep -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log)
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    ct_problems=$(printf '%s\n' "$ct_problems" | grep -v '^GeoIP2::Database::Reader ')
+fi
+if [ "$status" = 0 ] && [ -z "$ct_problems" ]; then
     ok "configtest.pl has nothing to complain about"
 else
     fail "configtest.pl (status $status) reports problems, above"
@@ -201,6 +223,49 @@ if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
 else
     fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# The installer keeps main.cf and master.cf as they were, before its
+# changes
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    for f in main.cf master.cf; do
+        if ls /usr/pkg/etc/postfix/$f-save-* >/dev/null 2>&1; then
+            ok "/usr/pkg/etc/postfix/$f as it was is saved ($(ls /usr/pkg/etc/postfix/$f-save-* | head -n 1))"
+        else
+            fail "the installer saved no copy of /usr/pkg/etc/postfix/$f before changing it"
+        fi
+    done
+fi
+
+# A new install takes messages of up to 25 MB: Postfix, maiad
+# (maia_config.size_limit), and the database server, which has to take a
+# quarantined message whole, in one row (max_allowed_packet). An upgraded
+# install keeps the site's limits.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "message size"
+    pf_size=$(/usr/pkg/sbin/postconf -c /usr/pkg/etc/postfix -h message_size_limit 2>/dev/null)
+    if [ "$pf_size" = 26214400 ]; then
+        ok "Postfix takes messages of up to 25 MB (message_size_limit)"
+    else
+        fail "Postfix's message_size_limit is $pf_size, not 26214400"
+    fi
+    db_size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | sql | tr -d '[:space:]')
+    if [ "$db_size" = 26214400 ]; then
+        ok "maiad takes messages of up to 25 MB (maia_config.size_limit)"
+    else
+        fail "maia_config.size_limit is $db_size, not 26214400"
+    fi
+    packet=$(echo 'SELECT @@max_allowed_packet;' | sql | tr -d '[:space:]')
+    if [ "${packet:-0}" -ge 26215424 ] 2>/dev/null; then
+        ok "the database server takes rows of up to $packet bytes (max_allowed_packet)"
+    else
+        fail "the database server's max_allowed_packet is $packet, below 26215424"
+    fi
+    if grep -q '^Message size limit *: OK' /tmp/configtest.log; then
+        ok "configtest.pl finds the message size limit OK"
+    else
+        fail "configtest.pl does not report the message size limit as OK: $(grep '^Message size limit' /tmp/configtest.log)"
+    fi
 fi
 
 # A domain, and a policy that filters: upstream's default policy lets
@@ -223,12 +288,16 @@ recipient=tester@$fqdn
 
 note "mail through Postfix, the filter, and back"
 send() {
-    "$python" tests/freebsd/send-mail.py --to "$recipient" --kind "$1" --subject "$2"
+    # KIND SUBJECT [more options for send-mail.py, such as --size BYTES]
+    _subject=$2
+    _kind=$1
+    shift 2
+    "$python" tests/freebsd/send-mail.py --to "$recipient" --kind "$_kind" --subject "$_subject" "$@"
     _status=$?
     case "$_status" in
-        0) ok "$2: accepted by Postfix" ;;
-        3) echo "skip - $2: the program to make that archive is not installed" ;;
-        *) fail "$2: not accepted" ;;
+        0) ok "$_subject: accepted by Postfix" ;;
+        3) echo "skip - $_subject: the program to make that archive is not installed" ;;
+        *) fail "$_subject: not accepted" ;;
     esac
     return "$_status"
 }
@@ -250,6 +319,17 @@ if wait_until 240 delivered "Maia clean test"; then
     ok "the clean message went through the filter and into the mailbox"
 else
     fail "the clean message did not arrive in the mailbox"
+fi
+# UTF-8 in text and HTML, quoted-printable: Convert::UUlib, which maiad
+# scans the HTML part with (as file(1)'s "HTML document, Unicode text" is
+# text to it), passes its bytes over 0x7f to tolower() as negative chars,
+# which NetBSD 11 crashes on (ctype(3)) unless LIBC_ALLOWCTYPEABUSE is set,
+# as netbsd/etc/maiad.rc does
+send utf8 "Maia UTF-8 test"
+if wait_until 240 delivered "Maia UTF-8 test"; then
+    ok "the message with UTF-8 text went through the filter and into the mailbox"
+else
+    fail "the message with UTF-8 text did not arrive in the mailbox: $(grep 'exited on signal' /var/log/messages | tail -n 2 | tr '\n' ' ')"
 fi
 if new_mail | grep -q -e '^X-Virus-Scanned' -e '^X-Spam'; then
     ok "it carries the filter's headers"
@@ -274,6 +354,24 @@ for kind in virus zip-virus rar-virus 7z-virus; do
         fi
     fi
 done
+# 20 MB, with the EICAR test file: more than Postfix's own default (10 MB),
+# maiad's limit before 1.0.6 (1 MB) and MariaDB's max_allowed_packet (16
+# MB), within the 25 MB a new install takes. It is quarantined whole.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    subject="Maia EICAR test, 20 MB"
+    if send virus "$subject" --size 20000000; then
+        if wait_until 300 caught "$subject" "'V'"; then
+            stored=$(echo "SELECT MAX(LENGTH(contents)) FROM maia_mail WHERE subject = '$subject' AND id > ${first_id:-0};" | sql | tr -d '[:space:]')
+            if [ "${stored:-0}" -ge 20000000 ] 2>/dev/null; then
+                ok "$subject: in the virus quarantine, whole ($stored bytes)"
+            else
+                fail "$subject: in the virus quarantine, but $stored bytes of it, not 20000000 or more"
+            fi
+        else
+            fail "$subject: not in the virus quarantine ($(quarantined "$subject" "'V'"))"
+        fi
+    fi
+fi
 sleep 5
 if new_mail | grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test'; then
     fail "spam or a virus was delivered to the mailbox"
@@ -304,6 +402,7 @@ if [ "$no_web" != 1 ]; then
     fi
     page=$(ftp -V -o - "$web_url/admin/configtest.php" 2>&1) \
         || fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
+    printf '%s\n' "$page" >/tmp/configtest-php.html
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
     if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
         fail "admin/configtest.php ends in a PHP error"
@@ -312,6 +411,16 @@ if [ "$no_web" != 1 ]; then
     else
         ok "admin/configtest.php has nothing to complain about"
     fi
+    # gd, for the statistics charts: pkgsrc's needs the X libraries of the
+    # xbase set, which the installer adds (netbsd/scripts/web-packages.sh)
+    if echo "$page" | tr -d '\n' | awk '{ gsub(/<\/tr>/, "\n"); print }' | sed -e 's/<[^>]*>/ /g' \
+            | tr -s ' ' | sed 's/^ //' | grep -q '^gd graphics library OK'; then
+        ok "configtest.php finds the gd graphics library OK"
+    else
+        fail "configtest.php does not find the gd graphics library OK"
+    fi
+    [ -e /usr/X11R7/lib/libfreetype.so ] && ok "the X libraries (xbase) are in /usr/X11R7" \
+        || fail "the X libraries (xbase) are not in /usr/X11R7"
 
     # The PEAR modules, as Composer installed them from
     # files/composer/composer.lock, in /var/lib/maia/vendor:
@@ -367,6 +476,24 @@ if [ "$no_web" != 1 ]; then
         *)
             fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
     esac
+fi
+
+# What the installer, configtest.pl, configtest.php and the mail log warned
+# about, each checked against tests/expected-warnings.txt
+note "warnings"
+maiad_logged >/tmp/maillog-test.txt
+set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
+# pkgin's "pkg_install warnings: N" are in its error log
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] \
+    || set -- install:/tmp/install.log install:/var/db/pkgin/pkg_install-err.log "$@"
+# an upgraded install is named so (debian-12-upgraded): what only the upgrade
+# leaves is listed for it alone
+platform="netbsd-$release"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && platform=$platform-upgraded
+if sh tests/warnings.sh "$platform" "$@"; then
+    ok "nothing warned of but what tests/expected-warnings.txt lists"
+else
+    fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
 if [ "$failures" -gt 0 ]; then

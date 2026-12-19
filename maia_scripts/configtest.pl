@@ -115,8 +115,6 @@
         {component => "Archive::Zip", type => "module", regexp => "", minver => "1.14",
          reason => "required by Maia Mailguard"},
 
-        {component => "BerkeleyDB", type => "module", regexp => "", minver => "",
-         reason => "Maia Mailguard's optional caching feature requires this"},
 
         {component => "Compress::Zlib", type => "module", regexp => "", minver => "1.35",
          reason => "required by Maia Mailguard"},
@@ -186,8 +184,9 @@
         {component => "IP::Country::Fast", type => "module", regexp => "", minver => "",
          reason => "SpamAssassin's optional RelayCountry plugin requires this"},
 
-        {component => "libdb", type => "perl -e 'eval {require BerkeleyDB; print \$BerkeleyDB::db_version;}'", regexp => "", minver => "4.1.26",
-         reason => "Optional features of SpamAssassin and Maia Mailguard use this"},
+        {component => "GeoIP2::Database::Reader", type => "module", regexp => "", minver => "",
+         reason => "SpamAssassin's optional RelayCountry plugin reads GeoIP2 (GeoLite2) databases with this"},
+
 
         {component => "LWP", type => "module", regexp => "", minver => "",
          reason => "SpamAssassin's sa-update script requires this"},
@@ -449,6 +448,36 @@
                  print_message($dbtype, $dbversion, "OK");
               }
            }
+        }
+
+        # Message size: maiad keeps a quarantined message whole, in one row,
+        # and MySQL and MariaDB refuse a row larger than max_allowed_packet.
+        # Where maia_config.size_limit is above it, maiad takes no message
+        # larger than max_allowed_packet less 1024 bytes, and treats larger
+        # ones as oversized (oversize_policy: bounced, or passed unscanned).
+        # Before the tables are there (a database set up by hand), nothing
+        # is said.
+        if ($dbtype eq 'MySQL Server') {
+            my ($limit, $packet);
+            eval {
+                local $dbh->{PrintError} = 0;
+                local $dbh->{RaiseError} = 1;
+                ($limit) = $dbh->selectrow_array("SELECT size_limit FROM maia_config WHERE id = 0");
+                ($packet) = $dbh->selectrow_array('SELECT @@max_allowed_packet');
+            };
+            if (defined($limit) && $limit =~ /^[0-9]+$/ && defined($packet) && $packet =~ /^[0-9]+$/) {
+                if ($limit > $packet) {
+                    printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "Message size limit",
+                           sprintf("WARNING (maia_config.size_limit is %d bytes, but the database " .
+                                   "server's max_allowed_packet is %d: maiad takes no message larger " .
+                                   "than %d bytes. Set max_allowed_packet = 64M on the database " .
+                                   "server, under [mysqld], and restart it)",
+                                   $limit, $packet, $packet - 1024));
+                } else {
+                    printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "Message size limit",
+                           sprintf("OK (%d bytes; max_allowed_packet %d)", $limit, $packet));
+                }
+            }
         }
 
         # Disconnect from the database

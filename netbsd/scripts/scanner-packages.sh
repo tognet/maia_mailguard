@@ -11,8 +11,9 @@
 # /usr/pkg/bin/perl. Both database drivers are installed, so maiad and the
 # scripts work with a MariaDB, MySQL or PostgreSQL database; no database
 # server is. Net::LDAP::LDIF, which maiadbtool.pl needs, comes with
-# p5-perl-ldap. Razor (Razor2::Client::Agent) is not packaged: configtest.pl
-# lists it as missing, but SpamAssassin needs it only for its Razor checks.
+# p5-perl-ldap. Razor (Razor2::Client::Agent), for SpamAssassin's Razor
+# checks, is not packaged: it is built from CPAN (install_razor), as
+# DBD::mysql is.
 #
 # The MySQL driver is the exception. pkgsrc's p5-DBD-mysql is DBD::mysql 5,
 # which works only with MySQL 8.0's client library, and that can not be
@@ -29,7 +30,7 @@
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
   pkgin_all spamassassin \
-    p5-Archive-Zip p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
+    p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-postgresql \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
     p5-Encode-Detect p5-GeoIP2 p5-HTML-Parser p5-IO-Multiplex p5-IO-Socket-INET6 \
@@ -40,12 +41,16 @@ install_scanner_packages() {
     || warn "configtest.pl lists what maiad and the scripts miss"
 
   install_mysql_driver || warn "configtest.pl lists what maiad and the scripts miss"
+  install_razor || warn "configtest.pl lists what maiad and the scripts miss"
 
   stage "Installing maiad's helper programs"
   # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip).
   # (Not rar: pkgsrc's is RARLAB's Linux program, which would bring Linux
-  # emulation with it; unrar unpacks RAR archives.)
-  pkgin_all 7-zip arc arj cabextract lha lzop nomarch ripole rpm2cpio \
+  # emulation with it; unrar unpacks RAR archives. Not lha: its license
+  # keeps its binary package off NetBSD's servers, and 7-Zip unpacks LHA
+  # archives. Not ripole: pkgsrc has none; ClamAV reads the objects in Word
+  # documents itself.)
+  pkgin_all 7-zip arc arj cabextract lzop nomarch rpm2cpio \
     unarj unrar unzoo zoo
 
   stage "Installing ClamAV"
@@ -73,6 +78,35 @@ install_mysql_driver() {
   else
     fail "DBD::mysql could not be built (it needs CPAN, on the Internet):"
     tail -n 15 /tmp/dbd-mysql-build.log
+    return 1
+  fi
+}
+
+# install_razor: Razor2::Client::Agent 2.88 (razor-agents), for
+# SpamAssassin's Razor checks, built from CPAN with cpanm, as pkgsrc has no
+# package of it, unless one that loads is here already. Like DBD::mysql, it
+# needs the base system's compiler, and a newer Perl from pkgsrc needs it
+# built again.
+razor_dist=TODDR/Razor2-Client-Agent-2.88.tar.gz
+install_razor() {
+  stage "Building Razor (Razor2::Client::Agent 2.88) for SpamAssassin"
+  if perl -MRazor2::Client::Agent -e 1 2>/dev/null; then
+    ok "Razor2::Client::Agent $(perl -MRazor2::Client::Version -e 'print $Razor2::Client::Version::VERSION' 2>/dev/null) is here already"
+    return 0
+  fi
+  pkgin_all p5-Digest-SHA1 p5-URI p5-App-cpanminus || return 1
+  if ! command -v cc >/dev/null 2>&1; then
+    fail "there is no C compiler to build Razor with: the base system's comp set"
+    fail "is not installed (sysinst can add it)"
+    return 1
+  fi
+  if cpanm --notest "$razor_dist" >/tmp/razor-build.log 2>&1 \
+      && perl -MRazor2::Client::Agent -e 1 2>/dev/null; then
+    ok "Razor2::Client::Agent 2.88 is built and installed"
+    rm -f /tmp/razor-build.log
+  else
+    fail "Razor could not be built (it needs CPAN, on the Internet):"
+    tail -n 15 /tmp/razor-build.log
     return 1
   fi
 }

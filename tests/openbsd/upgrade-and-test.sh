@@ -38,6 +38,8 @@ if sh tests/openbsd/install-and-test.sh >/tmp/first-install.log 2>&1; then
     ok "the install and its tests passed"
 else
     fail "the install or its tests failed"
+    grep -E '^(FAIL|=> |      \|)' /tmp/first-install.log
+    echo "--- its last lines"
     tail -n 60 /tmp/first-install.log
 fi
 
@@ -81,6 +83,12 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+# what it warned about, checked against tests/expected-warnings.txt
+if sh tests/warnings.sh "openbsd-$release" upgrade:/tmp/upgrade.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
 
 note "the roles it found"
@@ -139,6 +147,12 @@ while [ $i -lt 300 ] && ! [ -S /var/db/clamav/clamd.sock ]; do sleep 2; i=$((i +
 i=0
 while [ $i -lt 60 ] && ! rcctl check maiad >/dev/null 2>&1; do sleep 2; i=$((i + 2)); done
 rcctl check maiad >/dev/null 2>&1 && ok "maiad runs again" || fail "maiad does not run after its restart"
+
+# The install has the 25 MB limits of a new one, maiad's and Postfix's: the
+# upgrade says nothing about them
+grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/upgrade.log \
+    && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
+    || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"

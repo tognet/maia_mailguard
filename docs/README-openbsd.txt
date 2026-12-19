@@ -135,6 +135,18 @@ They start at boot: rcctl enable has been run for each.
 - MariaDB, with DB_INSTALL: the server package, initialised with
   mariadb-install-db, the database with utf8mb4, and its account for
   localhost and for any host.
+- Message size: Postfix takes messages of up to 25 MB (message_size_limit
+  in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
+  does (maia_config.size_limit, on the web interface's System
+  Configuration page; oversize_policy says what becomes of larger ones).
+  maiad keeps a quarantined message whole, in one row, and takes none
+  larger than the database server's max_allowed_packet, less 1024 bytes.
+  MariaDB installed here has it at 64 MB, in a block of its own at the end
+  of /etc/my.cnf (MariaDB's own default is 16 MB). A database server
+  elsewhere needs max_allowed_packet = 64M, under [mysqld]; configtest.pl
+  says when it is below maiad's limit. While maiad scans a large message,
+  its process takes many times the message's size in memory: some 225 MB
+  for 16 MB.
 
 
 The web interface
@@ -169,7 +181,7 @@ config.php reaches a database on this host at 127.0.0.1, over TCP, as
 MariaDB's socket is outside the chroot. For the same reason its paths are
 the chroot's: $purifier_cache is /cache, which is /var/www/cache.
 
-The PHP extensions it uses (gd, imap, mysqli, pdo_mysql, pdo_pgsql, pgsql,
+The PHP extensions it uses (gd, mysqli, pdo_mysql, pdo_pgsql, pgsql,
 mcrypt) are turned on by links in /etc/php-8.3 to their .ini files in
 /etc/php-8.3.sample. PHP's command line is php-8.3, and it is not
 chrooted: for it, HTML Purifier has a link at /var/htmlpurifier too.
@@ -207,6 +219,14 @@ DB_INSTALL, a line by itself, installs MariaDB here and creates the
 database. Leave it out when the database is on another server. RELAY
 names a relay host for outgoing mail; leave it out when none is needed.
 ROOTPASS, if MariaDB's root account has a password, gives it.
+
+Without DB_INSTALL, the installer checks, once Perl's database drivers are
+installed, that the details reach the database on the other server, before
+it installs the configuration. When they do not, it says why (nothing
+answers there, the host name is unknown, the password is refused, no such
+database), and asks for the details again; unattended, it stops, unless
+installer.tmpl has a line DB_LATER, for a database that is set up after
+the install (configtest.pl checks it then).
 
   MAIA_INSTALL_UNATTENDED=1 sh installers/openbsd.sh </dev/null
 

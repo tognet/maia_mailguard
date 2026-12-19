@@ -29,6 +29,8 @@ note() { echo; echo "=== $*"; }
 # maiad's syslog files, and how big they were when the test started: what
 # maiad logs from then on is checked for virus scanners that failed
 maiad_logs_start=/tmp/maiad-logs-at-start
+# admin/configtest.php's page, for tests/warnings.sh
+rm -f /tmp/configtest-php.html
 for f in /var/log/maillog /var/log/maiad.log /var/log/maia/maiad.log; do
     echo "$f $(wc -c 2>/dev/null <"$f" | tr -d ' ')"
 done >"$maiad_logs_start"
@@ -165,7 +167,14 @@ note "configtest.pl"
 /usr/local/share/maia-mailguard/scripts/configtest.pl >/tmp/configtest.log 2>&1
 status=$?
 cat /tmp/configtest.log | cut -c1-200
-if [ "$status" = 0 ] && ! grep -q -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log; then
+# An upgraded install may lack GeoIP2::Database::Reader, new in 1.0.6 for
+# SpamAssassin's optional RelayCountry plugin: the installers install it,
+# the upgrade, which installs only what is required, says it is missing
+ct_problems=$(grep -i -e 'FAILED' -e 'not found' -e 'NOT INSTALLED' /tmp/configtest.log)
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    ct_problems=$(printf '%s\n' "$ct_problems" | grep -v '^GeoIP2::Database::Reader ')
+fi
+if [ "$status" = 0 ] && [ -z "$ct_problems" ]; then
     ok "configtest.pl has nothing to complain about"
 else
     fail "configtest.pl (status $status) reports problems, above"
@@ -178,6 +187,37 @@ if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
 else
     fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# A new install takes messages of up to 25 MB: Postfix, maiad
+# (maia_config.size_limit), and the database server, which has to take a
+# quarantined message whole, in one row (max_allowed_packet). An upgraded
+# install keeps the site's limits.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "message size"
+    pf_size=$(postconf -h message_size_limit 2>/dev/null)
+    if [ "$pf_size" = 26214400 ]; then
+        ok "Postfix takes messages of up to 25 MB (message_size_limit)"
+    else
+        fail "Postfix's message_size_limit is $pf_size, not 26214400"
+    fi
+    db_size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | sql | tr -d '[:space:]')
+    if [ "$db_size" = 26214400 ]; then
+        ok "maiad takes messages of up to 25 MB (maia_config.size_limit)"
+    else
+        fail "maia_config.size_limit is $db_size, not 26214400"
+    fi
+    packet=$(echo 'SELECT @@max_allowed_packet;' | sql | tr -d '[:space:]')
+    if [ "${packet:-0}" -ge 26215424 ] 2>/dev/null; then
+        ok "the database server takes rows of up to $packet bytes (max_allowed_packet)"
+    else
+        fail "the database server's max_allowed_packet is $packet, below 26215424"
+    fi
+    if grep -q '^Message size limit *: OK' /tmp/configtest.log; then
+        ok "configtest.pl finds the message size limit OK"
+    else
+        fail "configtest.pl does not report the message size limit as OK: $(grep '^Message size limit' /tmp/configtest.log)"
+    fi
 fi
 sbin_mode=$(stat -f %Mp%Lp /usr/local/sbin)
 chmod g+w /usr/local/sbin
@@ -208,12 +248,16 @@ recipient=tester@$fqdn
 
 note "mail through Postfix, the filter, and back"
 send() {
-    python3 tests/freebsd/send-mail.py --to "$recipient" --kind "$1" --subject "$2"
+    # KIND SUBJECT [more options for send-mail.py, such as --size BYTES]
+    _subject=$2
+    _kind=$1
+    shift 2
+    python3 tests/freebsd/send-mail.py --to "$recipient" --kind "$_kind" --subject "$_subject" "$@"
     _status=$?
     case "$_status" in
-        0) ok "$2: accepted by Postfix" ;;
-        3) echo "skip - $2: the program to make that archive is not installed" ;;
-        *) fail "$2: not accepted" ;;
+        0) ok "$_subject: accepted by Postfix" ;;
+        3) echo "skip - $_subject: the program to make that archive is not installed" ;;
+        *) fail "$_subject: not accepted" ;;
     esac
     return "$_status"
 }
@@ -259,6 +303,24 @@ for kind in virus zip-virus rar-virus 7z-virus; do
         fi
     fi
 done
+# 20 MB, with the EICAR test file: more than Postfix's own default (10 MB),
+# maiad's limit before 1.0.6 (1 MB) and MariaDB's max_allowed_packet (16
+# MB), within the 25 MB a new install takes. It is quarantined whole.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    subject="Maia EICAR test, 20 MB"
+    if send virus "$subject" --size 20000000; then
+        if wait_until 300 caught "$subject" "'V'"; then
+            stored=$(echo "SELECT MAX(LENGTH(contents)) FROM maia_mail WHERE subject = '$subject' AND id > ${first_id:-0};" | sql | tr -d '[:space:]')
+            if [ "${stored:-0}" -ge 20000000 ] 2>/dev/null; then
+                ok "$subject: in the virus quarantine, whole ($stored bytes)"
+            else
+                fail "$subject: in the virus quarantine, but $stored bytes of it, not 20000000 or more"
+            fi
+        else
+            fail "$subject: not in the virus quarantine ($(quarantined "$subject" "'V'"))"
+        fi
+    fi
+fi
 sleep 5
 if new_mail | grep -q -e '^Subject: Maia GTUBE test' -e '^Subject: Maia EICAR test'; then
     fail "spam or a virus was delivered to the mailbox"
@@ -309,6 +371,7 @@ PY
     if page=$(fetch -q -o - "$web_url/admin/configtest.php" 2>&1); then :; else
         fail "admin/configtest.php could not be fetched: $(echo "$page" | head -n 2 | cut -c1-200)"
     fi
+    printf '%s\n' "$page" >/tmp/configtest-php.html
     echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
     if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
         fail "admin/configtest.php ends in a PHP error"
@@ -372,6 +435,22 @@ PY
         *)
             fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
     esac
+fi
+
+# What the installer, configtest.pl, configtest.php and the mail log warned
+# about, each checked against tests/expected-warnings.txt
+note "warnings"
+maiad_logged >/tmp/maillog-test.txt
+set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
+# an upgraded install is named so (debian-12-upgraded): what only the upgrade
+# leaves is listed for it alone
+platform="freebsd-${release%%-*}"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && platform=$platform-upgraded
+if sh tests/warnings.sh "$platform" "$@"; then
+    ok "nothing warned of but what tests/expected-warnings.txt lists"
+else
+    fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
 if [ "$failures" -gt 0 ]; then

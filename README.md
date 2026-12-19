@@ -12,8 +12,8 @@ Maia Mailguard 1.0.6 has been confirmed working on the following platforms:
 * Debian 11,12,13 ([notes](docs/README-debian.txt))
 * Fedora 44,45 ([notes](docs/README-fedora.txt))
 * FreeBSD 14 and 15 ([notes](docs/README-freebsd.txt))
-* NetBSD 10 and 11 ([notes](docs/README-netbsd.txt))
 * OpenBSD 7.9 and 8.0 ([notes](docs/README-openbsd.txt))
+* NetBSD 10 and 11 ([notes](docs/README-netbsd.txt))
 * RHEL 9,10 ([notes](docs/README-rhel-family.txt))
 * Rocky Linux 9,10 ([notes](docs/README-rhel-family.txt))
 * Ubuntu 24.04 ([notes](docs/README-ubuntu.txt))
@@ -22,9 +22,9 @@ Each platform's notes say where Maia's files go on that system, which accounts a
 
 To install Maia as superuser:
  
- $ git clone https://github.com/einheit/maia_mailguard_1.05.git
+ $ git clone https://github.com/einheit/maia_mailguard.git
 
- $ cd maia_mailguard_1.05
+ $ cd maia_mailguard
 
  $ ./install
 
@@ -64,4 +64,4 @@ There are some new requirements on PHP modules, these are easiest identified by 
 
 I would greatly appreciate an updated installation guide for this fork, if anyone wanted to contribute.
 
-# maia_mailguard_1.05
+# maia_mailguard

@@ -115,21 +115,26 @@ what pkg_add said. The rest:
   mcrypt_compat, fetched from GitHub, go in PEAR's folder and take its
   place. The web interface needs it only to show mail that maiad stored
   encrypted.
+- Razor (Razor2::Client::Agent 2.88), for SpamAssassin's Razor checks:
+  pkgsrc has no package of it, so it is built from CPAN with cpanm, as
+  Perl's MySQL driver is (below). It needs the comp set's compiler too.
+- The X libraries, NetBSD's xbase set, on a host without them: pkgsrc's
+  gd library, which PHP's gd extension needs for the charts on the
+  statistics pages, is built against freetype and fontconfig in
+  /usr/X11R7. The installer fetches the set for this release and machine
+  from cdn.netbsd.org, checks it against the release's SHA512 list, and
+  unpacks it into /. It holds X libraries and programs, not an X server.
+  The upgrade does the same where PHP can not load gd.
 
 Not installed:
 
-- Razor (Razor2::Client::Agent) is not packaged for NetBSD. configtest.pl
-  lists it as missing; SpamAssassin needs it only for its Razor checks,
-  and does the rest without it.
 - rar: pkgsrc's is RARLAB's Linux program, which would bring Linux
   emulation with it. maiad unpacks RAR archives with unrar, which is
   installed, and with 7-Zip.
-- PHP's gd extension, php83-gd, when pkgsrc's binary packages lack the gd
-  library build it needs, as they did in December 2026: the installer says
-  it could not install it, and admin/configtest.php warns. gd only draws
-  the charts on the statistics pages; the rest of the web interface works
-  without it. Once pkgsrc has it, "pkgin install php83-gd" and
-  "/etc/rc.d/php_fpm83 restart" add it.
+- lha: its license keeps its binary package off NetBSD's servers. maiad
+  unpacks LHA archives with 7-Zip.
+- ripole: pkgsrc has none. ClamAV reads the objects embedded in Word
+  documents itself.
 
 
 Perl's MySQL driver
@@ -189,14 +194,26 @@ After a pkgsrc upgrade of one of those packages, compare its script in
   /etc/postfix is not carried over: set it again in /usr/pkg/etc/postfix.
   Postfix hands mail to maiad on 127.0.0.1:10024 and takes it back on
   127.0.0.1:10025, as on the other platforms (the maia_config lines in
-  /usr/pkg/etc/postfix/master.cf). Mind that /usr/pkg/sbin comes first in
-  root's PATH: postconf and postfix there are pkgsrc's.
+  /usr/pkg/etc/postfix/master.cf).
+
+  Mind root's PATH: NetBSD's /root/.profile puts the base system first
+  (/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin), so postconf,
+  postqueue and postfix are NetBSD's own, in /usr/sbin, which work on
+  /etc/postfix and its Postfix, not the one running. Run pkgsrc's by their
+  path, or put /usr/pkg/sbin first in root's PATH:
+
+    /usr/pkg/sbin/postconf message_size_limit
+    /usr/pkg/sbin/postqueue -p
+    /usr/pkg/sbin/postfix reload
+
+  sendmail, mailq and newaliases go through /etc/mailer.conf, so they are
+  pkgsrc's already.
 
   An install from before 1.0.6 set up NetBSD's own Postfix, in
   /etc/postfix, and the upgrade leaves it so: it looks at the Postfix
   /etc/mailer.conf names. Installing pkgsrc's Postfix by hand without
-  the steps above leaves NetBSD's own running, and postconf, from
-  /usr/pkg/sbin, then changes a main.cf that is not in use.
+  the steps above leaves NetBSD's own running, and /usr/pkg/sbin/postconf
+  then changes a main.cf that is not in use.
 - clamd listens on /var/clamav/clamd.sock, set in /usr/pkg/etc/clamd.conf,
   in the clamav group, mode 660 (LocalSocketGroup, LocalSocketMode). maiad
   is started as root and keeps only the groups maiad.conf's $daemon_group
@@ -214,6 +231,18 @@ After a pkgsrc upgrade of one of those packages, compare its script in
 - MariaDB, with DB_INSTALL: the server package; its rc.d script makes the
   system tables the first time it starts, in /var/db/mariadb. The
   database uses utf8mb4, with its account for localhost and for any host.
+- Message size: Postfix takes messages of up to 25 MB (message_size_limit
+  in /usr/pkg/etc/postfix/main.cf, where main.cf sets none of its own), as
+  maiad does (maia_config.size_limit, on the web interface's System
+  Configuration page; oversize_policy says what becomes of larger ones).
+  maiad keeps a quarantined message whole, in one row, and takes none
+  larger than the database server's max_allowed_packet, less 1024 bytes.
+  MariaDB installed here has it at 64 MB, in a block of its own at the end
+  of /usr/pkg/etc/my.cnf (MariaDB's own default is 16 MB). A database
+  server elsewhere needs max_allowed_packet = 64M, under [mysqld];
+  configtest.pl says when it is below maiad's limit. While maiad scans a
+  large message, its process takes many times the message's size in
+  memory: some 225 MB for 16 MB.
 
 
 The web interface
@@ -226,7 +255,7 @@ puts netbsd/etc/httpd-maia.conf in /usr/pkg/etc/httpd/maia.conf, adds a
 line reading it at the end of /usr/pkg/etc/httpd/httpd.conf, and turns on
 mod_proxy and mod_proxy_fcgi there.
 
-The PHP extensions it uses (bcmath, gd, iconv, imap, mbstring, mysqli,
+The PHP extensions it uses (bcmath, gd, iconv, mbstring, mysqli,
 pdo_mysql, pdo_pgsql, pgsql) are packages, which turn themselves on with a
 file each in /usr/pkg/etc/php/8.3/php.d. PHP's command line is php83.
 
@@ -263,6 +292,14 @@ DB_INSTALL, a line by itself, installs MariaDB here and creates the
 database. Leave it out when the database is on another server. RELAY
 names a relay host for outgoing mail; leave it out when none is needed.
 ROOTPASS, if MariaDB's root account has a password, gives it.
+
+Without DB_INSTALL, the installer checks, once Perl's database drivers are
+installed, that the details reach the database on the other server, before
+it installs the configuration. When they do not, it says why (nothing
+answers there, the host name is unknown, the password is refused, no such
+database), and asks for the details again; unattended, it stops, unless
+installer.tmpl has a line DB_LATER, for a database that is set up after
+the install (configtest.pl checks it then).
 
   MAIA_INSTALL_UNATTENDED=1 sh installers/netbsd.sh </dev/null
 

@@ -135,6 +135,12 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+# what it warned about, checked against tests/expected-warnings.txt
+if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | head -n 1)
 
 note "the roles it found"
@@ -180,6 +186,17 @@ for spec in "/etc/maia/maiad.conf maia" "/etc/maia/maia.conf maia" "/var/www/htm
 done
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
+# maiad's size limit, 1 MB on an install from before 1.0.6, is below
+# Postfix's own, 10 MB: said at the end of the upgrade, and left as it is,
+# as is Postfix's
+grep -q 'maiad up to 1000000: those in between are bounced' /tmp/upgrade.log \
+    && ok "the upgrade says maiad's size limit, 1 MB, is below Postfix's" \
+    || fail "the upgrade does not say maiad's size limit, 1 MB, is below Postfix's"
+size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | mysql --batch --skip-column-names maia | tr -d '[:space:]')
+[ "$size" = 1000000 ] && ok "maia_config.size_limit is left at 1000000" \
+    || fail "maia_config.size_limit is $size, not 1000000 as before"
+[ -z "$(postconf -n message_size_limit)" ] && ok "Postfix's message_size_limit is left as it was, unset" \
+    || fail "the upgrade set Postfix's message_size_limit: $(postconf -n message_size_limit)"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer" || fail "install-and-test.sh found problems, above"
@@ -198,6 +215,29 @@ role_shown /tmp/upgrade-again.log cron 'in use\*' 'cron does not run them'
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
+
+note "with the database server stopped, the upgrade says why it can not reach it"
+db_unit=
+for u in mariadb mysql mysqld; do systemctl is-active -q "$u" 2>/dev/null && { db_unit=$u; break; }; done
+if [ -z "$db_unit" ]; then
+    echo "skip - no database server unit runs here"
+else
+    systemctl stop "$db_unit"
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-nodb.log 2>&1; then
+        fail "the upgrade ran to its end without the database"
+    else
+        ok "without the database, the upgrade stops"
+    fi
+    sed -n '/Checking the database/,$p' /tmp/upgrade-nodb.log | head -n 30
+    grep -q "Nothing answers on this host's local socket" /tmp/upgrade-nodb.log \
+        && ok "it says nothing answers on the local socket, and what to check" \
+        || fail "it does not say why it can not reach the database"
+    grep -q 'parameter not set\|unbound variable' /tmp/upgrade-nodb.log \
+        && fail "the shell stopped it: $(grep -m 1 -e 'parameter not set' -e 'unbound variable' /tmp/upgrade-nodb.log)" \
+        || ok "the upgrade itself stops it, not the shell"
+    [ "$(backups)" = 1 ] && ok "nothing was changed" || fail "the upgrade without the database changed something"
+    systemctl start "$db_unit"
+fi
 
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"

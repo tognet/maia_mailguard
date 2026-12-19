@@ -194,7 +194,7 @@ CREATE TABLE maia_config (
    banner_title				varchar(255) DEFAULT 'Maia Mailguard',
    use_icons				char(1) DEFAULT 'Y' NOT NULL, -- 'Y', 'N'
    use_logo				char(1) DEFAULT 'Y' NOT NULL, -- 'Y', 'N'
-   logo_url				varchar(255) DEFAULT 'https://github.com/einheit/maia_mailguard_1.05',
+   logo_url				varchar(255) DEFAULT 'https://github.com/einheit/maia_mailguard',
    logo_file				varchar(255) DEFAULT 'images/maia-logotoolbar.gif',
    logo_alt_text			varchar(255) DEFAULT 'Maia Mailguard Home Page',
    virus_info_url			varchar(255) DEFAULT 'http://www.google.com/search?q=%%VIRUSNAME%%+virus+information',
@@ -206,7 +206,7 @@ CREATE TABLE maia_config (
    reporter_sitename			varchar(255),
    reporter_username			varchar(50),
    reporter_password			varchar(50),
-   size_limit				int unsigned DEFAULT '1000000',
+   size_limit				int unsigned DEFAULT '26214400', -- 25 MB
    oversize_policy			char(1) DEFAULT 'B' NOT NULL, -- 'P', 'B'
    sa_score_set				int unsigned DEFAULT '0' NOT NULL,
    key_file				varchar(255) DEFAULT 'blowfish.key',
