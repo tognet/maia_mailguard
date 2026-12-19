@@ -159,7 +159,7 @@ origin: security/maia
 comment: "Web-based management system for amavisd-new and SpamAssassin"
 desc: "A stand-in for the maia-1.0.4_12 package, made for the upgrade test."
 maintainer: "ports@FreeBSD.org"
-www: "https://github.com/tognet/maia_mailguard_1.05"
+www: "https://github.com/tognet/maia_mailguard"
 prefix: /usr/local
 deps: {
 $deps
