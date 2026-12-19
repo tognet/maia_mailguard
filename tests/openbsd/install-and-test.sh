@@ -155,6 +155,18 @@ else
     fail "configtest.pl does not report maiad's install path as OK"
 fi
 
+# The installer keeps main.cf and master.cf as they were, before its
+# changes
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    for f in main.cf master.cf; do
+        if ls /etc/postfix/$f-save-* >/dev/null 2>&1; then
+            ok "/etc/postfix/$f as it was is saved ($(ls /etc/postfix/$f-save-* | head -n 1))"
+        else
+            fail "the installer saved no copy of /etc/postfix/$f before changing it"
+        fi
+    done
+fi
+
 # A new install takes messages of up to 25 MB: Postfix, maiad
 # (maia_config.size_limit), and the database server, which has to take a
 # quarantined message whole, in one row (max_allowed_packet). An upgraded
