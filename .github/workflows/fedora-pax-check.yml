@@ -9,17 +9,20 @@ jobs:
       fail-fast: false
       matrix:
         release: ['44', '45']
+        docs: ['nodocs', 'docs']
     steps:
-      - name: pax in a fresh Fedora container
+      - name: pax in a fresh Fedora container (${{ matrix.docs }})
         run: |
-          docker run --rm fedora:${{ matrix.release }} bash -c '
-            dnf install -y pax 2>&1 | tail -n 30; echo "dnf status: ${PIPESTATUS[0]}"
-            echo "--- rpm -q pax"; rpm -q pax
-            echo "--- its scriptlets"; rpm -q --scripts pax
-            echo "--- what it left"; ls -l /usr/bin/pax* /etc/alternatives/pax* /usr/share/man/man1/pax* 2>&1
-            echo "--- rpm -V pax"; rpm -V pax; echo "rpm -V status: $?"
-            echo "--- alternatives"; command -v alternatives update-alternatives; alternatives --display pax 2>&1 | head
-            echo "--- the scriptlet run again by hand, traced"
-            rpm -q --qf "%{POSTIN}\n" pax > /tmp/post.sh; cat /tmp/post.sh; echo "interpreter: $(rpm -q --qf "%{POSTINPROG}" pax)"
-            sh -x /tmp/post.sh 1; echo "post status: $?"
+          docker run --rm -e DOCS=${{ matrix.docs }} fedora:${{ matrix.release }} bash -c '
+            # the container image installs no documentation (tsflags=nodocs);
+            # a host installed from Fedora media does
+            if [ "$DOCS" = docs ]; then sed -i "/^tsflags=nodocs/d" /etc/dnf/dnf.conf; fi
+            grep -r tsflags /etc/dnf/ /usr/share/dnf5/ 2>/dev/null | head -3
+            dnf install -y pax 2>&1 | grep -E "^>>>|scriptlet|Transaction" | head -n 8; echo "dnf status: ${PIPESTATUS[0]}"
+            echo "--- what it left"; ls -l /usr/bin/pax /usr/bin/opax /usr/share/man/man1/opax.1.gz /usr/share/man/man1/pax.1.gz 2>&1
+            echo "--- pax itself"; command -v pax || echo "no pax command"
+            echo "--- the scriptlet, its last bytes"; rpm -q --qf "%{POSTIN}" pax | tail -c 120 | od -c | tail -n 5
+            echo "--- run again by hand"
+            rpm -q --qf "%{POSTIN}" pax > /tmp/post.sh; sh /tmp/post.sh 1; echo "status: $?"
+            ls -l /usr/bin/pax 2>&1; alternatives --display pax 2>&1 | head -n 4
           '
