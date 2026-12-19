@@ -68,5 +68,6 @@ jobs:
       # reached (installer-lib.sh, the same in each copy), without one
       - name: The installer's database check
         run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
           sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
           sh tests/db-reachable.sh
