@@ -43,6 +43,68 @@ wait_until() {
     return 1
 }
 sql() { $(command -v mariadb || echo mysql) --batch --skip-column-names maia; }
+
+# install_timed INSTALLER: runs the installer unattended, with its output in
+# /tmp/install.log as before (tests/warnings.sh reads it from its start), and
+# a copy in /tmp/install-times.log with the time each line came, in seconds
+# since the epoch (bash's own clock: printf %(%s)T forks nothing). Its exit
+# status is install_status, the time it ended install_ended. If it still runs after install_watch seconds,
+# what it is doing is shown once: an installer that hangs until the job's
+# time limit would otherwise show nothing at all.
+install_watch=1200
+install_timed() {
+    : >/tmp/install.log
+    : >/tmp/install-times.log
+    install_started=$(printf '%(%s)T' -1)
+    { MAIA_INSTALL_UNATTENDED=1 bash "$1" </dev/null 2>&1; printf '%s %(%s)T\n' "$?" -1 >/tmp/install.status; } \
+        | while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line" >>/tmp/install.log
+            printf '%(%s)T %s\n' -1 "$line" >>/tmp/install-times.log
+        done &
+    local pipe=$! n=0
+    while kill -0 "$pipe" 2>/dev/null; do
+        sleep 5
+        n=$((n + 5))
+        if [ "$n" = "$install_watch" ] && kill -0 "$pipe" 2>/dev/null; then
+            install_report
+        fi
+    done
+    wait "$pipe"
+    read -r install_status install_ended </tmp/install.status 2>/dev/null \
+        || { install_status=unknown; install_ended=$(printf '%(%s)T' -1); }
+}
+# install_report: what a slow installer is doing: its processes, the
+# connections out of this system, what dnf last fetched and from where, and
+# the installer's last lines.
+install_report() {
+    echo "--- the installer still runs after $((install_watch / 60)) minutes: what it is doing"
+    ps -e --forest -o pid,etimes,args 2>/dev/null | grep -v -E '\[.*\]$' | cut -c1-200 | tail -n 40
+    if command -v ss >/dev/null 2>&1; then
+        echo "--- connections out of this system"
+        ss -t -n state established 2>/dev/null | head -n 20
+    fi
+    for f in /var/log/dnf.librepo.log /var/log/dnf5.log /var/log/dnf.log; do
+        [ -s "$f" ] || continue
+        echo "--- the last of $f"
+        tail -n 15 "$f" | cut -c1-200
+    done
+    echo "--- the installer's last lines"
+    tail -n 15 /tmp/install.log | tr '\r' '\n' | grep -v '^$' | tail -n 15 | cut -c1-200
+    echo "--- (the installer goes on)"
+}
+# install_pauses: how long the installer took, and its five longest pauses,
+# each with the line it had written last, from /tmp/install-times.log.
+install_pauses() {
+    local ended=$install_ended
+    echo "--- the installer took $(( (ended - install_started) / 60 )) min $(( (ended - install_started) % 60 )) s; its longest pauses:"
+    awk -v start="$install_started" -v end="$ended" '
+        function show(gap, line) { sub(/.*\r/, "", line); printf "%5d s after: %s\n", gap, substr(line, 1, 180) }
+        { t = $1; line = $0; sub(/^[0-9]+ /, "", line)
+          gap = t - (NR == 1 ? start : prev); if (gap > 0) show(gap, NR == 1 ? "(the start)" : prevline)
+          prev = t; prevline = line }
+        END { if (NR > 0 && end - prev > 0) show(end - prev, prevline " (the last line)") }
+    ' /tmp/install-times.log | sort -rn | head -n 5
+}
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
@@ -90,11 +152,13 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
-    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install.log 2>&1; then
+    install_timed "installers/$installer.sh"
+    if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
     else
-        fail "the installer stopped with status $?"
+        fail "the installer stopped with status $install_status"
     fi
+    install_pauses
     echo "--- what the installer reported as a problem"
     grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
         | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60
