@@ -12,7 +12,9 @@ name: freebsd
 # few files as a site would, upgrades it with this version's installer and
 # checks the result. See tests/freebsd/upgrade-and-test.sh. The
 # "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
-# FreeBSD package: tests/freebsd/package-upgrade-and-test.sh.
+# FreeBSD package: tests/freebsd/package-upgrade-and-test.sh. The "fresh"
+# job tests the installer's --fresh on 15, from a host with a MariaDB server:
+# tests/freebsd/fresh-and-test.sh.
 #
 # Releases: "15" is the newest FreeBSD 15 the action has (15.2 now). FreeBSD
 # 15.1 and 14 have the same ports and packages, so they are tested only by a
@@ -254,3 +256,35 @@ jobs:
             pkg install -y python3
           run: |
             sh tests/freebsd/package-upgrade-and-test.sh upgrade-from
+
+  fresh:
+    needs: which
+    if: ${{ needs.which.outputs.upgrade == 'true' }}
+    name: fresh (FreeBSD 15)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine: as in the "install" job, above
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Start from MariaDB, then start over with --fresh, and test each install
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/freebsd/fresh-and-test.sh
