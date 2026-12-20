@@ -252,6 +252,15 @@ cmp -s php/login.php "$web/login.php" && ok "$web has this version's code" || fa
 cmp -s "$old/.htaccess" "$web/.htaccess" && ok "its .htaccess came across" || fail "its .htaccess did not come across"
 [ ! -e "$web/site-logo.png" ] && grep -q -x site-logo.png "$backup/web-not-carried.txt" \
     && ok "site-logo.png stays in the backup folder, and is listed" || fail "site-logo.png is not left in the backup folder and listed"
+# the dgm theme, which the old install has and this version does not: as
+# Maia shipped it and unused, it is not the site's, and is not named
+if [ -d "$old/themes/dgm" ] && [ ! -d php/themes/dgm ]; then
+    [ ! -e "$web/themes/dgm" ] && ! grep -q 'themes that this version does not have' /tmp/upgrade.log \
+        && ok "the old folder's dgm theme stays there, and is not named as a theme of the site's" \
+        || fail "the old folder's dgm theme is named as a theme of the site's: $(grep 'themes that this version' /tmp/upgrade.log)"
+else
+    echo "skip - the old install has no dgm theme"
+fi
 grep -q "^ *\$maia_sql_dsn = 'mysql:host=localhost;port=3306;dbname=maia';" "$web/config.php" \
     && grep -q "^ *\$maia_dbuser = 'maia';" "$web/config.php" \
     && grep -q "^ *\$maia_dbuser_pass = '$password';" "$web/config.php" \
