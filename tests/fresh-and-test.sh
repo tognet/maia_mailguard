@@ -1,0 +1,297 @@
+#!/bin/sh
+# Tests an installer's --fresh (upgrade/fresh.sh, "Starting over" in
+# docs/upgrade.txt) on Linux, OpenBSD and NetBSD; FreeBSD has its own,
+# tests/freebsd/fresh-and-test.sh. Run as root, from the top of the source
+# tree, on a fresh system that is thrown away afterwards, such as the
+# container or virtual machine of the "fresh" workflow:
+#
+#   sh tests/fresh-and-test.sh [INSTALLER]       (Linux: debian-12, rocky-9...;
+#                                                 OpenBSD and NetBSD: none)
+#   sh tests/fresh-and-test.sh --from-mysql ubuntu-24
+#
+# It installs Maia, puts a marker in its database and maia.conf and another
+# application's database beside it, and then:
+#
+#   1. the installer without --fresh upgrades, as before, and says how to
+#      start over instead;
+#   2. --fresh answered with another word than "fresh" changes nothing;
+#   3. --fresh, unattended, with the database server usable: Maia's folders
+#      are moved aside, its database dumped and dropped with its account, the
+#      other database stays, and the new install passes install-and-test.sh;
+#   4. with the server's root needing a password, which the installers do
+#      not use: --fresh stops with nothing changed, unless
+#      MAIA_INSTALL_FRESH_DBSERVER=erase is set; with it the server's data
+#      folder is renamed, every database in it, and the new install, on a
+#      new empty server (which each system makes in its own way), passes
+#      install-and-test.sh.
+#
+# --from-mysql (Debian, Ubuntu) starts instead from MySQL's server from the
+# distribution's packages, with another application's database in it:
+#
+#   1. the installer, asked for a local database, stops before it changes
+#      anything: apt-get would remove MySQL's server to install MariaDB's;
+#   2. --fresh, unattended, without MAIA_INSTALL_FRESH_DBSERVER=erase, stops
+#      with nothing changed;
+#   3. with it, MySQL's server is removed, its data folder renamed with every
+#      database in it, and MariaDB and Maia installed; the new install passes
+#      install-and-test.sh.
+set -u
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+[ -f upgrade/fresh.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+export MAIA_COMPOSER_REQUIRED=1
+from_mysql=0
+if [ "${1:-}" = --from-mysql ]; then
+    from_mysql=1
+    shift
+fi
+case "$(uname)" in
+OpenBSD)
+    installer=openbsd
+    run_installer() { sh installers/openbsd.sh "$@"; }
+    install_test() { MAIA_TEST_INSTALLED=1 sh tests/openbsd/install-and-test.sh; }
+    platform=openbsd-$(uname -r)
+    ;;
+NetBSD)
+    PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH
+    export PATH
+    installer=netbsd
+    run_installer() { sh installers/netbsd.sh "$@"; }
+    install_test() { MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh; }
+    platform=netbsd-$(uname -r)
+    ;;
+*)
+    installer=${1:-debian-12}
+    run_installer() { bash "installers/$installer.sh" "$@"; }
+    install_test() { MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer"; }
+    platform=$installer
+    ;;
+esac
+[ -f "installers/$installer.sh" ] || { echo "there is no installers/$installer.sh" >&2; exit 2; }
+client=$(command -v mariadb || command -v mysql || echo mariadb)
+sql()  { "$client" -u root -N -B -e "$1" 2>/dev/null; }
+conf=/etc/maia
+
+host=mx
+domain=maia.test
+fqdn=$host.$domain
+# tmpl PASSWORD: installer.tmpl for an unattended install with a local server
+tmpl() {
+    cat >installer.tmpl <<TMPL
+HOST=$host
+FQDN=$fqdn
+DOMAIN=$domain
+DBSERVER=localhost
+DBUSER=maia
+DBNAME=maia
+MAIAPASS=$1
+WEBSRV=$fqdn
+DB_INSTALL
+TMPL
+}
+newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
+backups() { ls -d /var/backups/maia-fresh-* 2>/dev/null | wc -l | tr -d ' '; }
+# installed_check LOG: install-and-test.sh's checks of the install that is
+# here, and the warnings in the installer's output LOG
+installed_check() {
+    install_test && ok "install-and-test.sh passes on the new install" \
+        || fail "install-and-test.sh found problems on the new install, above"
+    if sh tests/warnings.sh "$platform" install:"$1"; then
+        ok "the installer warned of nothing but what tests/expected-warnings.txt lists"
+    else
+        fail "the installer's warnings that tests/expected-warnings.txt does not list, above"
+    fi
+}
+# finish: the count, and the exit status
+finish() {
+    echo
+    if [ "$failures" -gt 0 ]; then
+        echo "$failures check(s) failed starting over with installers/$installer.sh --fresh"
+        exit 1
+    fi
+    echo "all checks passed starting over with installers/$installer.sh --fresh"
+    exit 0
+}
+# erased DATADIR: the server was cleared: the old data folder is beside,
+# with its databases, and the new server has none but Maia's
+erased() {
+    old_data=$(ls -d "$1".maia-fresh-* 2>/dev/null | tail -n 1)
+    [ -n "$old_data" ] && [ -d "$old_data/other_app" ] \
+        && ok "the old data folder is $old_data, with its databases" || fail "the old data folder is not kept beside"
+    [ ! -d "$1/other_app" ] && [ -d "$1/maia" ] \
+        && ok "the new server has Maia's database alone" || fail "the new server's databases are not as expected"
+    sql 'SELECT 1' | grep -q -x 1 && ok "root logs in to the new server as the installers do" \
+        || fail "root does not log in to the new server"
+}
+
+if [ "$from_mysql" = 1 ]; then
+    note "$installer, with MySQL's server from the distribution's packages"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q mysql-server >/tmp/mysql-install.log 2>&1 \
+        || { tail -n 20 /tmp/mysql-install.log; fail "mysql-server could not be installed"; finish; }
+    systemctl start mysql
+    client=$(command -v mysql)
+    n=0
+    until [ "$(sql 'SELECT 1')" = 1 ] || [ "$n" -ge 60 ]; do sleep 1; n=$((n + 1)); done
+    sql "CREATE DATABASE other_app; CREATE TABLE other_app.t (id INT); INSERT INTO other_app.t VALUES (7);"
+    datadir=$(sql 'SELECT @@datadir'); datadir=${datadir%/}
+    [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
+        && ok "$(sql 'SELECT VERSION()') runs, with another application's database in $datadir" \
+        || { fail "MySQL does not answer"; finish; }
+    mysql_pkgs() { dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'mysql-server*' 2>/dev/null | awk '$1 ~ /^.i/ { print $2 }'; }
+
+    note "1. the installer stops: apt-get would remove MySQL's server to install MariaDB's"
+    tmpl "$(newpass)"
+    if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/install-stopped.log 2>&1; then
+        fail "the installer went on"
+    else
+        ok "the installer stopped"
+    fi
+    grep -A 14 'cannot be installed beside' /tmp/install-stopped.log | head -n 16
+    grep -q 'cannot be installed beside mariadb-server' /tmp/install-stopped.log && grep -q -- '--fresh' /tmp/install-stopped.log \
+        && ok "it said why, and named --fresh" || fail "it did not say why"
+    [ -n "$(mysql_pkgs)" ] && [ ! -d "$conf" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
+        && ok "nothing changed: MySQL is there, and nothing of Maia's" || fail "something changed"
+
+    note "2. --fresh, unattended, without MAIA_INSTALL_FRESH_DBSERVER=erase"
+    if MAIA_INSTALL_UNATTENDED=1 run_installer --fresh </dev/null >/tmp/fresh-refused.log 2>&1; then
+        fail "the installer went on"
+    else
+        ok "the installer stopped"
+    fi
+    sed -n '/Starting over (--fresh): what is here/,$p' /tmp/fresh-refused.log | head -n 40
+    grep -q 'other_app' /tmp/fresh-refused.log && grep -q 'needs MAIA_INSTALL_FRESH_DBSERVER=erase' /tmp/fresh-refused.log \
+        && ok "it listed the databases, and asked for MAIA_INSTALL_FRESH_DBSERVER=erase" \
+        || fail "it did not list the databases, or did not ask for the setting"
+    [ -n "$(mysql_pkgs)" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
+        && ok "nothing changed" || fail "something changed"
+
+    note "3. --fresh with MAIA_INSTALL_FRESH_DBSERVER=erase: MySQL goes, MariaDB and Maia come"
+    pass3=$(newpass)
+    tmpl "$pass3"
+    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase run_installer --fresh \
+            </dev/null >/tmp/install.log 2>&1; then
+        ok "the installer ran to its end"
+    else
+        fail "the installer stopped with status $?"
+        tail -n 40 /tmp/install.log
+    fi
+    sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/install.log
+    client=$(command -v mariadb || command -v mysql)
+    [ -z "$(mysql_pkgs)" ] && ok "MySQL's server packages are gone" || fail "MySQL's server packages are still there: $(mysql_pkgs | tr '\n' ' ')"
+    sql 'SELECT VERSION()' | grep -q -i mariadb && ok "the server now is MariaDB $(sql 'SELECT VERSION()')" \
+        || fail "the server is not MariaDB: $(sql 'SELECT VERSION()')"
+    erased "$datadir"
+    grep -q "$pass3" "$conf/maia.conf" && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
+    installed_check /tmp/install.log
+    finish
+fi
+
+note "installers/$installer.sh, unattended"
+tmpl "$(newpass)"
+if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/first-install.log 2>&1; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $?"
+    tail -n 40 /tmp/first-install.log
+    finish
+fi
+client=$(command -v mariadb || command -v mysql)
+datadir=$(sql 'SELECT @@datadir'); datadir=${datadir%/}
+sql "CREATE TABLE maia.fresh_marker (id INT); INSERT INTO maia.fresh_marker VALUES (1);
+     CREATE DATABASE other_app; CREATE TABLE other_app.t (id INT); INSERT INTO other_app.t VALUES (7);"
+echo "# fresh-test marker" >>"$conf/maia.conf"
+[ "$(sql 'SELECT COUNT(*) FROM maia.fresh_marker')" = 1 ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
+    && ok "a marker in Maia's database and maia.conf, and another database beside it, in $datadir" \
+    || fail "the markers could not be made"
+markers_there() {
+    grep -q 'fresh-test marker' "$conf/maia.conf" 2>/dev/null \
+        && [ "$(sql 'SELECT COUNT(*) FROM maia.fresh_marker')" = 1 ]
+}
+
+note "1. without --fresh, the installer upgrades"
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/upgrade.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+    tail -n 30 /tmp/upgrade.log
+fi
+grep -q 'run this installer with --fresh' /tmp/upgrade.log && grep -q 'The upgrade is done' /tmp/upgrade.log \
+    && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --fresh"
+markers_there && [ "$(backups)" = 0 ] && ok "the markers stay" || fail "the markers are gone after the upgrade"
+
+note "2. --fresh, answered with another word than \"fresh\""
+tmpl "$(newpass)"
+if printf 'yes\n' | run_installer --fresh >/tmp/fresh-no.log 2>&1; then
+    fail "the installer went on"
+else
+    ok "the installer stopped"
+fi
+grep -q 'Type "fresh" to go on' /tmp/fresh-no.log && grep -q 'nothing changed' /tmp/fresh-no.log \
+    && ok "it asked for the word, and said nothing changed" || fail "it did not ask, or did not say so"
+sed -n '/Starting over (--fresh): what is here/,/What --fresh does/p' /tmp/fresh-no.log
+grep -q 'drops the database maia' /tmp/fresh-no.log \
+    && ok "it said it would drop Maia's database" || fail "it did not say what it would do with Maia's database"
+markers_there && [ "$(backups)" = 0 ] && ok "nothing changed" || fail "something changed"
+
+note "3. --fresh, unattended, with a dump"
+pass3=$(newpass)
+tmpl "$pass3"
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DUMP=1 run_installer --fresh \
+        </dev/null >/tmp/fresh-install.log 2>&1; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $?"
+fi
+sed -n '/Starting over (--fresh)/,/Ready for a new install/p' /tmp/fresh-install.log
+backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
+! grep -q 'installed on this host already' /tmp/fresh-install.log \
+    && ok "it did not upgrade" || fail "it upgraded"
+[ -n "$backup" ] && grep -q 'fresh-test marker' "$backup/moved$conf/maia.conf" \
+    && ok "the old configuration is in $backup/moved" || fail "the old configuration is not in the backup folder"
+[ -n "$backup" ] && grep -q fresh_marker "$backup/database.sql" 2>/dev/null \
+    && ok "the old database is dumped to $backup/database.sql" || fail "there is no dump of the old database"
+[ -z "$(sql "SHOW TABLES FROM maia LIKE 'fresh_marker'")" ] && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
+    && ok "the new install has neither marker" || fail "a marker is still there"
+grep -q "$pass3" "$conf/maia.conf" && ok "maia.conf has the new password" || fail "maia.conf has not the new password"
+[ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && ok "the other database stays" || fail "the other database is gone"
+installed_check /tmp/fresh-install.log
+
+note "4. the server's root needs a password: --fresh clears the server only with MAIA_INSTALL_FRESH_DBSERVER=erase"
+echo "# fresh-test marker" >>"$conf/maia.conf"
+sql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('$(newpass)')"
+sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
+n=$(backups)
+tmpl "$(newpass)"
+if MAIA_INSTALL_UNATTENDED=1 run_installer --fresh </dev/null >/tmp/fresh-refused.log 2>&1; then
+    fail "the installer went on"
+else
+    ok "the installer stopped"
+fi
+sed -n '/The database server here/,$p' /tmp/fresh-refused.log | head -n 30
+grep -q 'needs MAIA_INSTALL_FRESH_DBSERVER=erase' /tmp/fresh-refused.log && grep -q 'other_app' /tmp/fresh-refused.log \
+    && ok "it listed the databases, and asked for MAIA_INSTALL_FRESH_DBSERVER=erase" \
+    || fail "it did not list the databases, or did not ask for the setting"
+grep -q 'fresh-test marker' "$conf/maia.conf" && [ -d "$datadir/other_app" ] && [ "$(backups)" = "$n" ] \
+    && ok "nothing changed" || fail "something changed"
+
+pass4=$(newpass)
+tmpl "$pass4"
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase run_installer --fresh \
+        </dev/null >/tmp/fresh-erase.log 2>&1; then
+    ok "with it, the installer ran to its end"
+else
+    fail "with it, the installer stopped with status $?"
+    tail -n 40 /tmp/fresh-erase.log
+fi
+sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/fresh-erase.log
+erased "$datadir"
+grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
+    && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
+installed_check /tmp/fresh-erase.log
+finish

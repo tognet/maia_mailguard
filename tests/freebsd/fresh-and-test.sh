@@ -16,7 +16,7 @@
 #      and the new install answers.
 #
 # For a fresh system that is thrown away afterwards, such as the virtual
-# machine of the "freebsd" workflow. Run as root, from the top of the source
+# machine of the "fresh" workflow. Run as root, from the top of the source
 # tree:
 #
 #   sh tests/freebsd/fresh-and-test.sh
