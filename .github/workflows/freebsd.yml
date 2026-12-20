@@ -14,17 +14,16 @@ name: freebsd
 # "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
 # FreeBSD package: tests/freebsd/package-upgrade-and-test.sh.
 #
-# Releases: "15" is the newest FreeBSD 15 the action has (15.2 now); 15.1 is
-# tested beside it, by name, until its end of life on 31 March 2027: then
-# '15.1' goes from the lists below (FreeBSD's 15.1 release schedule).
+# Releases: "15" is the newest FreeBSD 15 the action has (15.2 now). FreeBSD
+# 15.1 and 14 have the same ports and packages, so they are tested only by a
+# run started by hand, as when a site on one of them reports a problem.
 #
-# Pull requests into maiad-hardening and pushes to it test both, and the
-# upgrade on both when they change it (upgrade/), the FreeBSD installers or
-# their scripts, the FreeBSD tests or this file. Pull requests into other
-# branches start nothing. FreeBSD 14 has the same ports and packages, so it
-# is tested only by a run started by hand: that tests one release, the
-# newest 15 unless another is chosen, or all, and the install, the upgrade
-# (on 15 and 15.1) or both.
+# Pull requests into maiad-hardening and pushes to it test the install on 15,
+# and the upgrade on 15 when they change it (upgrade/), the FreeBSD
+# installers or their scripts, the FreeBSD tests or this file. Pull requests
+# into other branches start nothing. A run started by hand tests one release,
+# the newest 15 unless another is chosen, or all, and the install, the
+# upgrade (on 15 or 15.1, or on both for "all"; 14 has none) or both.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -81,8 +80,8 @@ jobs:
       matrix:
         # "15" and "14" are the newest 15.x and 14.x the action has. A run
         # started by hand tests the release chosen for it, or all of them
-        # for "all"; every other run tests 15 and 15.1.
-        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15", "15.1"]' || (inputs.release == 'all' && '["15", "15.1", "14"]' || format('["{0}"]', inputs.release))) }}
+        # for "all"; every other run tests 15.
+        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15"]' || (inputs.release == 'all' && '["15", "15.1", "14"]' || format('["{0}"]', inputs.release))) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -155,9 +154,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
-        # upgrade test)
-        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
+        # 15, or the one chosen for a run started by hand, or both for "all"
+        # (14 has no upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || (github.event_name == 'workflow_dispatch' && inputs.release == 'all' && '["15", "15.1"]' || '["15"]')) }}
     env:
       # The earlier version: einheit's master before the installers' shared
       # messages and the upgrade, with the FreeBSD installers' unattended mode.
@@ -210,9 +209,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
-        # upgrade test)
-        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
+        # 15, or the one chosen for a run started by hand, or both for "all"
+        # (14 has no upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || (github.event_name == 'workflow_dispatch' && inputs.release == 'all' && '["15", "15.1"]' || '["15"]')) }}
     env:
       # The earlier version, made into a stand-in for the maia-1.0.4_12
       # package: see tests/freebsd/package-upgrade-and-test.sh.
