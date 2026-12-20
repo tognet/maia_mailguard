@@ -95,4 +95,8 @@
     // A Bayes database for each account: how far the user's own has learned
     $lang['text_bayes_own_learning'] = "Personal spam filter: learning. %d of %d legitimate and %d of %d spam messages learned.";
     $lang['text_bayes_own_active']   = "Personal spam filter: active. %d legitimate and %d spam messages learned.";
+
+    // The statistics chart, when there is nothing to show yet: in English
+    // until translated.
+    $lang['text_chart_no_stats'] = "No statistics yet.";
     ?>
