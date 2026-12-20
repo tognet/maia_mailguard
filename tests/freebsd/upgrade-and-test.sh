@@ -83,6 +83,15 @@ theme_file=themes/ocean_surf/templates/login.tpl
 echo "<!-- this site's own change -->" >>"$web/$theme_file"
 echo "# this site's own setting" >>"$conf/maia.conf"
 echo "changed digest.tpl, $theme_file and maia.conf"
+# a theme of the site's own, which this version does not have either
+mkdir -p "$web/themes/site_theme/templates"
+cp "$web/$theme_file" "$web/themes/site_theme/templates/login.tpl"
+echo "Site theme" >"$web/themes/site_theme/name"
+echo "added a theme of its own, site_theme"
+# the dgm theme, which the earlier version has and this one does not: the
+# upgrade moves it to the backup folder, as no one has changed or used it
+had_dgm=0
+[ -d "$web/themes/dgm" ] && [ ! -d php/themes/dgm ] && had_dgm=1
 # the configuration files' owner and mode as the earlier version left them,
 # for rollback.sh to put back
 modes() { stat -f '%Su:%Sg %Lp %N' "$conf/maiad.conf" "$conf/maia.conf" "$web/config.php" /var/maiad/tmp; }
@@ -163,6 +172,19 @@ done
 # what maiad unpacked there
 [ "$(stat -f '%Sg' /var/maiad/tmp)" = clamav ] && ok "/var/maiad/tmp is in the clamav group now" \
     || fail "/var/maiad/tmp is not in the clamav group: $(stat -f '%Su:%Sg %Lp' /var/maiad/tmp)"
+if [ "$had_dgm" = 1 ]; then
+    [ ! -e "$web/themes/dgm" ] && [ -f "$backup/moved$web/themes/dgm/name" ] \
+        && grep -q -x "$web/themes/dgm" "$backup/moved.txt" \
+        && ok "themes/dgm, which this version no longer has, is in the backup folder now, for rollback.sh" \
+        || fail "themes/dgm is not moved to the backup folder"
+    grep -q 'are not part of this version' /tmp/upgrade.log \
+        && fail "the upgrade names files of the web interface as not part of this version" \
+        || ok "the upgrade names no file of the web interface as not part of this version"
+else
+    echo "skip - the earlier version has no dgm theme"
+fi
+[ -f "$web/themes/site_theme/templates/login.tpl" ] && [ ! -e "$backup/moved$web/themes/site_theme" ] \
+    && ok "the site's own theme, site_theme, stays where it is" || fail "the site's own theme, site_theme, was moved"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 # maiad's size limit, 1 MB on an install from before 1.0.6, is below
@@ -205,6 +227,11 @@ cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is t
     && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
 cmp -s "$old/php/stats.php" "$web/stats.php" && ok "stats.php is the earlier version's again" \
     || fail "stats.php is not the earlier version's"
+if [ "$had_dgm" = 1 ]; then
+    cmp -s "$old/php/themes/dgm/code/smarty.php" "$web/themes/dgm/code/smarty.php" \
+        && [ -d "$web/themes/dgm/compiled" ] \
+        && ok "themes/dgm is back, with its compiled folder" || fail "themes/dgm is not back as it was"
+fi
 for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 
