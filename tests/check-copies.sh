@@ -25,8 +25,7 @@
 #
 # The configuration templates (linux/cfg_tpl and the FreeBSD ones) are not
 # compared: they differ between the platforms by design, except NetBSD's
-# config.php.tmpl, which is the Linux one. Neither is
-# files/maiad-ol, an old variant kept for an obsolete installer.
+# config.php.tmpl, which is the Linux one.
 #
 # Run from anywhere in the source tree:
 #

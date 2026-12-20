@@ -1,4 +1,4 @@
-# Sample maiad.conf file for Maia Mailguard 1.0.6
+# Sample maiad.conf file for Maia Mailguard 1.0.4a
 
 use strict;
 
@@ -76,7 +76,7 @@ $X_HEADER_TAG = 'X-Virus-Scanned';
 #   * Will appear in the headers of filtered mail
 #   * Typically the name of the mail filter, e.g. 'Maia Mailguard'
 
-$X_HEADER_LINE = "Maia Mailguard 1.0.6";
+$X_HEADER_LINE = "Maia Mailguard 1.0.4a";
 
 
 # Mail domain ($mydomain)
@@ -251,16 +251,6 @@ $ar          = 'ar';
 $dspam       = 'dspam';
 $pax         = 'pax';
 $ripole      = 'ripole';
-
-# 7-Zip ($sevenzip)
-#   * The only unpacker for 7z, xz, lzma, zst and ISO files
-#   * Tried first on ZIP and LHA archives
-#   * Steps in for bzip2, compress, cab, arj, cpio, deb, rar and rpm files
-#       when the tool listed for them above is not installed
-#   * 7zz and 7z read all of these types, 7za and 7zr only some of them
-#   * Comment out to do without 7-Zip
-
-$sevenzip    = ['7zz', '7z', '7za', '7zr'];
 
 
 # Maximum archive nesting level ($MAXLEVELS)
