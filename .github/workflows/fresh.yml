@@ -1,0 +1,167 @@
+name: fresh
+
+# Tests the installers' --fresh (upgrade/fresh.sh, "Starting over" in
+# docs/upgrade.txt): starting over on a host where Maia is installed, with
+# the database server usable and with one root cannot log in to, which has
+# to be cleared; each system makes the new server's empty data folder in its
+# own way. tests/fresh-and-test.sh on Debian 12, Rocky Linux 9, Arch,
+# OpenBSD 8.0 and NetBSD 11.1, and from MySQL's server on Ubuntu 24.04
+# (--from-mysql: the installer stops before apt-get would remove it); on
+# FreeBSD 15 from a MariaDB server, which the installer stops for too:
+# tests/freebsd/fresh-and-test.sh.
+#
+# Pull requests into maiad-hardening and pushes to it run it when they change
+# --fresh itself, the installers' shared library, these tests or this file;
+# the installers' own tests run on every change to an installer. It can also
+# be started by hand.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'upgrade/fresh.sh'
+      - '*/scripts/installer-lib.sh'
+      - 'tests/fresh-and-test.sh'
+      - 'tests/freebsd/fresh-and-test.sh'
+      - '.github/workflows/fresh.yml'
+  push:
+    branches: [maiad-hardening]
+    paths:
+      - 'upgrade/fresh.sh'
+      - '*/scripts/installer-lib.sh'
+      - 'tests/fresh-and-test.sh'
+      - 'tests/freebsd/fresh-and-test.sh'
+      - '.github/workflows/fresh.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (as in netbsd.yml: the NetBSD VMs take pkgsrc's packages from
+# ftp.NetBSD.org)
+env:
+  MAIA_NETBSD_MIRROR: https://ftp.NetBSD.org
+
+concurrency:
+  group: fresh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: fresh (${{ matrix.installer }}${{ matrix.from && format(', from {0}', matrix.from) || '' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - installer: debian-12
+            image: debian:12
+          - installer: rocky-9
+            image: rockylinux/rockylinux:9
+          - installer: arch
+            image: archlinux:latest
+          - installer: ubuntu-24
+            image: ubuntu:24.04
+            from: MySQL
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: A fresh ${{ matrix.image }}, with systemd
+        run: bash tests/linux/start-system.sh "${{ matrix.image }}"
+
+      - name: Install, then start over with --fresh, and test each install
+        run: |
+          if [ -n "${{ matrix.from }}" ]; then
+            docker exec -w /root/maia maia-test sh tests/fresh-and-test.sh --from-mysql "${{ matrix.installer }}"
+          else
+            docker exec -w /root/maia maia-test sh tests/fresh-and-test.sh "${{ matrix.installer }}"
+          fi
+
+  freebsd:
+    name: fresh (FreeBSD 15, from MariaDB)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Start from MariaDB, then start over with --fresh, and test each install
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/freebsd/fresh-and-test.sh
+
+  openbsd:
+    name: fresh (OpenBSD 8.0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install, then start over with --fresh, and test each install
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/fresh-and-test.sh
+
+  netbsd:
+    name: fresh (NetBSD 11.1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install, then start over with --fresh, and test each install
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          copyback: false
+          envs: 'MAIA_NETBSD_MIRROR'
+          prepare: |
+            PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
+          run: |
+            sh tests/fresh-and-test.sh
