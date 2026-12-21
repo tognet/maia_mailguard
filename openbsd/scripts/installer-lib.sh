@@ -834,13 +834,25 @@ tls_setup() {
   _fqdn=$(tmpl FQDN)
   install -d -m 755 "$(dirname "$_crt")" || return 1
   rm -f "$_crt" "$_key"
+  # openssl's own configuration file is not on every system (NetBSD has
+  # none), and LibreSSL's openssl has no -addext: this one has all it needs
+  _cnf=$(mktemp) || return 1
+  cat >"$_cnf" <<CNF
+[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = ext
+[dn]
+CN = $_fqdn
+[ext]
+subjectAltName = DNS:$_fqdn
+CNF
   (
     umask 077
-    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$_fqdn" \
-      -addext "subjectAltName=DNS:$_fqdn" -keyout "$_key" -out "$_crt" >/tmp/maia-tls.log 2>&1 \
-    || openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$_fqdn" \
-      -keyout "$_key" -out "$_crt" >/tmp/maia-tls.log 2>&1
-  ) || { fail "the certificate could not be made: $(tail -n 3 /tmp/maia-tls.log)"; return 1; }
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$_cnf" \
+      -keyout "$_key" -out "$_crt" >"$_cnf.log" 2>&1
+  ) || { fail "the certificate could not be made: $(tail -n 3 "$_cnf.log")"; rm -f "$_cnf" "$_cnf.log"; return 1; }
+  rm -f "$_cnf" "$_cnf.log"
   chmod 600 "$_key"
   chmod 644 "$_crt"
   ok "a certificate for $_fqdn, signed by itself, is in $_crt"
@@ -914,6 +926,14 @@ dovecot_setup() {
     echo "# where Postfix delivers it, and the login service for Postfix's"
     echo "# submission port (587). The certificate and key are those of"
     echo "# Postfix: put the host's own at those paths, or change the paths."
+    case "$_ver" in
+    2.3|2.2) ;;
+    *)
+      # Dovecot 2.4 takes these two first, before any other setting
+      echo "dovecot_config_version = 2.4.0"
+      echo "dovecot_storage_version = 2.4.0"
+      ;;
+    esac
     if ipv6_here; then
       echo "listen = *, ::"
     else
@@ -953,8 +973,6 @@ dovecot_setup() {
       echo "disable_plaintext_auth = yes"
       ;;
     *)
-      echo "dovecot_config_version = 2.4.0"
-      echo "dovecot_storage_version = 2.4.0"
       echo "protocols = imap pop3"
       echo "mail_driver = maildir"
       echo "mail_path = ~/Maildir"

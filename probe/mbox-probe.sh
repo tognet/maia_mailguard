@@ -37,8 +37,12 @@ dovecot_install >/tmp/dv-install.log 2>&1 || tail -5 /tmp/dv-install.log
 dovecot --version
 dovecot_setup postconf
 echo "----- doveconf -n"; doveconf -n 2>&1 | head -60
+echo "----- pam services"; ls /etc/pam.d 2>/dev/null | grep -E '^(dovecot|imap|pop|smtp|login|other|system-auth)' | tr '\n' ' '; echo
+# the probe's own logs: no syslog in the containers
+postconf maillog_file=/var/log/postfix-probe.log
+echo "log_path = /var/log/dovecot-probe.log" >>"$(dovecot_conf_dir)/dovecot.conf"
 echo "----- start"
-if [ "$os" = Linux ]; then dovecot </dev/null >/dev/null 2>&1; postfix start >/dev/null 2>&1; else dovecot_start; postfix start >/dev/null 2>&1 || postfix reload; fi
+if [ "$os" = Linux ]; then echo "dovecot: $(dovecot </dev/null 2>&1; echo "exit $?")"; echo "postfix: $(postfix start 2>&1; echo "exit $?")"; else dovecot_start; postfix start 2>&1 || postfix reload; fi
 sleep 3
 ls -l "$(postconf -h queue_directory)/private/auth"
 echo "----- account"
@@ -51,7 +55,7 @@ esac
 id tester
 echo "----- logins"
 PY=$(command -v python3 || command -v python3.13 || command -v python3.12 || ls /usr/pkg/bin/python3* /usr/local/bin/python3* 2>/dev/null | head -1)
-$PY - <<'PYEOF'
+$PY - <<'PYEOF' 2>&1 | tee /tmp/logins.out
 import smtplib, imaplib, poplib, ssl, time, glob, os
 ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
 def t(name, f):
@@ -84,3 +88,5 @@ echo "----- logs"
 for f in /var/log/maillog /var/log/mail.log; do [ -f $f ] && grep -i -E 'dovecot|warning|error|fatal' $f | tail -15; done
 journalctl -q -n 1 >/dev/null 2>&1 || true
 doveadm log errors 2>/dev/null | tail -10
+for f in /var/log/postfix-probe.log /var/log/dovecot-probe.log; do [ -f $f ] && { echo "--- $f"; tail -n 25 $f; }; done
+if grep -q '^FAIL' /tmp/logins.out; then echo "probe: some checks failed"; exit 1; fi
