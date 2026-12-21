@@ -561,6 +561,10 @@ if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     db_service=mysql-server
     [ "$db_mode" = pgsql ] && db_service=postgresql
     service "$db_service" stop >/dev/null 2>&1
+    # (until the database no longer answers: Debian's postgresql.service
+    # is stopped before its clusters are, and systemctl returns meanwhile)
+    db_down() { ! echo "SELECT 1;" | sql >/dev/null 2>&1; }
+    wait_until 60 db_down || fail "the database still answers, a minute after it was stopped"
     # (addresses that no smtpd process has looked up: one keeps its answer
     # for the address it looked up last, and would not ask the database)
     answer "stopped@$domain" '4[0-9][0-9] *Temporary lookup failure*'
