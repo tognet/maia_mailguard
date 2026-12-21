@@ -42,6 +42,7 @@ freebsd-*	upgrade	^(warning: This is a big change: Maia here is maia-1\.0\.4_[0-
 # What the install tests set up on purpose
 *	install	^warning: the database maia on 127\.0\.0\.1 has none of Maia's tables$	the PostgreSQL tests (MAIA_TEST_DB=pgsql) start from an empty database, as a new one on another server is; with DB_LOAD_TABLES=yes the installer loads Maia's tables into it
 debian-13,freebsd-*	maillog	^postfix/[a-z-]+: warning: (connect to (mysql|pgsql) server [^ ]+: .*|(mysql|pgsql) query failed: .*|(mysql|pgsql):/[^ ]+/maia-[a-z-]+\.cf: query failed: .*|[a-z_]+: proxy:(mysql|pgsql):/[^ ]+/maia-[a-z-]+\.cf: table lookup problem|proxy:(mysql|pgsql):/[^ ]+/maia-[a-z-]+\.cf lookup error for .*)$	the routing test (MAIA_TEST_DELIVERY=server) stops the database for a while: Postfix's lookups of Maia's domains fail, and it defers the mail meanwhile
+*	install	^warning: (The certificate is signed by itself: mail programs warn about it, and ask|whether to trust it\. Arrange a certificate for [^ ]+ from a|certificate authority \(Let's Encrypt, for one\), and put it and its key here:)$	the tests deliver to mailboxes on the host (MAIA_TEST_DELIVERY=local), as a new install does with a certificate it makes signed by itself; the end of the install says to arrange a real one
 
 # An upgraded install
 *-upgraded	configtest.pl	^GeoIP2::Database::Reader +: +N/A : NOT INSTALLED 	new in 1.0.6, for SpamAssassin's optional RelayCountry plugin: the installers install it, the upgrade, which installs only what is required, says it is missing

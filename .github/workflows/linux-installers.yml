@@ -14,8 +14,11 @@ name: linux-installers
 # installers/debian-13.sh with its database on a PostgreSQL server
 # (MAIA_TEST_DB=pgsql); and debian-13-web-only, which
 # installs the web interface alone, with tests/linux/web-only-and-test.sh.
-# debian-13 and debian-13-pgsql also send filtered mail on to another mail
-# server, by Maia's table of domains (MAIA_TEST_DELIVERY=server).
+# Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
+# sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
+# leaves Postfix's routing as it was, with an installer.tmpl that has none of
+# the lines for it; the others deliver it to mailboxes on the host, with
+# IMAP, POP3 and port 587 (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh).
 # Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
 # subscription; and debian-11, whose long-term support ended on 31 August
 # 2026 and whose packages the mirrors no longer all serve.
@@ -50,6 +53,8 @@ on:
       - 'linux/packages/**'
       - 'tests/linux/**'
       - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   push:
@@ -64,6 +69,8 @@ on:
       - 'linux/packages/**'
       - 'tests/linux/**'
       - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   workflow_dispatch:
@@ -136,7 +143,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/smtp-|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
@@ -169,6 +176,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The runner's AppArmor (Ubuntu 24.04's) has a profile for unix_chkpwd,
+      # PAM's helper that checks a password, which attaches to the test
+      # system's unix_chkpwd too, by its path: it denies the helper the
+      # capabilities it needs to read /etc/shadow where that is mode 000 (the
+      # RHEL family, Fedora), and every login through PAM there, Dovecot's,
+      # would fail, as on no real host of theirs. It is unloaded here, on the
+      # runner, which is thrown away after the job.
+      - name: The runner's AppArmor profile for unix_chkpwd, unloaded
+        run: |
+          if sudo grep -q '^unix-chkpwd ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            printf 'unix-chkpwd' | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+            echo "unloaded the runner's unix-chkpwd profile"
+          else
+            echo "the runner has no unix-chkpwd profile loaded"
+          fi
+
       - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
           case "${{ matrix.installer }}" in
@@ -199,11 +222,15 @@ jobs:
             fedora-*) installer=fedora ;;
             *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
           esac
-          # Debian 13, with either database, sends filtered mail on to
-          # another mail server (DELIVERY=server); the others leave Postfix's
-          # routing as it is (none)
-          delivery=none
-          [ "$installer" = debian-13 ] && delivery=server
+          # where filtered mail goes: on to another mail server
+          # (DELIVERY=server) with PostgreSQL; as it was, with no line for it
+          # in installer.tmpl, on Debian 12; to mailboxes here (local) on the
+          # others
+          case "${{ matrix.installer }}" in
+            *-pgsql) delivery=server ;;
+            debian-12) delivery=none ;;
+            *) delivery=local ;;
+          esac
           echo "installers/$installer.sh, database: $db, filtered mail: $delivery"
           case "$installer" in
             # the web interface alone: tests/linux/web-only-and-test.sh

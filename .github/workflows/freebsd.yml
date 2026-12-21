@@ -16,9 +16,11 @@ name: freebsd
 # installer's --fresh is tested by fresh.yml. The "install-pgsql" job
 # installs on FreeBSD 15 with Maia's database on a PostgreSQL server, which
 # the test sets up and the installer reaches as one on another server
-# (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh). Both send
-# filtered mail on to another mail server, by Maia's table of domains
-# (MAIA_TEST_DELIVERY=server).
+# (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh). Where filtered
+# mail goes is in Maia's table of domains: the "install" job delivers it to
+# mailboxes on the host, with IMAP, POP3 and port 587
+# (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh); "install-pgsql" sends
+# it on to another mail server (MAIA_TEST_DELIVERY=server).
 #
 # Releases: "15" is the newest FreeBSD 15 the action has (15.2 now). FreeBSD
 # 15.1 and 14 have the same ports and packages, so they are tested only by a
@@ -42,6 +44,8 @@ on:
       - 'php/**'
       - 'tests/freebsd/**'
       - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   push:
@@ -55,6 +59,8 @@ on:
       - 'php/**'
       - 'tests/freebsd/**'
       - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   workflow_dispatch:
@@ -117,7 +123,7 @@ jobs:
       - name: Install on a fresh FreeBSD, then send mail through it
         uses: vmactions/freebsd-vm@v1
         env:
-          MAIA_TEST_DELIVERY: server
+          MAIA_TEST_DELIVERY: local
         with:
           release: ${{ matrix.release }}
           copyback: false

@@ -2,9 +2,11 @@ name: openbsd
 
 # Installs Maia on fresh OpenBSD 7.9 and 8.0 systems with
 # installers/openbsd.sh, unattended, and sends mail through it:
-# tests/openbsd/install-and-test.sh. The "upgrade" job installs, changes the
-# install as a site would, and runs the installer again, which upgrades
-# it: tests/openbsd/upgrade-and-test.sh.
+# tests/openbsd/install-and-test.sh, which delivers the filtered mail to
+# mailboxes on the host, with IMAP, POP3 and port 587
+# (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh). The "upgrade" job
+# installs, changes the install as a site would, and runs the installer
+# again, which upgrades it: tests/openbsd/upgrade-and-test.sh.
 
 # Pull requests into maiad-hardening and pushes to it run it when they change
 # what an OpenBSD install uses: the OpenBSD installer and its files, the
@@ -23,6 +25,8 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/openbsd.yml'
   push:
@@ -36,6 +40,8 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/openbsd.yml'
   workflow_dispatch:
@@ -74,9 +80,12 @@ jobs:
 
       - name: Install on a fresh OpenBSD, then send mail through it
         uses: vmactions/openbsd-vm@v1
+        env:
+          MAIA_TEST_DELIVERY: local
         with:
           release: ${{ matrix.release }}
           copyback: false
+          envs: 'MAIA_TEST_DELIVERY'
           prepare: |
             pkg_add -I python%3
           run: |

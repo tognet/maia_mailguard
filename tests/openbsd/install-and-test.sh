@@ -14,7 +14,14 @@
 # With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks. With
 # MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
 # here (tests/openbsd/upgrade-and-test.sh, after an upgrade).
+#
+# With MAIA_TEST_DELIVERY=local, the mail domain's mail is delivered to
+# mailboxes on this host (DELIVERY=local in installer.tmpl): the test's mail
+# goes to tester@maia.test, into ~tester/Maildir, and
+# tests/mailboxes-test.sh checks the certificate, Postfix's submission port,
+# Dovecot, and the web interface's logins, which Dovecot checks.
 set -u
+delivery=${MAIA_TEST_DELIVERY:-none}
 no_web=${MAIA_TEST_NO_WEB:-0}
 web_url=http://127.0.0.1/maia
 
@@ -78,6 +85,7 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+[ "$delivery" = local ] && printf 'MAILDOMAIN=%s\nDELIVERY=local\n' "$domain" >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh installers/openbsd.sh </dev/null >/tmp/install.log 2>&1; then
     ok "the installer ran to its end"
 else
@@ -224,6 +232,12 @@ echo "UPDATE policy SET virus_lover = 'N', spam_lover = 'N', banned_files_lover 
     || fail "the policies could not be set"
 userinfo -e tester || useradd -m -s /sbin/nologin tester
 recipient=tester@$fqdn
+mailbox=/var/mail/tester
+if [ "$delivery" = local ]; then
+    # the mail domain's mail, delivered to the account's ~/Maildir
+    recipient=tester@$domain
+    mailbox=$(grep '^tester:' /etc/passwd | cut -d: -f6)/Maildir
+fi
 
 note "mail through Postfix, the filter, and back"
 send() {
@@ -243,9 +257,21 @@ send() {
 # Mail and quarantined copies from an earlier run of this test on this host
 # (the upgrade tests run it more than once) do not count: only what comes
 # after this point.
-mail_from=$(wc -c 2>/dev/null </var/mail/tester | tr -d ' ')
 first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
-new_mail() { tail -c "+$((${mail_from:-0} + 1))" /var/mail/tester 2>/dev/null; }
+if [ "$delivery" = local ]; then
+    # a Maildir's messages, by their names (Dovecot adds flags after ":2,"
+    # when it moves one to cur)
+    maildir_names() { (cd "$mailbox" 2>/dev/null && find new cur -type f) | sed 's,^.*/,,; s/:2,.*//' | sort; }
+    maildir_names >/tmp/maildir-before
+    new_mail() {
+        maildir_names | comm -13 /tmp/maildir-before - | while read -r f; do
+            cat "$mailbox/new/$f" "$mailbox/cur/$f":2,* 2>/dev/null
+        done
+    }
+else
+    mail_from=$(wc -c 2>/dev/null <"$mailbox" | tr -d ' ')
+    new_mail() { tail -c "+$((${mail_from:-0} + 1))" "$mailbox" 2>/dev/null; }
+fi
 delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
@@ -394,6 +420,31 @@ if [ "$no_web" != 1 ]; then
         *)
             fail "Maia's IMAP client is not the Net_IMAP PHP finds, or did not refuse: $(echo "$imap" | tr '\n' ' ' | cut -c1-200)" ;;
     esac
+fi
+
+# Mailboxes on this host (MAIA_TEST_DELIVERY=local): Maia's table of
+# domains, the certificate, port 587, IMAP and POP3, and the web
+# interface's logins, which Dovecot checks
+if [ "$delivery" = local ]; then
+    note "mailboxes on this host"
+    _got=$(echo "SELECT transport FROM maia_domains WHERE domain = '@$domain';" | sql)
+    if [ "$_got" = "local:" ]; then
+        ok "Maia's table has @$domain, with the transport local:"
+    else
+        fail "@$domain's transport in Maia's table is '$_got'"
+    fi
+    web=$web_url
+    [ "$no_web" = 1 ] && web=-
+    sh tests/mailboxes-test.sh "$domain" "$web" python3
+    failures=$((failures + $?))
+    if [ "$no_web" != 1 ]; then
+        _got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester';" | sql | tr -d '[:space:]')
+        if [ "$_got" = 1 ]; then
+            ok "the first login made tester's account in Maia"
+        else
+            fail "Maia has $_got accounts named tester after the login"
+        fi
+    fi
 fi
 
 # What the installer, configtest.pl, configtest.php and the mail log warned
