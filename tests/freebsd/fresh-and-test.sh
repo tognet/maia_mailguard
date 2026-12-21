@@ -128,6 +128,12 @@ else
 fi
 
 note "4. --fresh once more, with MySQL 8.4 usable: Maia's database is dropped, the server kept"
+# a certificate in Maia's tls/ (mailboxes on this host), which may be a real
+# one put there: --fresh leaves it where it is
+install -d -m 755 "$conf/tls"
+echo "fresh-test certificate" >"$conf/tls/mail.crt"
+echo "fresh-test key" >"$conf/tls/mail.key"
+chmod 600 "$conf/tls/mail.key"
 sql "CREATE TABLE maia.fresh_marker (id INT); INSERT INTO maia.fresh_marker VALUES (1);"
 echo "# fresh-test marker" >>"$conf/maia.conf"
 n=$(backups)
@@ -148,6 +154,10 @@ grep -q 'the database server installed here is kept: mysql84-server' /tmp/instal
     && ok "the old configuration is in the backup folder" || fail "the old configuration is not in the backup folder"
 [ -z "$(sql "SHOW TABLES FROM maia LIKE 'fresh_marker'")" ] && grep -q "$pass4" "$conf/maia.conf" \
     && ok "the new install has neither marker, and the new password" || fail "the new install is not a new one"
+grep -q 'fresh-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'fresh-test key' "$conf/tls/mail.key" 2>/dev/null \
+    && [ ! -e "$(ls -d /var/backups/maia-fresh-* | tail -n 1)/moved$conf/tls" ] \
+    && ok "the TLS certificate and key in $conf/tls stayed where they were" \
+    || fail "the TLS certificate and key in $conf/tls did not stay where they were"
 echo "SELECT 1;" | mysql -N -B -u maia -p"$pass4" maia >/dev/null 2>&1 \
     && ok "the account maia logs in with the new password" || fail "the account maia does not log in with the new password"
 n=0
