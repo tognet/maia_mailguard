@@ -322,6 +322,11 @@ if [ "$(delivery)" != none ]; then
   { pf_maia_routing pf_conf $pf_dir \
       && maia_domain_route /var/lib/maia/scripts/maiadbtool.pl; } || needs_attention
 fi
+# mailboxes on this host (DELIVERY=local): the certificate, Postfix's
+# delivery to ~/Maildir and its submission port, and Dovecot
+if [ "$(delivery)" = local ]; then
+  mailboxes_setup pf_conf $pf_dir/master.cf || needs_attention
+fi
 # what Postfix will run with
 cf=$(pf_conf -h content_filter)
 if [ "$cf" = "maia:[127.0.0.1]:10024" ]; then

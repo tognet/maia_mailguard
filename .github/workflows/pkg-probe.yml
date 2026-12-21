@@ -1,0 +1,65 @@
+name: pkg-probe
+# Scratch: the installer's mailbox functions on each system.
+on:
+  push:
+    branches: [pkg-probe]
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04', 'fedora:45', 'almalinux:9', 'almalinux:10', 'archlinux:latest']
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm -v "$PWD:/w" -w /w "${{ matrix.image }}" sh probe/mbox-probe.sh
+  bsd:
+    name: ${{ matrix.os }} ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      MAIA_NETBSD_MIRROR: https://ftp.NetBSD.org
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: freebsd, release: '15' }
+          - { os: openbsd, release: '8.0' }
+          - { os: netbsd, release: '11.1' }
+    steps:
+      - uses: actions/checkout@v5
+      - name: qemu
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || true
+            sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf && exit 0
+            sleep 30
+          done
+          exit 1
+      - if: matrix.os == 'freebsd'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: pkg install -y python3
+          run: sh probe/mbox-probe.sh
+      - if: matrix.os == 'openbsd'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: pkg_add -I python%3
+          run: sh probe/mbox-probe.sh
+      - if: matrix.os == 'netbsd'
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          envs: 'MAIA_NETBSD_MIRROR'
+          prepare: |
+            PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
+          run: sh probe/mbox-probe.sh
