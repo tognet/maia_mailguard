@@ -151,6 +151,40 @@ def pop3s():
     p.quit()
 
 
+def imap_full_address():
+    # the address, as mail programs often fill it in, in another case
+    m = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx, timeout=60)
+    m.login(user.capitalize() + "@" + domain.upper(), password)
+    typ, data = m.select("INBOX")
+    m.logout()
+    if typ != "OK":
+        return "INBOX: %s %s" % (typ, data)
+
+
+def pop3_full_address():
+    p = poplib.POP3_SSL("127.0.0.1", 995, context=ctx, timeout=60)
+    p.user(mailbox)
+    p.pass_(password)
+    p.stat()
+    p.quit()
+
+
+def submission_full_address():
+    s = smtplib.SMTP("127.0.0.1", 587, timeout=60)
+    s.starttls(context=ctx)
+    s.login(mailbox, password)
+    s.quit()
+
+
+def other_domain_refused():
+    m = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx, timeout=60)
+    try:
+        m.login(user + "@not-maia.example", password)
+    except imaplib.IMAP4.error:
+        return None
+    return "%s@not-maia.example logged in" % user
+
+
 def web_login():
     url = urllib.parse.urlsplit(web_url)
     conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=60)
@@ -175,6 +209,10 @@ check("IMAP on 993 (TLS): %s logs in" % user, imaps)
 check("IMAP refuses a wrong password", imap_wrong_password)
 check("POP3 on 110, after STLS: %s logs in" % user, pop3_stls)
 check("POP3 on 995 (TLS): %s logs in" % user, pop3s)
+check("IMAP: the address, %s, logs in (in any case)" % (user.capitalize() + "@" + domain.upper()), imap_full_address)
+check("POP3: the address, %s, logs in" % mailbox, pop3_full_address)
+check("port 587: the address, %s, logs in" % mailbox, submission_full_address)
+check("IMAP refuses %s@not-maia.example: no domain but %s is dropped" % (user, domain), other_domain_refused)
 if web_url != "-":
     check("Maia's web interface: %s logs in with the mailbox's password" % mailbox, web_login)
 check("port 587, logged in as %s: a message to %s is taken" % (user, mailbox), submission_sends)
