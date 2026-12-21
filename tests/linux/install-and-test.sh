@@ -656,12 +656,14 @@ if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     db_service=mariadb
     [ "$db_mode" = pgsql ] && db_service=postgresql
     systemctl stop "$db_service"
-    answer "someone@$domain" '4[0-9][0-9] *Temporary lookup failure*'
+    # (addresses that no smtpd process has looked up: one keeps its answer
+    # for the address it looked up last, and would not ask the database)
+    answer "stopped@$domain" '4[0-9][0-9] *Temporary lookup failure*'
     systemctl start "$db_service"
-    if wait_until 150 sh -c "python3 tests/smtp-rcpt.py someone@$domain | grep -q '^250 '"; then
+    if wait_until 150 sh -c "python3 tests/smtp-rcpt.py back-\$(date +%s)@$domain | grep -q '^250 '"; then
         ok "with the database back, mail for $domain is taken again"
     else
-        fail "with the database back, mail for $domain is not taken: $(python3 tests/smtp-rcpt.py "someone@$domain")"
+        fail "with the database back, mail for $domain is not taken: $(python3 tests/smtp-rcpt.py "back-last@$domain")"
     fi
     postconf -X smtpd_authorized_xclient_hosts
     postfix reload >/dev/null 2>&1
