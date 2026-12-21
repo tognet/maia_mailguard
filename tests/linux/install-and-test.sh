@@ -24,9 +24,15 @@
 # the installer is run against twice. Without DB_LOAD_TABLES in
 # installer.tmpl it has to stop, with nothing changed in the database; with
 # DB_LOAD_TABLES=yes it loads Maia's tables and installs.
+#
+# With MAIA_TEST_DELIVERY=server, filtered mail for the mail domain goes on
+# to another mail server (DELIVERY=server in installer.tmpl), which
+# tests/smtp-sink.py stands in for, on 127.0.0.1:2525: Postfix takes the
+# domain, and its transport, from Maia's table of domains.
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
+delivery=${MAIA_TEST_DELIVERY:-none}
 daemon_user=${MAIA_TEST_USER:-maia}
 maiad_tmp=${MAIA_TEST_TMP:-/var/lib/maia/tmp}
 
@@ -57,6 +63,11 @@ sql() {
     else
         $(command -v mariadb || echo mysql) --batch --skip-column-names maia
     fi
+}
+# delivery_lines: where filtered mail goes, added to installer.tmpl
+delivery_lines() {
+    [ "$delivery" = server ] || return 0
+    printf 'MAILDOMAIN=%s\nDELIVERY=server\nNEXTHOP=127.0.0.1:2525\n' "$domain" >>installer.tmpl
 }
 # pg_server: PostgreSQL's server set up on this host, standing for one on
 # another server: an account maia with the test's password, and an empty
@@ -191,6 +202,7 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DBTYPE=pgsql
 TMPL
+        delivery_lines
         # an empty database, and no DB_LOAD_TABLES: the installer stops
         note "the installer, without DB_LOAD_TABLES"
         MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install-stop.log 2>&1
@@ -226,6 +238,7 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+        delivery_lines
     fi
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
@@ -544,6 +557,116 @@ if [ -n "$scanner_failed" ]; then
 else
     ok "clamd scanned the mail itself: no virus scanner failed"
 fi
+
+# Where filtered mail goes (MAIA_TEST_DELIVERY=server): on to the mail
+# server that tests/smtp-sink.py stands in for, by the domain's transport in
+# Maia's table of domains, which Postfix reads
+if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "mail for $domain: on to the next mail server, by Maia's table of domains"
+    pf_dir=$(postconf -h config_directory)
+    for f in local-domains relay-domains transport; do
+        got=$(stat -c '%U:%G %a' "$pf_dir/maia-$f.cf" 2>&1)
+        if [ "$got" = "root:postfix 640" ]; then
+            ok "$pf_dir/maia-$f.cf is root:postfix, mode 640"
+        else
+            fail "$pf_dir/maia-$f.cf is '$got', not 'root:postfix 640'"
+        fi
+    done
+    lookup=$([ "$db_mode" = pgsql ] && echo pgsql || echo mysql)
+    for p in mydestination:local-domains relay_domains:relay-domains transport_maps:transport; do
+        param=${p%%:*} map=proxy:$lookup:$pf_dir/maia-${p#*:}.cf
+        if postconf -h "$param" | grep -q "$map"; then
+            ok "$param has $map"
+        else
+            fail "$param is '$(postconf -h "$param")'"
+        fi
+    done
+    if postconf -h parent_domain_matches_subdomains | grep -q relay_domains; then
+        fail "parent_domain_matches_subdomains still has relay_domains: subdomains are relayed too"
+    else
+        ok "relay_domains is not in parent_domain_matches_subdomains"
+    fi
+    got=$(echo "SELECT transport FROM maia_domains WHERE domain = '@$domain';" | sql)
+    if [ "$got" = "smtp:[127.0.0.1]:2525" ]; then
+        ok "Maia's table has @$domain, with the transport smtp:[127.0.0.1]:2525"
+    else
+        fail "@$domain's transport in Maia's table is '$got'"
+    fi
+    got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = '@$domain';" | sql | tr -d '[:space:]')
+    if [ "$got" = 1 ]; then ok "it has its domain default user, as the web interface adds"; else fail "@$domain has $got domain default users"; fi
+
+    # what an outside mail server is told (XCLIENT, tests/smtp-rcpt.py)
+    postconf -e smtpd_authorized_xclient_hosts=127.0.0.1
+    postfix reload >/dev/null 2>&1
+    sleep 2
+    answer() {
+        local got
+        got=$(python3 tests/smtp-rcpt.py "$1")
+        case "$got" in
+            $2) ok "RCPT TO:<$1> from outside: $got" ;;
+            *) fail "RCPT TO:<$1> from outside: $got, not $2" ;;
+        esac
+    }
+    answer "someone@$domain" '250 *'
+    answer "someone@sub.$domain" '4[0-9][0-9] *Relay access denied*'
+    answer "someone@not-maia.example" '4[0-9][0-9] *Relay access denied*'
+    # a domain added afterwards: nothing to change in Postfix
+    /var/lib/maia/scripts/maiadbtool.pl --add-domain "later.$domain" >/dev/null 2>&1
+    answer "someone@later.$domain" '4[0-9][0-9] *Relay access denied*'
+    echo "UPDATE maia_domains SET transport = 'smtp:[127.0.0.1]:2525' WHERE domain = '@later.$domain';" | sql
+    # (another address than before: an smtpd process keeps its answer for the
+    # address it resolved last, and the same one could come from it)
+    answer "tester@later.$domain" '250 *'
+
+    python3 tests/smtp-sink.py 2525 /tmp/sink >/tmp/smtp-sink.log 2>&1 &
+    sink=$!
+    sleep 1
+    at_sink() { grep -l -s "^Subject: $1" /tmp/sink/*.eml; }
+    recipient=someone@$domain
+    send clean "Maia relay test"
+    if wait_until 240 at_sink "Maia relay test"; then
+        ok "the clean message for $recipient went through the filter, on to the next server"
+        if grep -q '^X-Virus-Scanned' "$(at_sink "Maia relay test" | head -n 1)"; then
+            ok "it carries the filter's headers"
+        else
+            fail "the message at the next server has no header from the filter"
+        fi
+    else
+        fail "the clean message for $recipient did not reach the next server"
+        postqueue -p 2>/dev/null | tail -n 5
+    fi
+    send spam "Maia relay GTUBE test"
+    if wait_until 240 caught "Maia relay GTUBE test" "'S','P'"; then
+        ok "the GTUBE message for $recipient is in the spam quarantine"
+    else
+        fail "the GTUBE message for $recipient is not in the spam quarantine"
+    fi
+    sleep 5
+    if at_sink "Maia relay GTUBE test" >/dev/null; then
+        fail "the GTUBE message reached the next server"
+    else
+        ok "it did not reach the next server"
+    fi
+    kill "$sink" 2>/dev/null
+    recipient=tester@$fqdn
+
+    # the database stopped: mail for the domain is deferred, not refused,
+    # and taken again soon after it is back (Postfix tries a database host
+    # that failed again after a minute)
+    db_service=mariadb
+    [ "$db_mode" = pgsql ] && db_service=postgresql
+    systemctl stop "$db_service"
+    answer "someone@$domain" '4[0-9][0-9] *Temporary lookup failure*'
+    systemctl start "$db_service"
+    if wait_until 150 sh -c "python3 tests/smtp-rcpt.py someone@$domain | grep -q '^250 '"; then
+        ok "with the database back, mail for $domain is taken again"
+    else
+        fail "with the database back, mail for $domain is not taken: $(python3 tests/smtp-rcpt.py "someone@$domain")"
+    fi
+    postconf -X smtpd_authorized_xclient_hosts
+    postfix reload >/dev/null 2>&1
+fi
+
 echo "what the filter recorded:"
 echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id ORDER BY m.id;" | sql
 

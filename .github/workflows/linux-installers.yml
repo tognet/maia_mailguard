@@ -14,6 +14,8 @@ name: linux-installers
 # installers/debian-13.sh with its database on a PostgreSQL server
 # (MAIA_TEST_DB=pgsql); and debian-13-web-only, which
 # installs the web interface alone, with tests/linux/web-only-and-test.sh.
+# debian-13 and debian-13-pgsql also send filtered mail on to another mail
+# server, by Maia's table of domains (MAIA_TEST_DELIVERY=server).
 # Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
 # subscription; and debian-11, whose long-term support ended on 31 August
 # 2026 and whose packages the mirrors no longer all serve.
@@ -47,6 +49,7 @@ on:
       - 'linux/cfg_tpl/**'
       - 'linux/packages/**'
       - 'tests/linux/**'
+      - 'tests/smtp-*.py'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   push:
@@ -60,6 +63,7 @@ on:
       - 'linux/cfg_tpl/**'
       - 'linux/packages/**'
       - 'tests/linux/**'
+      - 'tests/smtp-*.py'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   workflow_dispatch:
@@ -132,7 +136,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/smtp-|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
@@ -195,11 +199,16 @@ jobs:
             fedora-*) installer=fedora ;;
             *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
           esac
-          echo "installers/$installer.sh, database: $db"
+          # Debian 13, with either database, sends filtered mail on to
+          # another mail server (DELIVERY=server); the others leave Postfix's
+          # routing as it is (none)
+          delivery=none
+          [ "$installer" = debian-13 ] && delivery=server
+          echo "installers/$installer.sh, database: $db, filtered mail: $delivery"
           case "$installer" in
             # the web interface alone: tests/linux/web-only-and-test.sh
             *-web-only) docker exec -w /root/maia maia-test bash tests/linux/web-only-and-test.sh ;;
-            *) docker exec -e MAIA_TEST_DB=$db -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

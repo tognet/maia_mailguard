@@ -16,7 +16,9 @@ name: freebsd
 # installer's --fresh is tested by fresh.yml. The "install-pgsql" job
 # installs on FreeBSD 15 with Maia's database on a PostgreSQL server, which
 # the test sets up and the installer reaches as one on another server
-# (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh).
+# (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh). Both send
+# filtered mail on to another mail server, by Maia's table of domains
+# (MAIA_TEST_DELIVERY=server).
 #
 # Releases: "15" is the newest FreeBSD 15 the action has (15.2 now). FreeBSD
 # 15.1 and 14 have the same ports and packages, so they are tested only by a
@@ -39,6 +41,7 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/smtp-*.py'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   push:
@@ -51,6 +54,7 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/smtp-*.py'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   workflow_dispatch:
@@ -112,9 +116,12 @@ jobs:
 
       - name: Install on a fresh FreeBSD, then send mail through it
         uses: vmactions/freebsd-vm@v1
+        env:
+          MAIA_TEST_DELIVERY: server
         with:
           release: ${{ matrix.release }}
           copyback: false
+          envs: 'MAIA_TEST_DELIVERY'
           prepare: |
             pkg install -y python3
           run: |
@@ -128,6 +135,7 @@ jobs:
     timeout-minutes: 75
     env:
       MAIA_TEST_DB: pgsql
+      MAIA_TEST_DELIVERY: server
     steps:
       - uses: actions/checkout@v5
 
@@ -149,7 +157,7 @@ jobs:
         with:
           release: '15'
           copyback: false
-          envs: 'MAIA_TEST_DB'
+          envs: 'MAIA_TEST_DB MAIA_TEST_DELIVERY'
           prepare: |
             pkg install -y python3
           run: |
