@@ -55,6 +55,7 @@ on:
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   push:
@@ -71,6 +72,7 @@ on:
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   workflow_dispatch:
@@ -143,7 +145,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else

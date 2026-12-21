@@ -749,6 +749,10 @@ if [ "$delivery" = local ]; then
         else
             fail "running it again changed main.cf, master.cf or dovecot.conf"
         fi
+        # a mail setup of the host's own: the Postfix step keeps it, unless
+        # MAIL_SETUP=replace (tests/mail-setup-own-test.sh)
+        sh tests/mail-setup-own-test.sh
+        failures=$((failures + $?))
     fi
 fi
 

@@ -239,6 +239,13 @@ grep -q 'drops the database maia' /tmp/fresh-no.log \
     && ok "it said it would drop Maia's database" || fail "it did not say what it would do with Maia's database"
 markers_there && [ "$(backups)" = 0 ] && ok "nothing changed" || fail "something changed"
 
+# a certificate in Maia's tls/ (mailboxes on this host), which may be a real
+# one put there: --fresh leaves it where it is
+install -d -m 755 "$conf/tls"
+echo "fresh-test certificate" >"$conf/tls/mail.crt"
+echo "fresh-test key" >"$conf/tls/mail.key"
+chmod 600 "$conf/tls/mail.key"
+
 note "3. --fresh, unattended, with a dump"
 pass3=$(newpass)
 tmpl "$pass3"
@@ -260,6 +267,10 @@ backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
     && ok "the new install has neither marker" || fail "a marker is still there"
 grep -q "$pass3" "$conf/maia.conf" && ok "maia.conf has the new password" || fail "maia.conf has not the new password"
 [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && ok "the other database stays" || fail "the other database is gone"
+grep -q 'fresh-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'fresh-test key' "$conf/tls/mail.key" 2>/dev/null \
+    && [ ! -e "$(ls -d /var/backups/maia-fresh-* | tail -n 1)/moved$conf/tls" ] \
+    && ok "the TLS certificate and key in $conf/tls stayed where they were" \
+    || fail "the TLS certificate and key in $conf/tls did not stay where they were"
 installed_check /tmp/fresh-install.log
 
 note "4. the server's root needs a password: --fresh clears the server only with MAIA_INSTALL_FRESH_DBSERVER=erase"

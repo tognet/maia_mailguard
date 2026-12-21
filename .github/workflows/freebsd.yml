@@ -46,6 +46,7 @@ on:
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   push:
@@ -61,6 +62,7 @@ on:
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   workflow_dispatch:
