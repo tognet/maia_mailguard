@@ -1086,6 +1086,12 @@ mailboxes_setup() {
   pf_mailboxes "$1" "$2" || return 1
   dovecot_install || return 1
   dovecot_setup "$1" || return 1
+  # Dovecot's login service for Postfix is a socket in Postfix's queue
+  # folder, in private/: Postfix makes that folder when it first starts or is
+  # checked, and some of its packages leave it to then (Debian 13's)
+  if [ ! -d "$($1 -h queue_directory)/private" ]; then
+    "$($1 -h command_directory)/postfix" check || return 1
+  fi
   dovecot_start || { fail "Dovecot did not start"; return 1; }
   # firewalld, where it runs (the RHEL family): the mail programs' ports
   if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then

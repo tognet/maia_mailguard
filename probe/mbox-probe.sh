@@ -42,6 +42,10 @@ echo "----- pam services"; ls /etc/pam.d 2>/dev/null | grep -E '^(dovecot|imap|p
 postconf maillog_file=/var/log/postfix-probe.log
 echo "log_path = /var/log/dovecot-probe.log" >>"$(dovecot_conf_dir)/dovecot.conf"
 echo "----- start"
+# a bare container: no systemd-tmpfiles has made Postfix's queue folder
+# (Fedora and EL10), nor has Postfix started yet; mailboxes_setup's check
+[ -d /var/spool/postfix ] || { systemd-tmpfiles --create 2>/dev/null; mkdir -p /var/spool/postfix; }
+[ -d "$(postconf -h queue_directory)/private" ] || "$(postconf -h command_directory)/postfix" check
 if [ "$os" = Linux ]; then echo "dovecot: $(dovecot </dev/null 2>&1; echo "exit $?")"; echo "postfix: $(postfix start 2>&1; echo "exit $?")"; else dovecot_start; postfix start 2>&1 || postfix reload; fi
 sleep 3
 ls -l "$(postconf -h queue_directory)/private/auth"
