@@ -10,7 +10,9 @@ name: linux-installers
 #
 # Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
 # rocky-9, rocky-10 and ubuntu-24; fedora-44 and fedora-45, which are
-# installers/fedora.sh on Fedora 44 and 45; and debian-13-web-only, which
+# installers/fedora.sh on Fedora 44 and 45; debian-13-pgsql, which is
+# installers/debian-13.sh with its database on a PostgreSQL server
+# (MAIA_TEST_DB=pgsql); and debian-13-web-only, which
 # installs the web interface alone, with tests/linux/web-only-and-test.sh.
 # Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
 # subscription; and debian-11, whose long-term support ended on 31 August
@@ -65,7 +67,7 @@ on:
       installer:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
-          centos-10 debian-12 debian-13 debian-13-web-only fedora-44
+          centos-10 debian-12 debian-13 debian-13-pgsql debian-13-web-only fedora-44
           fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras),
           and upgrade for the upgrade test; or all
         type: string
@@ -98,9 +100,10 @@ jobs:
           CHOSEN: ${{ inputs.installer }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 debian-13-web-only fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
-          # the installer a test runs: fedora-44 and fedora-45 run fedora.sh
-          installer_of() { case "$1" in fedora-*) echo fedora ;; *) echo "$1" ;; esac; }
+          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 debian-13-pgsql debian-13-web-only fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
+          # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
+          # debian-13-pgsql debian-13.sh (against PostgreSQL)
+          installer_of() { case "$1" in fedora-*) echo fedora ;; *-pgsql) echo "${1%-pgsql}" ;; *) echo "$1" ;; esac; }
           upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$CHOSEN" = all ]; then
@@ -171,6 +174,7 @@ jobs:
             centos-10)    image=quay.io/centos/centos:stream10 ;;
             debian-12)    image=debian:12 ;;
             debian-13)    image=debian:13 ;;
+            debian-13-pgsql) image=debian:13 ;;
             debian-13-web-only) image=debian:13 ;;
             fedora-44)    image=fedora:44 ;;
             fedora-45)    image=fedora:45 ;;
@@ -184,13 +188,18 @@ jobs:
       - name: Install with its installer, then send mail through it
         run: |
           installer="${{ matrix.installer }}"
-          # fedora-44 and fedora-45: installers/fedora.sh
-          case "$installer" in fedora-*) installer=fedora ;; esac
-          echo "installers/$installer.sh"
+          # fedora-44 and fedora-45: installers/fedora.sh; debian-13-pgsql:
+          # installers/debian-13.sh, with its database PostgreSQL's
+          db=mysql
+          case "$installer" in
+            fedora-*) installer=fedora ;;
+            *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
+          esac
+          echo "installers/$installer.sh, database: $db"
           case "$installer" in
             # the web interface alone: tests/linux/web-only-and-test.sh
             *-web-only) docker exec -w /root/maia maia-test bash tests/linux/web-only-and-test.sh ;;
-            *) docker exec -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

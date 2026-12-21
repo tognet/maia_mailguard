@@ -39,5 +39,8 @@ debian-*	upgrade	^(warning: This version needs what is missing here:|the web int
 debian-*	upgrade	^warning: (maiadbtool\.pl needs a Perl module that is missing\. The upgrade installs the|missing packages first \(under "What the upgrade does", below\), then checks the|database's layout, before anything else changes\.)$	the host from before 1.05 has no Text::CSV: the upgrade installs it before it checks the database
 freebsd-*	upgrade	^(warning: This is a big change: Maia here is maia-1\.0\.4_[0-9]+, from the FreeBSD package\.|warning: These packages are locked \(pkg lock\), and pkg install would not go on with them locked:|- It depends on packages that are not installed: postgresql[0-9]+-client\.)$	Maia 1.0.4 from the FreeBSD package: the upgrade says what it does with it, and with the packages locked for it
 
+# What the install tests set up on purpose
+*	install	^warning: the database maia on 127\.0\.0\.1 has none of Maia's tables$	the PostgreSQL tests (MAIA_TEST_DB=pgsql) start from an empty database, as a new one on another server is; with DB_LOAD_TABLES=yes the installer loads Maia's tables into it
+
 # An upgraded install
 *-upgraded	configtest.pl	^GeoIP2::Database::Reader +: +N/A : NOT INSTALLED 	new in 1.0.6, for SpamAssassin's optional RelayCountry plugin: the installers install it, the upgrade, which installs only what is required, says it is missing

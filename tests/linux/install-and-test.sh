@@ -17,8 +17,16 @@
 # MAIA_TEST_NO_WEB=1 leaves out the web interface, MAIA_TEST_USER names the
 # account maiad runs as (maia) and MAIA_TEST_TMP its temporary folder
 # (/var/lib/maia/tmp).
+#
+# With MAIA_TEST_DB=pgsql (Debian and Ubuntu) the database is PostgreSQL's,
+# on a server that the test sets up here and the installer reaches over TCP
+# at 127.0.0.1, as it would one on another server: an empty database, which
+# the installer is run against twice. Without DB_LOAD_TABLES in
+# installer.tmpl it has to stop, with nothing changed in the database; with
+# DB_LOAD_TABLES=yes it loads Maia's tables and installs.
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
+db_mode=${MAIA_TEST_DB:-mysql}
 daemon_user=${MAIA_TEST_USER:-maia}
 maiad_tmp=${MAIA_TEST_TMP:-/var/lib/maia/tmp}
 
@@ -42,7 +50,36 @@ wait_until() {
     done
     return 1
 }
-sql() { $(command -v mariadb || echo mysql) --batch --skip-column-names maia; }
+# sql: SQL from standard input, run in Maia's database; its rows, tab-separated
+sql() {
+    if [ "$db_mode" = pgsql ]; then
+        PGPASSWORD=$password psql -h 127.0.0.1 -U maia -d maia -q -A -t -F "$(printf '\t')"
+    else
+        $(command -v mariadb || echo mysql) --batch --skip-column-names maia
+    fi
+}
+# pg_server: PostgreSQL's server set up on this host, standing for one on
+# another server: an account maia with the test's password, and an empty
+# database maia that it owns, reached over TCP
+pg_server() {
+    note "a PostgreSQL server, with an empty database"
+    case "$family" in
+        debian) DEBIAN_FRONTEND=noninteractive apt-get install -y -q postgresql >/tmp/pg-install.log 2>&1 ;;
+        *) echo "MAIA_TEST_DB=pgsql is for Debian and Ubuntu" >&2; exit 2 ;;
+    esac
+    if [ $? = 0 ]; then ok "PostgreSQL's server is installed"; else fail "PostgreSQL's server could not be installed: $(tail -n 3 /tmp/pg-install.log)"; fi
+    systemctl start postgresql >/dev/null 2>&1
+    if wait_until 60 su postgres -c "psql -q -c 'SELECT 1'"; then ok "it runs"; else fail "it does not run"; fi
+    su postgres -c "psql -q -v ON_ERROR_STOP=1" <<SQL || fail "the account and the database could not be made"
+CREATE ROLE maia LOGIN PASSWORD '$password';
+CREATE DATABASE maia OWNER maia ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+SQL
+    if [ "$(echo "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public';" | sql | tr -d '[:space:]')" = 0 ]; then
+        ok "the account maia reaches its database over TCP, which has no tables"
+    else
+        fail "the account maia cannot reach an empty database over TCP"
+    fi
+}
 
 # install_timed INSTALLER: runs the installer unattended, with its output in
 # /tmp/install.log as before (tests/warnings.sh reads it from its start), and
@@ -141,7 +178,44 @@ if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
     password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /etc/maia/maia.conf)
 else
     note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
-    cat >installer.tmpl <<TMPL
+    if [ "$db_mode" = pgsql ]; then
+        pg_server
+        cat >installer.tmpl <<TMPL
+HOST=$host
+FQDN=$fqdn
+DOMAIN=$domain
+DBSERVER=127.0.0.1
+DBUSER=maia
+DBNAME=maia
+MAIAPASS=$password
+WEBSRV=$fqdn
+DBTYPE=pgsql
+TMPL
+        # an empty database, and no DB_LOAD_TABLES: the installer stops
+        note "the installer, without DB_LOAD_TABLES"
+        MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/install-stop.log 2>&1
+        stop_status=$?
+        grep -E '^(warning|error): ' /tmp/install-stop.log
+        if [ "$stop_status" != 0 ] && grep -q 'DB_LOAD_TABLES=yes' /tmp/install-stop.log; then
+            ok "it stops at the empty database, saying how to have the tables loaded"
+        else
+            fail "it did not stop at the empty database (status $stop_status)"
+            tail -n 20 /tmp/install-stop.log
+        fi
+        if [ "$(echo "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public';" | sql | tr -d '[:space:]')" = 0 ]; then
+            ok "the database is as it was: no tables"
+        else
+            fail "the database has tables after the installer stopped"
+        fi
+        if [ ! -e /etc/maia/maia.conf ] && [ ! -e /usr/local/sbin/maiad ]; then
+            ok "nothing of Maia's is installed yet"
+        else
+            fail "the installer installed Maia's configuration or maiad before it stopped"
+        fi
+        echo "DB_LOAD_TABLES=yes" >>installer.tmpl
+        note "the installer, with DB_LOAD_TABLES=yes"
+    else
+        cat >installer.tmpl <<TMPL
 HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
@@ -152,6 +226,7 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+    fi
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
@@ -205,12 +280,37 @@ elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
 else
     fail "7-Zip is not installed"
 fi
-tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l)
-if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
-    ok "the maia account can log in to the database with its password"
+if [ "$db_mode" = pgsql ]; then
+    # sql logs in as maia, with its password, over TCP
+    tables=$(echo "SELECT tablename FROM pg_tables WHERE schemaname = 'public';" | sql 2>&1 | wc -l)
+    if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
+    if grep -q "^\$dsn = 'DBI:Pg:dbname=maia;host=127.0.0.1;port=5432';" /etc/maia/maia.conf \
+        && grep -q "DBI:Pg:dbname=maia;host=127.0.0.1;port=5432" /etc/maia/maiad.conf \
+        && { [ "$no_web" = 1 ] || grep -q "'pgsql:host=127.0.0.1;port=5432;dbname=maia'" "$web_config"; }; then
+        ok "maia.conf, maiad.conf and config.php connect to PostgreSQL"
+    else
+        fail "the configuration does not connect to PostgreSQL: $(grep -h -E '^\$dsn|^@lookup_sql_dsn|^ *\$maia_sql_dsn' /etc/maia/maia.conf /etc/maia/maiad.conf $web_config 2>&1 | tr '\n' ' ')"
+    fi
+    got=$(echo "SELECT language_name FROM maia_languages WHERE abbreviation = 'ca';" | sql)
+    if [ "$got" = "Català" ]; then
+        ok "the tables' text is loaded as UTF-8 (Català)"
+    else
+        fail "maia_languages has '$got' for Catalan, not 'Català'"
+    fi
+    got=$(echo "SELECT reminder_template_file FROM maia_config WHERE id = 0;" | sql)
+    if [ "$got" = /var/lib/maia/templates/reminder.tpl ]; then
+        ok "maia_config names the reminder template with its folder"
+    else
+        fail "maia_config.reminder_template_file is '$got'"
+    fi
 else
-    fail "the maia account cannot log in to the database"
+    tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l)
+    if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
+    if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
+        ok "the maia account can log in to the database with its password"
+    else
+        fail "the maia account cannot log in to the database"
+    fi
 fi
 
 # clamd's unit, by whichever of the distributions' names for it is running,
@@ -257,12 +357,14 @@ fi
 systemctl restart maiad
 
 note "services"
-ports="25 80 3306 10024 10025"
-[ "$no_web" = 1 ] && ports="25 3306 10024 10025"
+db_port=3306 db_unit=mariadb
+[ "$db_mode" = pgsql ] && db_port=5432 db_unit=postgresql
+ports="25 80 $db_port 10024 10025"
+[ "$no_web" = 1 ] && ports="25 $db_port 10024 10025"
 for port in $ports; do
     if wait_until 120 port_open "$port"; then ok "port $port answers"; else fail "nothing answers on port $port"; fi
 done
-for unit in maiad "$clamd_unit" postfix mariadb; do
+for unit in maiad "$clamd_unit" postfix $db_unit; do
     state=$(systemctl is-active "$unit" 2>&1)
     if [ "$state" = active ]; then ok "$unit is running"; else fail "$unit is $state"; fi
 done
@@ -313,16 +415,19 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     else
         fail "maia_config.size_limit is $db_size, not 26214400"
     fi
-    packet=$(echo 'SELECT @@max_allowed_packet;' | sql | tr -d '[:space:]')
-    if [ "${packet:-0}" -ge 26215424 ] 2>/dev/null; then
-        ok "the database server takes rows of up to $packet bytes (max_allowed_packet)"
-    else
-        fail "the database server's max_allowed_packet is $packet, below 26215424"
-    fi
-    if grep -q '^Message size limit *: OK' /tmp/configtest.log; then
-        ok "configtest.pl finds the message size limit OK"
-    else
-        fail "configtest.pl does not report the message size limit as OK: $(grep '^Message size limit' /tmp/configtest.log)"
+    # PostgreSQL has no max_allowed_packet: a row takes a message whole
+    if [ "$db_mode" != pgsql ]; then
+        packet=$(echo 'SELECT @@max_allowed_packet;' | sql | tr -d '[:space:]')
+        if [ "${packet:-0}" -ge 26215424 ] 2>/dev/null; then
+            ok "the database server takes rows of up to $packet bytes (max_allowed_packet)"
+        else
+            fail "the database server's max_allowed_packet is $packet, below 26215424"
+        fi
+        if grep -q '^Message size limit *: OK' /tmp/configtest.log; then
+            ok "configtest.pl finds the message size limit OK"
+        else
+            fail "configtest.pl does not report the message size limit as OK: $(grep '^Message size limit' /tmp/configtest.log)"
+        fi
     fi
 fi
 
