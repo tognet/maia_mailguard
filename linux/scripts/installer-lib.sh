@@ -1003,32 +1003,48 @@ dovecot_setup() {
   ok "Dovecot $_ver: IMAP and POP3 for this host's accounts, their mail in ~/Maildir"
 }
 
-# dovecot_start: Dovecot set to start at boot, and started (or restarted)
+# dovecot_start: Dovecot set to start at boot, and started (or restarted).
+# What starting it says goes through a file: started by an rc script,
+# Dovecot keeps the output it was started with open (NetBSD's), and a pipe
+# that the installer's output goes into (./install | tee) would never end.
 dovecot_start() {
+  _log=$(mktemp) || return 1
   case "$(uname -s)" in
   FreeBSD)
     sysrc dovecot_enable=YES >/dev/null
-    if service dovecot status >/dev/null 2>&1; then service dovecot restart; else service dovecot start; fi
+    if service dovecot status >/dev/null 2>&1; then
+      service dovecot restart </dev/null >"$_log" 2>&1
+    else
+      service dovecot start </dev/null >"$_log" 2>&1
+    fi
     ;;
   OpenBSD)
     rcctl enable dovecot
-    rcctl restart dovecot >/dev/null 2>&1 || rcctl start dovecot
+    rcctl restart dovecot </dev/null >"$_log" 2>&1 || rcctl start dovecot </dev/null >"$_log" 2>&1
     ;;
   NetBSD)
     if [ ! -f /etc/rc.d/dovecot ]; then
-      install -o root -g wheel -m 555 /usr/pkg/share/examples/rc.d/dovecot /etc/rc.d/dovecot || return 1
+      install -o root -g wheel -m 555 /usr/pkg/share/examples/rc.d/dovecot /etc/rc.d/dovecot || { rm -f "$_log"; return 1; }
     fi
     grep -v '^dovecot=' /etc/rc.conf >/etc/rc.conf.maia-new
     echo "dovecot=YES" >>/etc/rc.conf.maia-new
     cat /etc/rc.conf.maia-new >/etc/rc.conf
     rm -f /etc/rc.conf.maia-new
-    if /etc/rc.d/dovecot status >/dev/null 2>&1; then /etc/rc.d/dovecot restart; else /etc/rc.d/dovecot start; fi
+    if /etc/rc.d/dovecot status >/dev/null 2>&1; then
+      /etc/rc.d/dovecot restart </dev/null >"$_log" 2>&1
+    else
+      /etc/rc.d/dovecot start </dev/null >"$_log" 2>&1
+    fi
     ;;
   *)
     systemctl enable dovecot >/dev/null 2>&1
-    systemctl restart dovecot
+    systemctl restart dovecot </dev/null >"$_log" 2>&1
     ;;
   esac
+  _st=$?
+  cat "$_log"
+  rm -f "$_log"
+  return $_st
 }
 
 # pf_mailboxes POSTCONF MASTERCF: Postfix delivers the local domains' mail
