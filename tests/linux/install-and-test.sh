@@ -29,6 +29,12 @@
 # to another mail server (DELIVERY=server in installer.tmpl), which
 # tests/smtp-sink.py stands in for, on 127.0.0.1:2525: Postfix takes the
 # domain, and its transport, from Maia's table of domains.
+#
+# With MAIA_TEST_DELIVERY=local, the mail domain's mail is delivered to
+# mailboxes on this host (DELIVERY=local): the test's mail goes to
+# tester@maia.test, into ~tester/Maildir, and tests/mailboxes-test.sh checks
+# the certificate, Postfix's submission port, Dovecot, and the web
+# interface's logins, which Dovecot checks.
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
@@ -66,8 +72,10 @@ sql() {
 }
 # delivery_lines: where filtered mail goes, added to installer.tmpl
 delivery_lines() {
-    [ "$delivery" = server ] || return 0
-    printf 'MAILDOMAIN=%s\nDELIVERY=server\nNEXTHOP=127.0.0.1:2525\n' "$domain" >>installer.tmpl
+    case "$delivery" in
+        server) printf 'MAILDOMAIN=%s\nDELIVERY=server\nNEXTHOP=127.0.0.1:2525\n' "$domain" >>installer.tmpl ;;
+        local) printf 'MAILDOMAIN=%s\nDELIVERY=local\n' "$domain" >>installer.tmpl ;;
+    esac
 }
 # pg_server: PostgreSQL's server set up on this host, standing for one on
 # another server: an account maia with the test's password, and an empty
@@ -461,6 +469,11 @@ useradd -m -s /usr/sbin/nologin tester >/dev/null 2>&1 || true
 recipient=tester@$fqdn
 mailbox=/var/mail/tester
 [ -d /var/mail ] || mailbox=/var/spool/mail/tester
+if [ "$delivery" = local ]; then
+    # the mail domain's mail, delivered to the account's ~/Maildir
+    recipient=tester@$domain
+    mailbox=$(getent passwd tester | cut -d: -f6)/Maildir
+fi
 
 note "mail through Postfix, the filter, and back"
 send() {
@@ -480,9 +493,21 @@ send() {
 # Mail and quarantined copies from an earlier run of this test on this host
 # (the upgrade tests run it more than once) do not count: only what comes
 # after this point.
-mail_from=$(wc -c 2>/dev/null <"$mailbox" | tr -d ' ')
 first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
-new_mail() { tail -c "+$((${mail_from:-0} + 1))" "$mailbox" 2>/dev/null; }
+if [ "$delivery" = local ]; then
+    # a Maildir's messages, by their names (Dovecot adds flags after ":2,"
+    # when it moves one to cur)
+    maildir_names() { (cd "$mailbox" 2>/dev/null && find new cur -type f) | sed 's,^.*/,,; s/:2,.*//' | sort; }
+    maildir_names >/tmp/maildir-before
+    new_mail() {
+        maildir_names | comm -13 /tmp/maildir-before - | while read -r f; do
+            cat "$mailbox/new/$f" "$mailbox/cur/$f":2,* 2>/dev/null
+        done
+    }
+else
+    mail_from=$(wc -c 2>/dev/null <"$mailbox" | tr -d ' ')
+    new_mail() { tail -c "+$((${mail_from:-0} + 1))" "$mailbox" 2>/dev/null; }
+fi
 delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
@@ -558,11 +583,18 @@ else
     ok "clamd scanned the mail itself: no virus scanner failed"
 fi
 
-# Where filtered mail goes (MAIA_TEST_DELIVERY=server): on to the mail
-# server that tests/smtp-sink.py stands in for, by the domain's transport in
-# Maia's table of domains, which Postfix reads
-if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
-    note "mail for $domain: on to the next mail server, by Maia's table of domains"
+# Where filtered mail goes, by the domain's transport in Maia's table of
+# domains, which Postfix reads: on to the mail server that
+# tests/smtp-sink.py stands in for (MAIA_TEST_DELIVERY=server), or to
+# mailboxes here (local)
+if [ "$delivery" != none ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    if [ "$delivery" = server ]; then
+        note "mail for $domain: on to the next mail server, by Maia's table of domains"
+        want_transport="smtp:[127.0.0.1]:2525"
+    else
+        note "mail for $domain: to mailboxes here, by Maia's table of domains"
+        want_transport="local:"
+    fi
     pf_dir=$(postconf -h config_directory)
     for f in local-domains relay-domains transport; do
         got=$(stat -c '%U:%G %a' "$pf_dir/maia-$f.cf" 2>&1)
@@ -587,8 +619,8 @@ if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         ok "relay_domains is not in parent_domain_matches_subdomains"
     fi
     got=$(echo "SELECT transport FROM maia_domains WHERE domain = '@$domain';" | sql)
-    if [ "$got" = "smtp:[127.0.0.1]:2525" ]; then
-        ok "Maia's table has @$domain, with the transport smtp:[127.0.0.1]:2525"
+    if [ "$got" = "$want_transport" ]; then
+        ok "Maia's table has @$domain, with the transport $want_transport"
     else
         fail "@$domain's transport in Maia's table is '$got'"
     fi
@@ -607,17 +639,23 @@ if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
             *) fail "RCPT TO:<$1> from outside: $got, not $2" ;;
         esac
     }
-    answer "someone@$domain" '250 *'
+    if [ "$delivery" = local ]; then
+        answer "tester@$domain" '250 *'
+        answer "someone@$domain" '550 *User unknown*'
+    else
+        answer "someone@$domain" '250 *'
+    fi
     answer "someone@sub.$domain" '4[0-9][0-9] *Relay access denied*'
     answer "someone@not-maia.example" '4[0-9][0-9] *Relay access denied*'
     # a domain added afterwards: nothing to change in Postfix
     /var/lib/maia/scripts/maiadbtool.pl --add-domain "later.$domain" >/dev/null 2>&1
     answer "someone@later.$domain" '4[0-9][0-9] *Relay access denied*'
-    echo "UPDATE maia_domains SET transport = 'smtp:[127.0.0.1]:2525' WHERE domain = '@later.$domain';" | sql
+    echo "UPDATE maia_domains SET transport = '$want_transport' WHERE domain = '@later.$domain';" | sql
     # (another address than before: an smtpd process keeps its answer for the
     # address it resolved last, and the same one could come from it)
     answer "tester@later.$domain" '250 *'
-
+fi
+if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     python3 tests/smtp-sink.py 2525 /tmp/sink >/tmp/smtp-sink.log 2>&1 &
     sink=$!
     sleep 1
@@ -669,6 +707,8 @@ if [ "$delivery" = server ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     else
         fail "with the database back, mail for $domain is not taken: $(python3 tests/smtp-rcpt.py "back-last@$domain")"
     fi
+fi
+if [ "$delivery" != none ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     postconf -X smtpd_authorized_xclient_hosts
     postfix reload >/dev/null 2>&1
 fi
@@ -834,6 +874,41 @@ PY
         *) fail "with \$auth_imap_allow_plaintext false, it did not refuse that server: $got" ;;
     esac
     kill "$imap_server" 2>/dev/null
+fi
+
+# Mailboxes on this host (MAIA_TEST_DELIVERY=local): the certificate, port
+# 587, IMAP and POP3, and the web interface's logins, which Dovecot checks
+if [ "$delivery" = local ]; then
+    note "mailboxes on this host"
+    web=http://127.0.0.1/maia
+    [ "$no_web" = 1 ] && web=-
+    sh tests/mailboxes-test.sh "$domain" "$web" python3
+    failures=$((failures + $?))
+    if [ "$no_web" != 1 ]; then
+        got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester';" | sql | tr -d '[:space:]')
+        if [ "$got" = 1 ]; then
+            ok "the first login made tester's account in Maia"
+        else
+            fail "Maia has $got accounts named tester after the login"
+        fi
+    fi
+    # the installer's Postfix step again, as an upgrade runs it: what it set
+    # up is kept as it is
+    if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+        pf_dir=$(postconf -h config_directory)
+        dv_conf=$(ls /etc/dovecot/dovecot.conf 2>/dev/null)
+        before=$(cat "$pf_dir/main.cf" "$pf_dir/master.cf" "$dv_conf" | cksum)
+        if bash linux/scripts/postfix-setup.sh >/tmp/postfix-again.log 2>&1; then
+            ok "the installer's Postfix step runs again without a problem"
+        else
+            fail "the installer's Postfix step, run again: $(grep -E '^(warning|error): ' /tmp/postfix-again.log | head -n 3)"
+        fi
+        if [ "$(cat "$pf_dir/main.cf" "$pf_dir/master.cf" "$dv_conf" | cksum)" = "$before" ]; then
+            ok "main.cf, master.cf and dovecot.conf are as they were"
+        else
+            fail "running it again changed main.cf, master.cf or dovecot.conf"
+        fi
+    fi
 fi
 
 # What the installer, configtest.pl, configtest.php and the mail log warned

@@ -2,9 +2,11 @@ name: netbsd
 
 # Installs Maia on fresh NetBSD 11.1 and 10.2 systems with
 # installers/netbsd.sh, unattended, and sends mail through it:
-# tests/netbsd/install-and-test.sh. The "upgrade" job installs, changes the
-# install as a site would, and runs the installer again, which upgrades
-# it: tests/netbsd/upgrade-and-test.sh.
+# tests/netbsd/install-and-test.sh, which delivers the filtered mail to
+# mailboxes on the host, with IMAP, POP3 and port 587
+# (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh). The "upgrade" job
+# installs, changes the install as a site would, and runs the installer
+# again, which upgrades it: tests/netbsd/upgrade-and-test.sh.
 
 # Pull requests into maiad-hardening and pushes to it run it when they change
 # what a NetBSD install uses: the NetBSD installer and its files, the Linux
@@ -23,6 +25,8 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/netbsd/**'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/netbsd.yml'
   push:
@@ -36,6 +40,8 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/netbsd/**'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/netbsd.yml'
   workflow_dispatch:
@@ -81,10 +87,12 @@ jobs:
 
       - name: Install on a fresh NetBSD, then send mail through it
         uses: vmactions/netbsd-vm@v1
+        env:
+          MAIA_TEST_DELIVERY: local
         with:
           release: ${{ matrix.release }}
           copyback: false
-          envs: 'MAIA_NETBSD_MIRROR'
+          envs: 'MAIA_NETBSD_MIRROR MAIA_TEST_DELIVERY'
           prepare: |
             PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
           run: |
