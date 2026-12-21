@@ -46,7 +46,9 @@ echo "----- start"
 # (Fedora and EL10), nor has Postfix started yet; mailboxes_setup's check
 [ -d /var/spool/postfix ] || { systemd-tmpfiles --create 2>/dev/null; mkdir -p /var/spool/postfix; }
 [ -d "$(postconf -h queue_directory)/private" ] || "$(postconf -h command_directory)/postfix" check
-if [ "$os" = Linux ]; then echo "dovecot: $(dovecot </dev/null 2>&1; echo "exit $?")"; echo "postfix: $(postfix start 2>&1; echo "exit $?")"; else dovecot_start; postfix start 2>&1 || postfix reload; fi
+# (to files: the daemons keep what they were started with open, and $(...)
+# would wait for them)
+if [ "$os" = Linux ]; then dovecot </dev/null >/tmp/dv-start.log 2>&1; echo "dovecot: exit $?"; cat /tmp/dv-start.log; postfix start </dev/null >/tmp/pf-start.log 2>&1; echo "postfix: exit $?"; cat /tmp/pf-start.log; else dovecot_start; postfix start 2>&1 || postfix reload; fi
 sleep 3
 ls -l "$(postconf -h queue_directory)/private/auth"
 echo "----- account"
