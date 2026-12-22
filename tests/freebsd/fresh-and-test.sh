@@ -13,7 +13,19 @@
 #      install passes install-and-test.sh;
 #   4. --fresh once more, with that server usable: Maia's folders are moved
 #      aside and its database dropped with its account, the server is kept,
-#      and the new install answers.
+#      and the new install answers;
+#   5. a server that cannot be used and that its rc.d script cannot stop:
+#      root needs a password, its pid file is not where the script looks
+#      (as when the host's name changed), mysqld_safe would restart it, and
+#      MariaDB's settings are left from before, which MySQL 8.4 does not
+#      know (a [client-server] socket in /var/run/mysql, and a setting
+#      through conf.d that stops it starting again). --fresh stops it all
+#      the same (mysqld_safe first), moves the settings aside for the
+#      package's own (my.cnf.sample and the keyring folder, and no my.cnf),
+#      sees it start on its new, empty data folder, and the new install
+#      passes install-and-test.sh. The folder for clamd's socket is root's,
+#      as on the host this was reported from, where clamd then could not
+#      start: the installer makes it clamd's again.
 #
 # For a fresh system that is thrown away afterwards, such as the virtual
 # machine of the "fresh" workflow. Run as root, from the top of the source
@@ -164,6 +176,76 @@ n=0
 until service maiad onestatus >/dev/null 2>&1 || [ "$n" -ge 60 ]; do sleep 1; n=$((n + 1)); done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 if sh tests/warnings.sh "$platform" install:/tmp/install-again.log; then
+    ok "the installer warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the installer's warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+note "5. a server that cannot be used, and that its rc.d script cannot stop"
+pid_file=/var/db/mysql/$(hostname).pid
+sql "ALTER USER 'root'@'localhost' IDENTIFIED BY '$(newpass)'"
+sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
+mv "$pid_file" "$pid_file.elsewhere" && ok "its pid file is not where the rc.d script looks" \
+    || fail "its pid file is not $pid_file"
+service mysql-server onestatus >/dev/null 2>&1 && fail "the rc.d script still finds it" \
+    || ok "the rc.d script does not find it, which runs all the same: $(pgrep -j none -x mysqld | tr '\n' ' ')"
+pgrep -j none -f mysqld_safe >/dev/null && ok "mysqld_safe is there to restart it" || fail "there is no mysqld_safe"
+mkdir -p /usr/local/etc/mysql/conf.d
+printf '[client-server]\nsocket = /var/run/mysql/mysql.sock\n\n!includedir /usr/local/etc/mysql/conf.d/\n' \
+    >/usr/local/etc/mysql/my.cnf
+printf '[mysqld]\nfresh_test_unknown_setting = 1\n' >/usr/local/etc/mysql/conf.d/server.cnf
+service clamav_clamd stop >/dev/null 2>&1
+chown root:wheel /var/run/clamav && chmod 755 /var/run/clamav \
+    && ok "the folder for clamd's socket, /var/run/clamav, is root's" || fail "there is no /var/run/clamav"
+olds() { ls -d /var/db/mysql.maia-fresh-* 2>/dev/null | wc -l | tr -d ' '; }
+n_old=$(olds)
+pass5=$(newpass)
+tmpl "$pass5"
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase sh "$installer" --fresh \
+        </dev/null >/tmp/install-5.log 2>&1; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $?"
+    tail -n 40 /tmp/install-5.log
+fi
+sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/install-5.log
+backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
+grep -q 'killed what restarts the server' /tmp/install-5.log && grep -q 'stopped the database server' /tmp/install-5.log \
+    && ok "it stopped the server, mysqld_safe first" || fail "it did not stop the server as it should"
+[ "$(olds)" -gt "$n_old" ] && ok "the old data folder is kept beside" \
+    || fail "the old data folder is not kept beside"
+grep -r -q fresh_test_unknown_setting "$backup/moved/usr/local/etc/mysql" 2>/dev/null \
+    && [ ! -e /usr/local/etc/mysql/my.cnf ] && [ ! -e /usr/local/etc/mysql/conf.d ] \
+    && ok "MariaDB's settings are in $backup/moved" || fail "MariaDB's settings were not moved aside"
+echo "moved: $(cd "$backup/moved/usr/local/etc/mysql" && find . | sort | tr '\n' ' ')"
+echo "back:  $(cd /usr/local/etc/mysql && find . | sort | tr '\n' ' ')"
+# (what pkg has there, files and folders: each back, a folder as pkg made it)
+own=$( { pkg query '%Fp' mysql84-server mysql84-client; pkg query '%D' mysql84-server mysql84-client; } 2>/dev/null \
+    | grep '^/usr/local/etc/mysql/' | sort -u)
+missing=
+for f in $own; do [ -e "$f" ] || missing="$missing $f"; done
+if [ -d "$backup/moved/usr/local/etc/mysql/keyring" ]; then
+    [ "$(stat -f '%Su %Lp' /usr/local/etc/mysql/keyring 2>/dev/null)" = \
+      "$(stat -f '%Su %Lp' "$backup/moved/usr/local/etc/mysql/keyring")" ] \
+        && ok "MySQL's keyring folder is back, as it was: $(stat -f '%Su:%Sg %Lp' /usr/local/etc/mysql/keyring)" \
+        || fail "MySQL's keyring folder is not back as it was"
+fi
+[ -n "$own" ] && [ -z "$missing" ] && [ ! -e /usr/local/etc/mysql/my.cnf ] \
+    && ok "the packages' own are back, and no my.cnf, as pkg leaves it: $(echo $own)" \
+    || fail "the packages' own settings are not all back:${missing:- (pkg has none listed there)}"
+grep -q "for clamd's socket, is clamav's again" /tmp/install-5.log \
+    && [ "$(stat -f '%Su' /var/run/clamav)" = clamav ] && ! grep -q 'clamd did not start' /tmp/install-5.log \
+    && ok "the installer made /var/run/clamav clamd's again, and clamd started" \
+    || fail "the installer did not make /var/run/clamav clamd's again, or clamd did not start"
+grep -q 'the database server starts on the new data folder' /tmp/install-5.log \
+    && ok "--fresh saw the server start on its new, empty data folder" \
+    || fail "--fresh did not see the server start on its new, empty data folder"
+grep -q "$pass5" "$conf/maia.conf" && sql 'SELECT 1' | grep -q -x 1 \
+    && ok "the new install's maia.conf, and root logs in to the new server as the installer does" \
+    || fail "the new install is not a new one"
+MAIA_TEST_INSTALLED=1 sh tests/freebsd/install-and-test.sh \
+    && ok "install-and-test.sh passes on the new install" || fail "install-and-test.sh found problems, above"
+if sh tests/warnings.sh "$platform" install:/tmp/install-5.log; then
     ok "the installer warned of nothing but what tests/expected-warnings.txt lists"
 else
     fail "the installer's warnings that tests/expected-warnings.txt does not list, above"

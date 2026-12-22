@@ -23,7 +23,11 @@
 #      MAIA_INSTALL_FRESH_DBSERVER=erase is set; with it the server's data
 #      folder is renamed, every database in it, and the new install, on a
 #      new empty server (which each system makes in its own way), passes
-#      install-and-test.sh.
+#      install-and-test.sh. Its settings have a setting it does not know,
+#      which would stop it starting again, and a stale MySQL 8 lock file
+#      lies beside the socket: --fresh moves the settings aside (the
+#      packages' own put back), removes the lock, and sees the server start
+#      on its new, empty data folder.
 #
 # --from-mysql (Debian, Ubuntu) starts instead from MySQL's server from the
 # distribution's packages, with another application's database in it:
@@ -291,6 +295,20 @@ grep -q 'needs MAIA_INSTALL_FRESH_DBSERVER=erase' /tmp/fresh-refused.log && grep
 grep -q 'fresh-test marker' "$conf/maia.conf" && [ -d "$datadir/other_app" ] && [ "$(backups)" = "$n" ] \
     && ok "nothing changed" || fail "something changed"
 
+# a setting the server does not know, which would stop it starting again,
+# and a stale lock file beside the socket
+if [ -d /etc/mysql/mariadb.conf.d ]; then
+    bad_cnf=/etc/mysql/mariadb.conf.d/99-fresh-test.cnf
+elif [ -d /etc/my.cnf.d ]; then
+    bad_cnf=/etc/my.cnf.d/fresh-test.cnf
+elif [ -f /usr/pkg/etc/my.cnf ]; then
+    bad_cnf=/usr/pkg/etc/my.cnf
+else
+    bad_cnf=/etc/my.cnf
+fi
+printf '\n[mysqld]\nfresh_test_unknown_setting = 1\n' >>"$bad_cnf"
+: >/tmp/mysql.sock.lock
+
 pass4=$(newpass)
 tmpl "$pass4"
 if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase run_installer --fresh \
@@ -302,6 +320,28 @@ else
 fi
 sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/fresh-erase.log
 erased "$datadir"
+backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
+grep -q "moved the server's settings" /tmp/fresh-erase.log && grep -r -q fresh_test_unknown_setting "$backup/moved" \
+    && ! grep -q -s fresh_test_unknown_setting "$bad_cnf" \
+    && ok "the server's settings, with the setting it does not know, are in $backup/moved" \
+    || fail "the server's settings were not moved aside, or the setting it does not know is still in $bad_cnf"
+grep -q -e "the server's packages' own settings are back" -e "has no settings of its own" /tmp/fresh-erase.log \
+    && ok "its packages' own settings were put back (none where the package has none: pkgsrc's MariaDB)" \
+    || fail "its packages' own settings were not put back"
+[ ! -e /tmp/mysql.sock.lock ] && ok "the stale lock file /tmp/mysql.sock.lock is gone" \
+    || fail "the stale lock file /tmp/mysql.sock.lock is still there"
+# (NetBSD: pkgsrc has my_print_defaults, which making the system tables
+# needs, in MariaDB 11.8's client and in 11.4's server; the installer's
+# Postfix brings 11.4's client beside 11.8's server, so it is not there,
+# and --fresh says that it leaves the check out)
+if grep -q 'the database server starts on the new data folder' /tmp/fresh-erase.log; then
+    ok "--fresh saw the server start on its new, empty data folder"
+elif [ "$(uname -s)" = NetBSD ] && ! command -v my_print_defaults >/dev/null 2>&1 \
+        && grep -q 'the start check is left out' /tmp/fresh-erase.log; then
+    ok "--fresh left the start check out, and said so: there is no my_print_defaults here to make the system tables with"
+else
+    fail "--fresh did not see the server start on its new, empty data folder"
+fi
 grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
     && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
 installed_check /tmp/fresh-erase.log
