@@ -41,8 +41,11 @@ How
    database is on another server.
 
    PARTS, which the installer's questions write, names the parts on this
-   host: database, mx, scan, web, cron (see installer-questions.txt). It
-   can be left out; when it is there, it has to agree with DB_INSTALL.
+   host: database, mx, scan, web, cron. PARTS=mx scan installs the mail
+   server and its scanner without the web interface, PARTS=web the web
+   interface alone (see installer-questions.txt). It can be left out, for
+   a host with the mail server, the scanner and the web interface; when it
+   is there, it has to agree with DB_INSTALL.
 
    For a database on another server, two more lines can be given:
 

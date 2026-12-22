@@ -88,16 +88,32 @@ process-changes.sh
 # set up conditions for maia to operate
 yum install -y firewalld
 systemctl enable firewalld
+if has_part scan; then
 firewall-cmd --permanent --add-service smtp
 firewall-cmd --permanent --add-service smtps
+fi
+if has_part web; then
 firewall-cmd --permanent --add-service http
+fi
 firewall-cmd --reload
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# The Perl modules and SpamAssassin
+if has_part scan; then
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
+else
+# the web interface alone: the tools its packages are installed with
+yum install -y telnet file tar
+fi
 
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV, Maia's account, maiad, its scripts and helper programs
+if has_part scan; then
 stage "Installing ClamAV"
 slow
 yum install -y clamav 
@@ -113,9 +129,6 @@ cp ${OS}/extras/scan.conf-rocky-9 /etc/clamd.d/scan.conf
 # /run is emptied at every boot, so systemd makes it each time
 echo 'd /run/clamav 0755 clamscan virusgroup -' > /etc/tmpfiles.d/clamd-maia.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/clamd-maia.conf
-
-yum install -y httpd httpd-tools
-systemctl enable httpd
 
 stage "Setting up the maia account, maiad and its scripts"
 #
@@ -166,21 +179,30 @@ yum install -y 7zip || yum install -y p7zip p7zip-plugins || warn "7-Zip not fou
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
+fi
 
 # configtest.pl should work now unless installing a local DB server
 
+# For a host with the web interface (has_part):
+# The web server and the web interface
+if has_part web; then
 stage "Installing the web server and the web interface"
 slow
 #
 # web interface
 #
+yum install -y httpd httpd-tools
+systemctl enable httpd
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
+fi
 
 # enable services
+if has_part scan; then
 systemctl enable maiad.service
 systemctl enable clamd@scan.service
 systemctl enable clamav-freshclam.service
+fi
 
 # install mysql client to begin with - 
 yum install -y mariadb 
@@ -217,6 +239,10 @@ ok "stage 1 complete"
 #
 # the database should be working at this point.
 #
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# maiad, ClamAV and the SpamAssassin rules
+if has_part scan; then
 # start maiad 
 systemctl start maiad.service
 # run freshclam
@@ -229,8 +255,12 @@ systemctl start clamd@scan.service
 # load the spamassassin rulesets -
 #
 cp files/*.cf /etc/mail/spamassassin/
+fi
 # /var/lib/maia/scripts/load-sa-rules.pl
 
+# For a host with the web interface (has_part):
+# The web interface's packages and folders
+if has_part web; then
 install_web_packages
 
 ### checkpoint 3
@@ -244,27 +274,37 @@ do
 done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
-chown apache:maia /var/www/html/maia/themes/*/compiled
+chown apache:"$(acct_or maia apache)" /var/www/html/maia/themes/*/compiled
 # it holds the database password: root's, readable by the web server's PHP
 install -o root -g apache -m 640 config.php /var/www/html/maia/config.php
 mkdir -p /var/www/cache
-chown apache:maia /var/www/cache
+chown apache:"$(acct_or maia apache)" /var/www/cache
 chmod 775 /var/www/cache
 
 stage "Restarting the web server"
 systemctl restart httpd
+fi
 
 ok "stage 2 complete"
 
 stage "Setting up Postfix"
 # call postfix setup script
+# (the web interface alone: Postfix only sends its mail, with no
+# content_filter, and listens on this host alone)
+if has_part scan; then
 postfix-setup.sh
+else
+postfix-setup.sh --web-only
+fi
 systemctl restart postfix
 
 host=$(tmpl HOST)
 
 stage "The install is done. What to do next:"
 
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
 maia_routing_summary
 
@@ -306,4 +346,7 @@ echo    "Note that if selinux is enabled, you may need to remediate a"
 echo    "number of selinux violations preventing maia components from running."
 echo    "The script "fix-selinux-errors.pl" can be run repeatedly until"
 echo    "all violations have been remediated."
+else
+next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
+fi
 
