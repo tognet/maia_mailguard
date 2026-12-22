@@ -16,7 +16,8 @@
 # MAIA_TEST_NO_WEB=1 as well it leaves out the web interface, for a host
 # that has only the scanner (tests/freebsd/package-upgrade-and-test.sh);
 # MAIA_TEST_WEB_URL gives the web interface's address, if it is not
-# http://127.0.0.1/maia-mailguard.
+# http://127.0.0.1/maia (or /maia-mailguard, on an upgraded install from
+# when the installers made that link).
 #
 # With MAIA_TEST_DB=pgsql the database is PostgreSQL's, on a server that the
 # test sets up here and the installer reaches over TCP at 127.0.0.1, as it
@@ -39,8 +40,15 @@ set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
 delivery=${MAIA_TEST_DELIVERY:-none}
-# where the web interface is served: MAIA_TEST_WEB_URL for another place
-web_url=${MAIA_TEST_WEB_URL:-http://127.0.0.1/maia-mailguard}
+# where the web interface is served: /maia, as on the other platforms; an
+# install that is here from before, upgraded, keeps its link, maia-mailguard;
+# MAIA_TEST_WEB_URL for another place
+web_path=maia
+if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && [ ! -e /usr/local/www/apache24/data/maia ] \
+    && [ -e /usr/local/www/apache24/data/maia-mailguard ]; then
+    web_path=maia-mailguard
+fi
+web_url=${MAIA_TEST_WEB_URL:-http://127.0.0.1/$web_path}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -624,6 +632,14 @@ echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r
 
 if [ "$no_web" != 1 ]; then
     note "the web interface"
+    # a new install is at /maia, through the installer's link
+    if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+        [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" = /usr/local/www/maia-mailguard ] \
+            && grep -q "http://[^ ]*/maia/login.php?super=register" /tmp/install.log \
+            && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
+            && ok "the installer's link is maia, and it names http://HOST/maia/ at its end" \
+            || fail "the installer's link is not /usr/local/www/apache24/data/maia, or it names another address"
+    fi
     page=$(fetch -q -o - "$web_url/login.php" 2>&1)
     if echo "$page" | grep -q 'id="loginform"'; then
         ok "the login page is served"
