@@ -153,6 +153,9 @@ note "a database server, as the one this host's database is on"
 } >/tmp/parts-db.log 2>&1 || { tail -n 20 /tmp/parts-db.log; fail "the database server could not be installed"; exit 1; }
 client=$(command -v mariadb || command -v mysql || echo mariadb)
 wait_until 90 sql -e 'SELECT 1' || { fail "the database server does not answer"; exit 1; }
+# rows as large as the messages maiad keeps, as that server would be set
+# (the installers set it for the one they install: db_packet_conf)
+sql -e 'SET GLOBAL max_allowed_packet = 67108864' || fail "max_allowed_packet could not be set"
 ok "a database server runs here"
 note "an empty database $dbname, and its account"
 if sql <<SQL
