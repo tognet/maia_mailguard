@@ -712,7 +712,11 @@ fi
 # installer goes on as on a new host (upgrade/fresh.sh)
 if [ "${1:-}" = --fresh ]; then
     . ./upgrade/fresh.sh
-    exit 0
+    # (it ends with exit, always: here, it did not run. OpenBSD's ksh goes
+    # on after a syntax error in a file read with ".", and the installer
+    # would then install as on a new host, with nothing moved)
+    fail "upgrade/fresh.sh did not run to its end: the installer stops here"
+    exit 1
 fi
 
 # ------------------------------------------------------------ 1. what is here

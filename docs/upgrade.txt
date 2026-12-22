@@ -679,8 +679,10 @@ the backup folder too, with the packages' own put back. On Linux,
 are reinstalled for theirs. On FreeBSD, /usr/local/etc/mysql (or rc.conf's
 mysql_confdir), /etc/my.cnf and /etc/mysql, and the packages' own files and
 folders go back: for MySQL 8.4 my.cnf.sample and the keyring folder, as pkg
-makes no my.cnf for it. On OpenBSD /etc/my.cnf, and on NetBSD
-/usr/pkg/etc/my.cnf, become the package's example. A setting that stopped
+makes no my.cnf for it. On OpenBSD, /etc/my.cnf and /etc/mysql, and
+/etc/my.cnf becomes the package's example. On NetBSD, /usr/pkg/etc/my.cnf,
+/etc/my.cnf and /etc/mysql, and none come back: pkgsrc's MariaDB has no
+settings of its own. A setting that stopped
 the old server would stop the new one, and MariaDB's, left on a host that
 has MySQL 8.4 now, are settings it does not know. They stay where the data
 folder is not the system's own, which only they may give, or (Linux) where

@@ -653,6 +653,25 @@ fi
 # option files) move aside too, and its packages' own are put back: a
 # setting that stops the old server would stop the new one. Not where the
 # data folder is not the system's own, which only the settings may give.
+# FreeBSD: those of the files given that a package has. (A case stays out
+# of $( ... ): OpenBSD's ksh reads its pattern's ")" as the end of it.)
+fresh_pkg_files() {
+    for _x in "$@"; do
+        _o=$(pkg which -q "$_x" 2>/dev/null) || continue
+        case "$_o" in ""|*" "*) ;; *) echo "$_x" ;; esac
+    done
+}
+
+# Those of the folders read, one a line, that are there and in or under
+# one of the folders given: each with its owner, group and mode.
+fresh_dirs_under() {
+    while read -r _d; do
+        for _h in "$@"; do
+            case "$_d" in "$_h"|"$_h"/*) [ -d "$_d" ] && echo "$_d $(stat -f '%Su %Sg %Lp' "$_d")" ;; esac
+        done
+    done
+}
+
 fresh_settings_aside() {
     if [ "$datadir" != "$(fresh_default_datadir)" ]; then
         ok "the server's settings stay as they are: its data folder, $datadir, is not the system's own"
@@ -666,8 +685,8 @@ fresh_settings_aside() {
         _cd=$(sysrc -n mysql_confdir 2>/dev/null)
         _files="${_cd:-/usr/local/etc/mysql} /etc/my.cnf /etc/mysql"
         ;;
-    openbsd) _files=/etc/my.cnf ;;
-    netbsd) _files=/usr/pkg/etc/my.cnf ;;
+    openbsd) _files="/etc/my.cnf /etc/mysql" ;;
+    netbsd) _files="/usr/pkg/etc/my.cnf /etc/my.cnf /etc/mysql" ;;
     *) _files="/etc/mysql /etc/my.cnf /etc/my.cnf.d" ;;
     esac
     _have=
@@ -680,14 +699,11 @@ fresh_settings_aside() {
     _pfiles=
     _pdirs=
     if [ "$OS" = freebsd ]; then
-        _pfiles=$(find $_have -type f 2>/dev/null | while read -r _x; do
-            _o=$(pkg which -q "$_x" 2>/dev/null) && [ -n "$_o" ] && case "$_o" in *" "*) ;; *) echo "$_x" ;; esac
-        done)
-        _pdirs=$(pkg query -a '%Dn' 2>/dev/null | sort -u | while read -r _d; do
-            for _h in $_have; do
-                case "$_d" in "$_h"|"$_h"/*) [ -d "$_d" ] && echo "$_d $(stat -f '%Su %Sg %Lp' "$_d")" ;; esac
-            done
-        done)
+        _pfiles=$(fresh_pkg_files $(find $_have -type f 2>/dev/null))
+        # (folders: those pkg has, where it still tracks them, and MySQL's
+        # keyring folder, which its build puts in etc/mysql/keyring)
+        _pdirs=$( { pkg query -a '%Dn' 2>/dev/null; for _h in $_have; do echo "$_h/keyring"; done; } \
+            | sort -u | fresh_dirs_under $_have)
     fi
     if [ "$OS" = linux ]; then
         if command -v dpkg-query >/dev/null 2>&1; then
@@ -720,16 +736,16 @@ fresh_settings_aside() {
         done
         _back=1
         ;;
-    openbsd|netbsd)
-        # (the example the package made it from, in either MariaDB package)
-        if [ "$OS" = netbsd ]; then
-            _ex=$(pkg_info -L 'mariadb-*' 2>/dev/null | grep -E '/share/examples/.*/my\.cnf$' | head -n 1)
-        else
-            _ex=$(pkg_info -L mariadb-server mariadb-client 2>/dev/null | grep -E '/share/examples/.*/my\.cnf$' | head -n 1)
-        fi
-        [ -n "$_ex" ] || _ex=$(find /usr/pkg/share/examples /usr/local/share/examples -name my.cnf -type f 2>/dev/null \
+    openbsd)
+        # (the example the package makes /etc/my.cnf from, @sample)
+        _ex=$(pkg_info -L mariadb-server mariadb-client 2>/dev/null | grep -E '/share/examples/.*/my\.cnf$' | head -n 1)
+        [ -n "$_ex" ] || _ex=$(find /usr/local/share/examples -name my.cnf -type f 2>/dev/null \
             | grep -E '/(mysql|mariadb)[^/]*/my\.cnf$' | head -n 1)
-        [ -n "$_ex" ] && [ -f "$_ex" ] && cp -p "$_ex" $_have && _back=1
+        [ -n "$_ex" ] && [ -f "$_ex" ] && cp -p "$_ex" /etc/my.cnf && _back=1
+        ;;
+    netbsd)
+        # (pkgsrc's MariaDB has no settings of its own: it starts with none)
+        _back=1
         ;;
     *)
         # shellcheck disable=SC2086
@@ -753,7 +769,10 @@ fresh_settings_aside() {
         fi
         ;;
     esac
-    if [ "$_back" = 1 ]; then
+    if [ "$_back" = 1 ] && [ "$OS" = netbsd ]; then
+        ok "the server's package has no settings of its own (pkgsrc's MariaDB): it starts with none"
+        fresh_note "The server's package has no settings of its own: none were put back."
+    elif [ "$_back" = 1 ]; then
         ok "the server's packages' own settings are back in their place"
         fresh_note "The packages' own settings were put back in their place."
     else
@@ -807,6 +826,8 @@ fresh_prove_server() {
         wait "$_sp" 2>/dev/null
     fi
     fresh_stop_server >/dev/null 2>&1
+    # (its log first, which may be in the data folder: hostname.err)
+    [ "$_up" = 1 ] || fresh_server_log >"$tmp/fresh-server.log" 2>&1
     for _s in $(fresh_sockets); do rm -f "$_s"; done
     find "$datadir" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
     if [ "$_up" = 1 ]; then
@@ -820,7 +841,7 @@ fresh_prove_server() {
         fail "the database server does not start, even on an empty data folder: what stops"
         fail "it is not its data. Its log:"
         tail -n 5 "$tmp/fresh-start.log"
-        fresh_server_log
+        cat "$tmp/fresh-server.log"
         if [ "$OS" = freebsd ] && [ -n "$(sysrc -a 2>/dev/null | grep '^mysql_')" ]; then
             fail "What /etc/rc.conf gives its rc.d script:"
             sysrc -a 2>/dev/null | grep '^mysql_' | sed 's/^/  /'
