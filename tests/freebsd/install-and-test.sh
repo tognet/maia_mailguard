@@ -637,8 +637,10 @@ if [ "$no_web" != 1 ]; then
     # at /maia, through the Alias in the installer's Includes/maia.conf, and
     # no link in Apache's document root
     if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
+        # (php.conf: on a new install; the upgrade leaves an earlier one that
+        # does not name the installers' link of before as it is)
         cmp -s freebsd/etc/maia.conf /usr/local/etc/apache24/Includes/maia.conf \
-            && cmp -s freebsd/etc/php.conf /usr/local/etc/apache24/Includes/php.conf \
+            && { [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || cmp -s freebsd/etc/php.conf /usr/local/etc/apache24/Includes/php.conf; } \
             && ok "Apache's Includes has this version's maia.conf, with the Alias /maia, and php.conf" \
             || fail "Apache's Includes does not have this version's maia.conf and php.conf"
         [ ! -e /usr/local/www/apache24/data/maia ] && [ ! -L /usr/local/www/apache24/data/maia ] \
