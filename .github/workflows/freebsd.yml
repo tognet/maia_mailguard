@@ -43,6 +43,9 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/found-screen.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
@@ -59,6 +62,9 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/found-screen.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
@@ -133,6 +139,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/front-end.sh || exit 1
             sh tests/freebsd/install-and-test.sh
 
   # The install with the database on a PostgreSQL server, on 15
@@ -194,7 +201,7 @@ jobs:
             [ "$CHOSEN" != install ] && upgrade=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             upgrade=true
-          elif echo "$changed" | grep -q -E '^(upgrade/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/found-screen\.sh$|\.github/workflows/freebsd\.yml$)'; then
             upgrade=true
           fi
           echo "the upgrade: $upgrade"

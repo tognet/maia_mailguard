@@ -27,6 +27,8 @@ on:
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
       - 'tests/db-reachable.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
       - '.github/workflows/copies.yml'
   push:
     branches: [maiad-hardening]
@@ -45,6 +47,8 @@ on:
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
       - 'tests/db-reachable.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
 
@@ -71,3 +75,8 @@ jobs:
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
           sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
           sh tests/db-reachable.sh
+      # the installers' questions (frontend/, through each platform's
+      # get-info.sh), asked as plain text with the answers on standard input:
+      # what installer.tmpl gets, and that nothing is written before the yes
+      - name: The installer's questions
+        run: sh tests/front-end.sh

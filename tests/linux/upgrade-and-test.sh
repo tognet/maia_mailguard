@@ -121,6 +121,11 @@ else
     fail "something was changed"
 fi
 
+
+note "the installer at a terminal: it shows what is here, and leaving changes nothing"
+sh tests/found-screen.sh "installers/$installer.sh" && ok "what is here is shown, and can be left" \
+    || fail "the installer's first screen on a host with Maia is not right, above"
+
 note "a ROLES line naming a role this host can not have stops the upgrade"
 printf 'UPGRADE\nUPGRADE_DB\nROLES=scan mail\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/bad-roles.log 2>&1; then
