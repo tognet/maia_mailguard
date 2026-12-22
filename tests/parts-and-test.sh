@@ -160,7 +160,7 @@ DROP DATABASE IF EXISTS $dbname;
 CREATE DATABASE $dbname CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 DROP USER IF EXISTS '$dbname'@'localhost';
 CREATE USER '$dbname'@'localhost' IDENTIFIED BY '$password';
-GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON $dbname.* TO '$dbname'@'localhost';
+GRANT CREATE, DROP, ALTER, INDEX, SELECT, INSERT, UPDATE, DELETE ON $dbname.* TO '$dbname'@'localhost';
 SQL
 then
     ok "the database $dbname is there, empty"
@@ -310,8 +310,10 @@ if [ "$what" = web ]; then
     grep -q -E '^  scan +not here' /tmp/parts-upgrade.log && grep -q -E '^  web +in use' /tmp/parts-upgrade.log \
         && ok "the scanner is shown as not here, the web interface as in use" \
         || fail "the upgrade does not show the scanner as not here and the web interface as in use"
-    grep -q 'nothing needed changing' /tmp/parts-upgrade.log && ok "nothing needed changing" \
-        || fail "the upgrade changed something"
+    # (Arch's installer points config.php at its Smarty, so the upgrade keeps
+    # the host's and puts this version's beside it: nothing is replaced)
+    grep -q -e 'nothing needed changing' -e 'Replaced: 0 files; new: 0 ' /tmp/parts-upgrade.log \
+        && ok "nothing needed changing" || fail "the upgrade changed something"
     grep -q -e '-X content_filter' /tmp/parts-upgrade.log && fail "the upgrade says to take out a content_filter there is not" \
         || ok "the upgrade says nothing about a content_filter"
 else
