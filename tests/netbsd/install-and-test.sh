@@ -531,6 +531,46 @@ fi
 
 # What the installer, configtest.pl, configtest.php and the mail log warned
 # about, each checked against tests/expected-warnings.txt
+# The cron jobs the installer set up (cron_setup, in installer-lib.sh): on a
+# new install; an upgraded one keeps what it had.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the cron jobs"
+    ct=$(crontab -u _maia -l 2>/dev/null)
+    n=$(printf '%s\n' "$ct" | grep -c -E "^[0-9][0-9,* ]*[[:space:]]/var/lib/maia/scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$")
+    if [ "$n" = 5 ] && printf '%s\n' "$ct" | grep -q '^# begin_maia_cron$' && printf '%s\n' "$ct" | grep -q '^# end_maia_cron$' \
+            && printf '%s\n' "$ct" | grep -q "^#9 21 \* \* 1[[:space:]]/var/lib/maia/scripts/send-quarantine-reminders.pl"; then
+        ok "the crontab of _maia has Maia's five jobs, the digests among them, and the weekly reminder commented out"
+    else
+        fail "the crontab of _maia does not have Maia's jobs as the installer sets them up:"
+        printf '%s\n' "$ct" | sed 's/^/  /'
+    fi
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null$' \
+        && ok "root's crontab runs sa-update each night" \
+        || { fail "root's crontab does not run sa-update:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
+    grep -q "cron runs Maia's scripts, from the crontab of" /tmp/install.log \
+        && grep -q 'the installer put them in the' /tmp/install.log \
+        && ok "the installer says so, where it sets them up and at its end" \
+        || fail "the installer does not say that it set the cron jobs up"
+    # each job once, as cron runs it: as the account, with the crontab's PATH
+    cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
+        if su -m _maia -c "PATH=$cron_path /var/lib/maia/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+            ok "$job.pl runs as _maia, as cron runs it"
+        else
+            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+        fi
+        # (what a job says on stderr, cron mails to the account)
+        grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+    done
+    # setting them up again adds nothing
+    before=$(crontab -u _maia -l 2>/dev/null | grep -c 'begin_maia_cron')
+    sh upgrade/maia-upgrade.sh --cron >/tmp/cron-again.log 2>&1
+    [ "$before" = 1 ] && [ "$(crontab -u _maia -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+        && grep -q 'left as it is' /tmp/cron-again.log \
+        && ok "maia-upgrade.sh --cron finds them there, and leaves the crontab as it is" \
+        || { fail "maia-upgrade.sh --cron changed the crontab, or stopped:"; tail -n 5 /tmp/cron-again.log; }
+fi
+
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
