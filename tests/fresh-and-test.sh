@@ -330,9 +330,18 @@ grep -q -e "the server's packages' own settings are back" -e "has no settings of
     || fail "its packages' own settings were not put back"
 [ ! -e /tmp/mysql.sock.lock ] && ok "the stale lock file /tmp/mysql.sock.lock is gone" \
     || fail "the stale lock file /tmp/mysql.sock.lock is still there"
-grep -q 'the database server starts on the new data folder' /tmp/fresh-erase.log \
-    && ok "--fresh saw the server start on its new, empty data folder" \
-    || fail "--fresh did not see the server start on its new, empty data folder"
+# (NetBSD: pkgsrc has my_print_defaults, which making the system tables
+# needs, in MariaDB 11.8's client and in 11.4's server; the installer's
+# Postfix brings 11.4's client beside 11.8's server, so it is not there,
+# and --fresh says that it leaves the check out)
+if grep -q 'the database server starts on the new data folder' /tmp/fresh-erase.log; then
+    ok "--fresh saw the server start on its new, empty data folder"
+elif [ "$(uname -s)" = NetBSD ] && ! command -v my_print_defaults >/dev/null 2>&1 \
+        && grep -q 'the start check is left out' /tmp/fresh-erase.log; then
+    ok "--fresh left the start check out, and said so: there is no my_print_defaults here to make the system tables with"
+else
+    fail "--fresh did not see the server start on its new, empty data folder"
+fi
 grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
     && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
 installed_check /tmp/fresh-erase.log
