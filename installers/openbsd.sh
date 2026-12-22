@@ -61,8 +61,6 @@ grep -q -x DB_INSTALL installer.tmpl && db_install=1
 
 echo "The install takes a while: it installs packages, fetches ClamAV's"
 echo "signatures and SpamAssassin's rules."
-ask "Press Enter to start, or Ctrl-C to stop:"
-pause
 
 stage "Writing the configuration"
 process-changes.sh || exit 1
@@ -139,6 +137,7 @@ mysql_root() {
 
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
+  slow
   pkg_add_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   if [ ! -d /var/mysql/mysql ]; then
     mariadb-install-db >/dev/null || { fail "mariadb-install-db failed"; needs_attention; }

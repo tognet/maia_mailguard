@@ -26,15 +26,6 @@ echo "This install script is for arch Linux"
 echo "It installs a MariaDB server here, or uses a MariaDB, MySQL or"
 echo "PostgreSQL database on another server."
 echo 
-echo "This script installs and configures the postfix MTA"
-echo "If you wish to use something other than postfix,"
-echo "you will need to install and set up that MTA after"
-echo "the completion of this script, or install manually"
-echo 
-ask "<ENTER> to continue or CTRL-C to stop..."
-pause
-echo 
-
 # set path for the install - 
 # Arch puts the programs of Perl packages (cpanm, sa-update) in
 # /usr/bin/vendor_perl and the like, which only a login shell has in its PATH.
@@ -51,10 +42,9 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing the base packages"
+slow
 # install stage 1 packages
 
 # upodate
@@ -78,6 +68,7 @@ db_reachable
 
 
 stage "Installing ClamAV"
+slow
 #
 # clamav - installed before the maia directories are set up, so that the
 # clamav group exists when the temp directory is handed to it below
@@ -139,6 +130,7 @@ mkdir -p /etc/maia
 install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
 
 stage "Installing maiad's helper programs"
+slow
 # maiad helpers
 # (Not lhasa: 7-Zip unpacks LHA archives, as maiad prefers)
 pacman -S  --noconfirm --needed arj unarj cabextract lzop pax rpmextract unrar
@@ -152,6 +144,7 @@ cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
 
 
 stage "Installing the web server and the web interface"
+slow
 #
 # web interface
 #

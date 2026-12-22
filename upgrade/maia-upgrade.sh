@@ -9,6 +9,9 @@
 #   sh upgrade/maia-upgrade.sh              upgrade, after asking
 #   sh upgrade/maia-upgrade.sh --installed  only say whether Maia is installed
 #                                           here: exit 0 if it is, 1 if not
+#   sh upgrade/maia-upgrade.sh --what       only show what this host does for
+#                                           Maia: its parts, as found (for
+#                                           the installer's first screen)
 #   sh upgrade/maia-upgrade.sh --find       only show where the files of a Linux
 #                                           install from before 1.05 seem to be
 #   sh upgrade/maia-upgrade.sh --fresh      start over instead, for an installer
@@ -766,6 +769,13 @@ fi
 
 # ------------------------------------------------------------ 1. what is here
 
+# (--what: only the parts are shown, once they are found below; what is
+# said on the way there goes nowhere, and nothing is asked)
+what=0
+if [ "${1:-}" = --what ]; then
+    what=1
+    exec 3>&1 >/dev/null
+fi
 stage "Maia Mailguard is installed on this host already"
 if [ "$(id -u)" != 0 ]; then
     fail "the upgrade has to run as root"
@@ -806,7 +816,7 @@ if [ "$legacy" = 1 ]; then
         exit 1
     fi
     legacy_find
-    legacy_confirm
+    [ "$what" = 1 ] || legacy_confirm
     [ -n "$lg_web" ] && web_left=$lg_web
     lg_user=; lg_group=; lg_pid=; lg_running_pid=
     [ -n "$lg_maiad_conf" ] && legacy_daemon_settings
@@ -844,6 +854,30 @@ for f in "$db_file" "$scan_conf" "${web_here:+$web_here/config.php}"; do
     [ -n "$f" ] && [ -f "$f" ] && { db_file=$f; break; }
 done
 roles_find
+# --what: the five parts, as found here, and no more (why each is taken to
+# be so is in the upgrade's own list, roles_confirm's)
+if [ "$what" = 1 ]; then
+    exec 1>&3
+    _row() { printf '  %-20s %s\n' "$1" "$2"; }
+    _row "mail server (mx)" "$( [ "$role_mx" = 1 ] && echo yes || echo no)"
+    _row "scanner (scan)" "$(role_state scan)"
+    _row "web interface" "$(role_state web)"
+    if [ -n "$db_file" ] && _db=$(db_describe "$db_file"); then
+        case "$_db" in
+        *" on localhost"|*" on 127.0.0.1"|*" on ::1") _row database "here: $_db" ;;
+        *) _row database "elsewhere: $_db" ;;
+        esac
+    else
+        _row database "unknown: no configuration here names it"
+    fi
+    _row "maintenance (cron)" "$(role_state cron)"
+    case "$(role_state scan) $(role_state web) $(role_state cron)" in
+    *dormant*) echo "  (dormant: its files are here, and it is not in use)" ;;
+    esac
+    [ "$from_package" = 1 ] && echo "  It is Maia 1.0.4, from the FreeBSD package."
+    [ "$from_legacy" = 1 ] && echo "  Its files are laid out as before 1.05."
+    exit 0
+fi
 roles_confirm
 
 if [ "$UNATTENDED" = 1 ] && ! in_tmpl UPGRADE; then

@@ -15,7 +15,8 @@ or, from the top of the source tree, as root:
 
   sh installers/netbsd.sh
 
-The installer asks a few questions, then puts everything on one machine:
+The installer asks its questions, as menus when the dialog package is
+installed (see installer-questions.txt), then puts everything on one machine:
 ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface with
 Apache and PHP 8.3, and, when asked to, MariaDB with Maia's database, and
 Postfix from pkgsrc, which takes over from NetBSD's own and hands mail to
@@ -304,6 +305,8 @@ itself after asking its questions:
 
 DB_INSTALL, a line by itself, installs MariaDB here and creates the
 database. Leave it out when the database is on another server.
+PARTS, which the installer's questions write, names the parts on this
+host (see installer-questions.txt); it can be left out.
 ROOTPASS, if MariaDB's root account has a password, gives it.
 
 DELIVERY says where filtered mail goes: local, to mailboxes on this host,
@@ -336,10 +339,12 @@ installer.tmpl has a line DB_LATER, for a database that is set up after
 the install (configtest.pl checks it then).
 
 Once the details reach it, the installer checks that the database has
-Maia's tables. When it has none of them, it asks whether to load them
-(files/maia-mysql-linux.sql or files/maia-pgsql.sql), and stops if the
-answer is no; unattended, it loads them only when installer.tmpl has a
-line DB_LOAD_TABLES=yes, and stops otherwise. A database with some of
+Maia's tables. When it has none of them, it loads them
+(files/maia-mysql-linux.sql or files/maia-pgsql.sql) when installer.tmpl
+has a line DB_LOAD_TABLES=yes, which the installer's questions write for
+a new Maia Mailguard on a database server there is already. Without that
+line it asks whether to load them, and stops if the answer is no;
+unattended, it stops. A database with some of
 Maia's tables but not all of them stops the install: nothing is loaded
 over them. When the install stops there, nothing has been changed in the
 database.
