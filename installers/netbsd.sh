@@ -388,6 +388,10 @@ fi || fail "Postfix did not start"
 /etc/rc.d/php_fpm83 restart || fail "PHP-FPM did not start"
 /etc/rc.d/apache restart || fail "Apache did not start: httpd -t checks its configuration"
 
+stage "Setting up the cron jobs"
+# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
+cron_setup
+
 stage "The install is done. What to do next:"
 
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
@@ -411,8 +415,8 @@ echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
 fi
 echo
-echo "Cron jobs keep the quarantine and the statistics up to date: see"
-echo "docs/cronjob.txt (on NetBSD, crontab -u _maia -e)."
+# the cron jobs, as cron_setup left them (installer-lib.sh)
+cron_summary
 echo
 echo "Postfix is pkgsrc's, in /usr/pkg/etc/postfix. root's PATH finds NetBSD's"
 echo "own postconf, postqueue and postfix first, in /usr/sbin, which work on"

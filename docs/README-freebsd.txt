@@ -290,7 +290,10 @@ Then set up the web interface at
 http://HOST/maia/internal-init.php, and register its first
 administrator at http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab. It is written for Linux: on FreeBSD the
-scripts are in /usr/local/share/maia-mailguard/scripts, sa-update is
-/usr/local/bin/sa-update, and the account is vscan (crontab -u vscan -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. The installer sets them up:
+Maia's scripts in the crontab of the vscan account (crontab -u vscan -l),
+between two marker lines, and sa-update, each night, in root's. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. docs/cronjob.txt has the jobs, and what
+each does.

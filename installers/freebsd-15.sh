@@ -382,43 +382,46 @@ apache_answers
 ok "stage 2 complete"
 
 
-host=$(tmpl HOST)
+# the web interface's address, by the host's full name (WEBSRV in
+# installer.tmpl, else FQDN): its short name is seldom one a browser
+# elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
+
+stage "Setting up the cron jobs"
+# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
+cron_setup
 
 stage "The install is done. What to do next:"
 
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
 maia_routing_summary
 
-echo    "any other site specific MTA configuration can be applied now - "
+echo    "Any other site specific MTA configuration can be applied now."
 echo
+# the cron jobs, as cron_setup left them (installer-lib.sh)
+cron_summary
 echo
-echo    "at this point, a good sanity check would be to run"
-echo    " /usr/local/share/maia-mailguard/scripts/configtest.pl"
-echo
-echo    "You may need to edit firewall rules to allow http access"
-echo
-echo    "If configtest.pl passes, make sure the http service has been"
-echo	"started, and then check the maia mailguard configuration at"
-echo    " http://$host/maia/admin/configtest.php"
-echo
-# with mailboxes on this host, the web interface takes their logins
-# (checked by Dovecot), and internal-init.php, for its own, refuses
+echo    "A good sanity check now is configtest.pl, for what maiad and the scripts need:"
+echo    "  /usr/local/share/maia-mailguard/scripts/configtest.pl"
+echo    "and, once the web server answers (the firewall may have to let http in),"
+echo    "admin/configtest.php, for what the web interface needs:"
+echo    "  http://$host/maia/admin/configtest.php"
+
+# Last, and on its own: how to become the web interface's administrator.
+# With mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses.
+stage "Last step: register Maia's first administrator"
 if [ "$(delivery)" = local ]; then
-echo    "if everything passes, register the first administrator by logging in at"
-echo    " http://${host}/maia/login.php?super=register"
+echo    "Log in at"
+echo    "  http://$host/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
-echo    "if everything passes, and you have just created a new maia"
-echo	"mailguard database, create the initial maia user"
-echo    "by visiting http://$host/maia/internal-init.php"
-echo
-echo    "maia will send your login credentials to the email addess you"
-echo    "supplied in the internal-init form. Use those credentials to"
-echo    "log into the url below (note the "super=register" arg)"
-echo    " http://${host}/maia/login.php?super=register"
+echo    "With a new maia mailguard database, first create the initial maia user at"
+echo    "  http://$host/maia/internal-init.php"
+echo    "Maia sends its login credentials to the email address given in that form."
+echo    "Then log in with them at (note the \"super=register\" argument)"
+echo    "  http://$host/maia/login.php?super=register"
 fi
 echo
-echo    "You will also need to set up cron jobs to maintain your system"
-echo    "See docs/cronjob.txt for more info"
-echo
-

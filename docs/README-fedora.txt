@@ -223,8 +223,9 @@ Fedora's own, run by PHP-FPM as Fedora sets it up with Apache, with
 php-pdo, php-gd, php-process, php-xml, php-mbstring, php-mysqlnd,
 php-pgsql, php-bcmath, php-pear and php-Smarty.
 
-The installer does not load SpamAssassin's rules into Maia's database: run
-load-sa-rules.pl once, and from cron afterwards (docs/cronjob.txt).
+The installer does not load SpamAssassin's rules into Maia's database
+itself: its cron job runs load-sa-rules.pl each night (docs/cronjob.txt).
+Run it once by hand, as the maia account, to have them there at once.
 
 
 Afterwards
@@ -242,5 +243,12 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab for the maia account (crontab -u maia -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. The installer sets them up:
+Maia's scripts in the crontab of the maia account (crontab -u maia -l),
+between two marker lines, and sa-update, each night, in root's. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. docs/cronjob.txt has the jobs, and what
+each does.
+Where the system has no cron (a container image), the installer installs
+it, and sets it to run.

@@ -268,6 +268,10 @@ systemctl restart postfix
 
 host=$(tmpl HOST)
 
+stage "Setting up the cron jobs"
+# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
+cron_setup
+
 stage "The install is done. What to do next:"
 
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
@@ -308,7 +312,7 @@ echo
 echo	"You can achieve the same thing by setting the user_level to S in" 
 echo	"the maia_users table for the admin user"
 echo
-echo    "You will also need to set up cron jobs to maintain your system"
-echo    "See docs/cronjob.txt for more info"
+# the cron jobs, as cron_setup left them (installer-lib.sh)
+cron_summary
 echo
 

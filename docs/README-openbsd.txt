@@ -293,6 +293,10 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab; on OpenBSD the account is _maia
-(crontab -u _maia -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. The installer sets them up:
+Maia's scripts in the crontab of the _maia account (crontab -u _maia -l),
+between two marker lines, and sa-update, each night, in root's. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. docs/cronjob.txt has the jobs, and what
+each does.

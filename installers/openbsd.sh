@@ -297,6 +297,10 @@ rcctl restart postfix || fail "Postfix did not start"
 rcctl restart php83_fpm || fail "php-fpm did not start"
 rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
 
+stage "Setting up the cron jobs"
+# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
+cron_setup
+
 stage "The install is done. What to do next:"
 
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
@@ -320,5 +324,5 @@ echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
 fi
 echo
-echo "Cron jobs keep the quarantine and the statistics up to date: see"
-echo "docs/cronjob.txt (on OpenBSD, crontab -u _maia -e)."
+# the cron jobs, as cron_setup left them (installer-lib.sh)
+cron_summary
