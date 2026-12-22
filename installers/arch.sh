@@ -56,7 +56,9 @@ cp ${OS}/extras/locale.gen /etc
 locale-gen
 
 # basic requirements 
-pacman -S --noconfirm --needed git perl postfix make gcc patch curl wget file vi less
+# (diffutils: cmp and diff, which the upgrade compares files with; a host
+# without the web interface does not get them with its packages)
+pacman -S --noconfirm --needed git perl postfix make gcc patch curl wget file vi less diffutils
 
 # find out what we need to change
 process-changes.sh
