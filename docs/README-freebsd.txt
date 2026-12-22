@@ -49,8 +49,7 @@ not the Linux one that the OpenBSD and NetBSD installs share:
   /usr/local/etc/rc.d/maiad                  its rc script
   /usr/local/www/maia-mailguard              the web interface, with
                                              config.php
-  /usr/local/www/apache24/data/maia-mailguard
-                                             a link to it, in Apache's
+  /usr/local/www/apache24/data/maia           a link to it, in Apache's
                                              document root
   /var/www/cache                             HTML Purifier's cache, with a
                                              link to it, cache, in the web
@@ -203,9 +202,25 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
 The web interface
 -----------------
 
-Apache 2.4 serves it at http://HOST/maia-mailguard/ (not /maia/, as on
-the other platforms), and PHP 8.3's PHP-FPM runs its pages, on
-127.0.0.1:9000. The installer:
+Apache 2.4 serves it at http://HOST/maia/, as on the other platforms,
+and PHP 8.3's PHP-FPM runs its pages, on 127.0.0.1:9000. The folder
+itself keeps the name FreeBSD's ports give it, /usr/local/www/
+maia-mailguard: the address is the name of the installer's link to it in
+Apache's document root, /usr/local/www/apache24/data/maia.
+
+Before 1.0.6 the link was maia-mailguard, and the address
+http://HOST/maia-mailguard/. An install from then keeps its link when it
+is upgraded, and its address with it, which bookmarks and the links in
+mail it has sent name. For /maia/ there too:
+
+  ln -s /usr/local/www/maia-mailguard /usr/local/www/apache24/data/maia
+
+and both addresses answer (with this version's freebsd/etc/php.conf in
+/usr/local/etc/apache24/Includes, for index.php as the index page of
+either). Where the document root has a maia of its own already, the
+installer leaves it, makes the link maia-mailguard as before, and says so.
+
+The installer:
 
 - puts freebsd/etc/php.conf in /usr/local/etc/apache24/Includes, which
   httpd.conf reads: it sends .php pages to PHP-FPM, loads mod_proxy and
@@ -245,11 +260,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia-mailguard/admin/configtest.php
+  http://HOST/maia/admin/configtest.php
 
 Then set up the web interface at
-http://HOST/maia-mailguard/internal-init.php, and register its first
-administrator at http://HOST/maia-mailguard/login.php?super=register.
+http://HOST/maia/internal-init.php, and register its first
+administrator at http://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date:
 docs/cronjob.txt has a crontab. It is written for Linux: on FreeBSD the

@@ -210,8 +210,19 @@ ln -s /var/www/cache /usr/local/www/maia-mailguard/cache
 # configure apache for maia
 #
 
-# point to the maia mailguard directory
-ln -s /usr/local/www/maia-mailguard /usr/local/www/apache24/data/
+# a link to the maia mailguard directory in Apache's document root: maia, so
+# that the web interface is at http://HOST/maia/, as on the other platforms
+# (the directory itself keeps the name FreeBSD's ports give it). A maia
+# that is there already and is not Maia's is left as it is: the link is
+# then maia-mailguard, as it was before.
+web_path=maia
+if [ -e /usr/local/www/apache24/data/maia ] \
+    && [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" != /usr/local/www/maia-mailguard ]; then
+  warn "/usr/local/www/apache24/data/maia is there already, and is not Maia's:"
+  warn "the web interface is served at /maia-mailguard/ instead of /maia/"
+  web_path=maia-mailguard
+fi
+ln -sfn /usr/local/www/maia-mailguard "/usr/local/www/apache24/data/$web_path"
 
 # PHP through php-fpm, with the proxy modules it needs, and index.php as
 # the index page of Maia's folder: in Includes/, which httpd.conf reads, so
@@ -330,23 +341,23 @@ echo    "You may need to edit firewall rules to allow http access"
 echo
 echo    "If configtest.pl passes, make sure the http service has been"
 echo	"started, and then check the maia mailguard configuration at"
-echo    " http://$host/maia-mailguard/admin/configtest.php"
+echo    " http://$host/$web_path/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
 if [ "$(delivery)" = local ]; then
 echo    "if everything passes, register the first administrator by logging in at"
-echo    " http://${host}/maia-mailguard/login.php?super=register"
+echo    " http://${host}/$web_path/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
 echo    "if everything passes, and you have just created a new maia"
 echo	"mailguard database, create the initial maia user"
-echo    "by visiting http://$host/maia-mailguard/internal-init.php"
+echo    "by visiting http://$host/$web_path/internal-init.php"
 echo
 echo    "maia will send your login credentials to the email addess you"
 echo    "supplied in the internal-init form. Use those credentials to"
 echo    "log into the url below (note the "super=register" arg)"
-echo    " http://${host}/maia-mailguard/login.php?super=register"
+echo    " http://${host}/$web_path/login.php?super=register"
 fi
 echo
 echo    "You will also need to set up cron jobs to maintain your system"
