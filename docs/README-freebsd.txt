@@ -208,17 +208,19 @@ itself keeps the name FreeBSD's ports give it, /usr/local/www/
 maia-mailguard: the address is the name of the installer's link to it in
 Apache's document root, /usr/local/www/apache24/data/maia.
 
-Before 1.0.6 the link was maia-mailguard, and the address
-http://HOST/maia-mailguard/. An install from then keeps its link when it
-is upgraded, and its address with it, which bookmarks and the links in
-mail it has sent name. For /maia/ there too:
+Something else named maia in the document root would be in its way. The
+installer asks, before it installs anything, whether to move it aside, to
+/usr/local/www/apache24/maia.before-maia-DATE, which Apache does not
+serve; unattended, WEB_MAIA=replace in installer.tmpl says so. Kept (the
+default), Maia's link is maia-mailguard and its address
+http://HOST/maia-mailguard/ instead.
 
-  ln -s /usr/local/www/maia-mailguard /usr/local/www/apache24/data/maia
-
-and both addresses answer (with this version's freebsd/etc/php.conf in
-/usr/local/etc/apache24/Includes, for index.php as the index page of
-either). Where the document root has a maia of its own already, the
-installer leaves it, makes the link maia-mailguard as before, and says so.
+Before 1.0.6 the installers' link was maia-mailguard, and the address
+with it. The upgrade renames the link, and puts this version's
+freebsd/etc/php.conf in /usr/local/etc/apache24/Includes, which names it:
+the address is http://HOST/maia/ from then on (rollback.sh puts both
+back). Where the document root has another maia, the upgrade leaves all
+as it is and says what to do.
 
 The installer:
 

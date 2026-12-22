@@ -545,6 +545,40 @@ clamd_reach() {
     fi
 }
 
+# web_link_maia: on FreeBSD, the web interface at http://HOST/maia/, as on
+# the other platforms. The installers before 1.0.6 named their link to it in
+# Apache's document root maia-mailguard, and the address with it: the link
+# is renamed, and the installer's Apache settings (Includes/php.conf), which
+# name it, are replaced with this version's. rollback.sh puts both back.
+web_link_maia() {
+    _wd=/usr/local/www/apache24/data
+    [ -L "$_wd/maia-mailguard" ] || return 0
+    [ "$(real_dir "$_wd/maia-mailguard")" = "$(real_dir "$web_path")" ] || return 0
+    if [ -e "$_wd/maia" ] || [ -L "$_wd/maia" ]; then
+        if [ "$(real_dir "$_wd/maia" 2>/dev/null)" != "$(real_dir "$web_path")" ]; then
+            warn "$_wd/maia is there already, and is not Maia's: the web interface stays"
+            warn "at http://HOST/maia-mailguard/. For /maia/, as on the other platforms, move"
+            warn "it away and rename the link: mv $_wd/maia-mailguard $_wd/maia"
+            warn "(and the folder's name in /usr/local/etc/apache24/Includes/php.conf)"
+            return 0
+        fi
+        keep_copy "$_wd/maia-mailguard"
+    else
+        keep_copy "$_wd/maia-mailguard"
+        ln -s "$(readlink "$_wd/maia-mailguard")" "$_wd/maia" || return 0
+        echo "$_wd/maia" >>"$backup/new.txt"
+    fi
+    rm -f "$_wd/maia-mailguard"
+    _inc=/usr/local/etc/apache24/Includes/php.conf
+    if [ -f "$_inc" ] && grep -q 'apache24/data/maia-mailguard"' "$_inc"; then
+        keep_copy "$_inc"
+        put freebsd/etc/php.conf "$_inc" && echo "$_inc" >>"$backup/replaced.txt"
+    fi
+    service apache24 status >/dev/null 2>&1 && service apache24 reload >/dev/null 2>&1
+    ok "the web interface is at http://HOST/maia/ now, as on the other platforms: the"
+    ok "link in $_wd is maia (it was maia-mailguard)"
+}
+
 # rollback_start: how rollback.sh starts what ran before the upgrade, and
 # sets it to start at boot as it was
 rollback_start() {
@@ -1553,6 +1587,8 @@ fi
 
 # maiad's work folder, where clamd cannot read it (FreeBSD; see clamd_reach)
 [ "$OS" = freebsd ] && [ "$has_scanner" = 1 ] && [ -f "$conf_dir/maiad.conf" ] && clamd_reach
+# the web interface at /maia/ (FreeBSD; see web_link_maia)
+[ "$OS" = freebsd ] && [ "$has_web" = 1 ] && web_link_maia
 
 [ "$from_legacy" = 1 ] && legacy_service
 

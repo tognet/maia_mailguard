@@ -38,6 +38,42 @@ export PATH
 # get the info, write params to a file
 get-info.sh || exit 1
 
+# The web interface is at http://HOST/maia/, as on the other platforms: a
+# link, maia, in Apache's document root. Something else of that name there
+# would be in its way: the installer asks whether to move it aside (WEB_MAIA
+# in installer.tmpl, unattended: keep, the default, or replace). Kept, the
+# web interface is at /maia-mailguard/ instead.
+web_data=/usr/local/www/apache24/data
+web_path=maia
+web_aside=
+case "$(tmpl WEB_MAIA)" in
+""|keep|replace) ;;
+*) fail "installer.tmpl: WEB_MAIA=$(tmpl WEB_MAIA), where it can be keep or replace"; exit 1 ;;
+esac
+# (Maia's own link is not in its way, nor is it when --fresh has just moved
+# the directory it names aside)
+web_maia_ours() {
+  [ -L "$web_data/$1" ] && [ "$(readlink "$web_data/$1" | sed 's|/*$||')" = /usr/local/www/maia-mailguard ]
+}
+if { [ -e "$web_data/maia" ] || [ -L "$web_data/maia" ]; } && ! web_maia_ours maia; then
+  web_aside=/usr/local/www/apache24/maia.before-maia-$(date +%Y%m%d-%H%M%S)
+  if [ "$UNATTENDED" = 1 ]; then
+    [ "$(tmpl WEB_MAIA)" = replace ] || web_path=maia-mailguard
+  else
+    warn "$web_data/maia is there already, and is not Maia's."
+    echo "Apache serves it at http://HOST/maia/, where Maia's web interface goes."
+    echo "  m  move it aside, to $web_aside,"
+    echo "     which Apache does not serve: Maia is then at http://HOST/maia/"
+    echo "  k  keep it there: Maia is then at http://HOST/maia-mailguard/ instead"
+    ask "move it aside (m), or keep it (K)?"
+    read -r answer || answer=
+    case "$answer" in
+    [mM]*) ;;
+    *) web_path=maia-mailguard ;;
+    esac
+  fi
+fi
+
 echo "If there are no errors, this script will run to completion."
 echo
 echo "Note that the install could take a good while, dependng on"
@@ -209,24 +245,34 @@ ln -s /var/www/cache /usr/local/www/maia-mailguard/cache
 # configure apache for maia
 #
 
-# a link to the maia mailguard directory in Apache's document root: maia, so
-# that the web interface is at http://HOST/maia/, as on the other platforms
-# (the directory itself keeps the name FreeBSD's ports give it). A maia
-# that is there already and is not Maia's is left as it is: the link is
-# then maia-mailguard, as it was before.
-web_path=maia
-if [ -e /usr/local/www/apache24/data/maia ] \
-    && [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" != /usr/local/www/maia-mailguard ]; then
-  warn "/usr/local/www/apache24/data/maia is there already, and is not Maia's:"
-  warn "the web interface is served at /maia-mailguard/ instead of /maia/"
-  web_path=maia-mailguard
+# the link to the maia mailguard directory in Apache's document root: maia
+# (the directory itself keeps the name FreeBSD's ports give it). What was
+# there of that name and is not Maia's was asked about above: moved aside,
+# or kept, and the link is maia-mailguard then.
+if [ -n "$web_aside" ] && [ "$web_path" = maia ]; then
+  if mv "$web_data/maia" "$web_aside"; then
+    ok "moved $web_data/maia aside, to $web_aside"
+  else
+    fail "$web_data/maia could not be moved aside"
+    needs_attention
+    web_path=maia-mailguard
+  fi
+elif [ -n "$web_aside" ]; then
+  warn "$web_data/maia is kept as it is: Maia's web interface is at"
+  warn "http://HOST/maia-mailguard/ instead of /maia/"
 fi
-ln -sfn /usr/local/www/maia-mailguard "/usr/local/www/apache24/data/$web_path"
+ln -sfn /usr/local/www/maia-mailguard "$web_data/$web_path"
+# the link of that other name, which the installers made before 1.0.6
+if [ "$web_path" = maia ] && web_maia_ours maia-mailguard; then
+  rm -f "$web_data/maia-mailguard"
+fi
 
 # PHP through php-fpm, with the proxy modules it needs, and index.php as
 # the index page of Maia's folder: in Includes/, which httpd.conf reads, so
 # httpd.conf is not changed
 cp ${OS}/etc/php.conf /usr/local/etc/apache24/Includes
+[ "$web_path" = maia ] || sed -i '' "s|apache24/data/maia\"|apache24/data/$web_path\"|" \
+  /usr/local/etc/apache24/Includes/php.conf
 
 # PHP's settings: a php.ini that is there already is kept
 if [ -f /usr/local/etc/php.ini ]; then
