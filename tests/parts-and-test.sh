@@ -1,0 +1,365 @@
+#!/bin/sh
+# parts-and-test.sh: installs some of Maia's parts on this host, unattended
+# (PARTS in installer.tmpl; docs/installer-questions.txt), and checks the
+# result:
+#
+#   sh tests/parts-and-test.sh INSTALLER mx-scan|web
+#
+#   mx-scan  the mail server and its scanner, with no web interface: maiad
+#            runs, Postfix hands it mail, a GTUBE message sent through port
+#            25 ends in the spam quarantine, and nothing of the web
+#            interface is here
+#   web      the web interface alone: the login page and configtest.php
+#            work, there is no maiad, and Postfix sends mail without a
+#            content_filter, listening on this host only
+#
+# Then it runs the installer again, which upgrades what is here: nothing
+# changes, and the part that is not here is shown as not here.
+#
+# INSTALLER is the installer's file: installers/debian-13.sh,
+# installers/freebsd-15.sh, installers/openbsd.sh...
+#
+# A host with some of the parts has its database on another server. The
+# test installs a database server here first, as that server would be, with
+# a database for Maia: empty for the mail server and scanner, whose install
+# loads Maia's tables (DB_LOAD_TABLES=yes); with Maia's tables for the web
+# interface, as on a database server that mail servers use already.
+#
+# For a fresh system that is thrown away afterwards: the containers of the
+# "linux-installers" workflow, the virtual machines of the BSDs'.
+# Needs python3. Run as root, from the top of the source tree.
+set -u
+
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+note() { echo; echo "=== $*"; }
+wait_until() {
+    _limit=$1 _n=0
+    shift
+    while [ "$_n" -lt "$_limit" ]; do
+        if "$@" >/dev/null 2>&1; then return 0; fi
+        sleep 1
+        _n=$((_n + 1))
+    done
+    return 1
+}
+
+installer=${1:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web}
+what=${2:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web}
+[ -f "$installer" ] || { echo "there is no $installer: run this from the top of the source tree" >&2; exit 2; }
+case "$what" in
+mx-scan) parts="mx scan" ;;
+web) parts="web" ;;
+*) echo "the parts are mx-scan or web, not $what" >&2; exit 2 ;;
+esac
+case "$(head -n 1 "$installer")" in *bash*) run=bash ;; *) run=sh ;; esac
+export MAIA_COMPOSER_REQUIRED=1
+
+# this system: where Maia's files go, its account, the web server's group,
+# Postfix's postconf, and how the test's own account is made
+pc=postconf
+pf_master=/etc/postfix/master.cf
+conf=/etc/maia
+web=/var/www/html/maia
+scripts=/var/lib/maia/scripts
+acct=maia
+nologin=/usr/sbin/nologin
+case "$(uname -s)" in
+FreeBSD)
+    release=$(freebsd-version -u 2>/dev/null || uname -r)
+    platform="freebsd-${release%%-*}"
+    conf=/usr/local/etc/maia-mailguard; web=/usr/local/www/maia-mailguard
+    scripts=/usr/local/share/maia-mailguard/scripts; acct=vscan; www=www
+    pf_master=/usr/local/etc/postfix/master.cf
+    add_tester() { pw useradd tester -m -s /usr/sbin/nologin; }
+    ;;
+OpenBSD)
+    platform="openbsd-$(uname -r)"
+    web=/var/www/maia; acct=_maia; www=www; nologin=/sbin/nologin
+    add_tester() { useradd -m -s /sbin/nologin tester; }
+    ;;
+NetBSD)
+    PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH; export PATH
+    platform="netbsd-$(uname -r)"
+    web=/var/www/maia; acct=_maia; www=www; nologin=/sbin/nologin
+    pc="/usr/pkg/sbin/postconf -c /usr/pkg/etc/postfix"
+    pf_master=/usr/pkg/etc/postfix/master.cf
+    add_tester() { useradd -m -s /sbin/nologin tester; }
+    ;;
+*)
+    platform=$(basename "$installer" .sh)
+    if command -v apt-get >/dev/null 2>&1; then www=www-data
+    elif command -v pacman >/dev/null 2>&1; then www=http
+    else www=apache; fi
+    add_tester() { useradd -m -s "$nologin" tester; }
+    ;;
+esac
+
+host=parts
+domain=maia.test
+fqdn=$host.$domain
+password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+dbname=maia_$(echo "$what" | tr -d -)
+# (NetBSD's package has no python3, only python3.13)
+python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v -e config -e '-' | head -n 1)
+[ -n "$python" ] || { echo "python3 is needed" >&2; exit 2; }
+client=$(command -v mariadb || command -v mysql || echo mariadb)
+sql() { "$client" -u root --batch --skip-column-names "$@"; }
+http() {
+    "$python" -c 'import sys, urllib.request
+sys.stdout.write(urllib.request.urlopen(sys.argv[1], timeout=90).read().decode("utf-8", "replace"))' "$1" 2>&1
+}
+listens() {
+    "$python" -c 'import socket, sys
+socket.create_connection(("127.0.0.1", int(sys.argv[1])), 5).close()' "$1" 2>/dev/null
+}
+
+# ------------------------------------------------------------ the database
+note "a database server, as the one this host's database is on"
+{
+    case "$(uname -s)" in
+    FreeBSD)
+        pkg install -y mysql84-server && sysrc mysql_enable=YES && service mysql-server start
+        ;;
+    OpenBSD)
+        pkg_add -I mariadb-server && { [ -d /var/mysql/mysql ] || mariadb-install-db >/dev/null; } \
+            && rcctl enable mysqld && rcctl start mysqld
+        ;;
+    NetBSD)
+        # (pkgsrc's packages, from the mirror the installer uses, and
+        # its rc.d script, as installers/netbsd.sh installs MariaDB)
+        # (in a shell of its own: the installer's ok and fail are not this
+        # test's)
+        ( . ./netbsd/scripts/installer-lib.sh
+          . ./netbsd/scripts/packages-lib.sh
+          pkgin_all mariadb-server ) \
+            && install -o root -g wheel -m 555 /usr/pkg/share/examples/rc.d/mariadb /etc/rc.d/mariadb \
+            && echo mariadb=YES >>/etc/rc.conf && /etc/rc.d/mariadb start
+        ;;
+    *)
+        if command -v apt-get >/dev/null 2>&1; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q && apt-get install -y -q mariadb-server && systemctl start mariadb
+        elif command -v pacman >/dev/null 2>&1; then
+            pacman -Sy --noconfirm --needed mariadb \
+                && mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql \
+                && systemctl start mariadb
+        else
+            yum install -y mariadb-server && systemctl start mariadb
+        fi
+        ;;
+    esac
+} >/tmp/parts-db.log 2>&1 || { tail -n 20 /tmp/parts-db.log; fail "the database server could not be installed"; exit 1; }
+client=$(command -v mariadb || command -v mysql || echo mariadb)
+wait_until 90 sql -e 'SELECT 1' || { fail "the database server does not answer"; exit 1; }
+ok "a database server runs here"
+note "an empty database $dbname, and its account"
+if sql <<SQL
+DROP DATABASE IF EXISTS $dbname;
+CREATE DATABASE $dbname CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+DROP USER IF EXISTS '$dbname'@'localhost';
+CREATE USER '$dbname'@'localhost' IDENTIFIED BY '$password';
+GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON $dbname.* TO '$dbname'@'localhost';
+SQL
+then
+    ok "the database $dbname is there, empty"
+    if [ "$what" = web ]; then
+        schema=files/maia-mysql-linux.sql
+        [ "$(uname -s)" = FreeBSD ] && schema=files/maia-mysql-freebsd.sql
+        sql "$dbname" <"$schema" && ok "it has Maia's tables, from $schema" || fail "Maia's tables could not be loaded"
+    fi
+else
+    fail "the database $dbname could not be made"
+    exit 1
+fi
+
+# -------------------------------------------------------------- the install
+note "$installer, unattended: PARTS=$parts"
+cat >installer.tmpl <<TMPL
+HOST=$host
+FQDN=$fqdn
+DOMAIN=$domain
+DBSERVER=localhost
+DBUSER=$dbname
+DBNAME=$dbname
+MAIAPASS=$password
+WEBSRV=$fqdn
+PARTS=$parts
+TMPL
+[ "$what" = web ] || echo DB_LOAD_TABLES=yes >>installer.tmpl
+MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-install.log 2>&1
+status=$?
+if [ "$status" = 0 ]; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $status"
+    grep -v -e '^Get:' -e '^Selecting' -e '^Preparing' -e '^Unpacking' -e '^Setting up' \
+        -e '^Processing' /tmp/parts-install.log | cut -c1-240 | tail -n 80
+fi
+sed -n '/The install is done/,$p' /tmp/parts-install.log | cut -c1-200
+[ "$(sql -e 'SHOW TABLES' "$dbname" | wc -l)" -gt 20 ] && ok "the database has Maia's tables" \
+    || fail "the database $dbname has not got Maia's tables"
+
+# --------------------------------------------------------------- what is here
+note "what is here"
+if [ "$what" = web ]; then
+    got=$(ls -l "$web/config.php" 2>&1 | awk '{print $1, $3 ":" $4}')
+    [ "$got" = "-rw-r----- root:$www" ] && ok "config.php is root:$www, mode 640" \
+        || fail "config.php is '$got', not '-rw-r----- root:$www'"
+    listens 10024 && fail "something answers on maiad's port, 10024" || ok "no maiad answers on port 10024"
+    [ ! -e /usr/local/sbin/maiad ] && [ ! -e "$conf/maiad.conf" ] && ! id "$acct" >/dev/null 2>&1 \
+        && ok "there is no maiad, no maiad.conf and no $acct account" \
+        || fail "maiad, maiad.conf or the $acct account is here"
+    [ -z "$($pc -h content_filter)" ] && ok "Postfix has no content_filter" \
+        || fail "Postfix hands mail to $($pc -h content_filter)"
+    [ "$($pc -h inet_interfaces)" = loopback-only ] && ok "Postfix listens on this host only" \
+        || fail "Postfix listens on $($pc -h inet_interfaces)"
+    grep -q '^127\.0\.0\.1:10025[[:space:]]' "$pf_master" && ok "Postfix takes mail on 127.0.0.1:10025" \
+        || fail "master.cf has no 127.0.0.1:10025 service"
+
+    note "mail the web interface sends"
+    id tester >/dev/null 2>&1 || add_tester >/dev/null 2>&1
+    sent() {
+        "$python" - "$fqdn" <<'PY'
+import smtplib, sys
+s = smtplib.SMTP("127.0.0.1", 10025, timeout=30)
+s.sendmail("maia@" + sys.argv[1], ["tester@" + sys.argv[1]],
+           "From: maia@%s\r\nTo: tester@%s\r\nSubject: through 10025\r\n\r\nAs the web interface sends it.\r\n"
+           % (sys.argv[1], sys.argv[1]))
+s.quit()
+PY
+    }
+    sent && ok "127.0.0.1:10025 takes the mail" || fail "127.0.0.1:10025 does not take the mail"
+    queue_empty() { postqueue -p 2>&1 | grep -q 'Mail queue is empty'; }
+    if wait_until 60 queue_empty; then
+        ok "Postfix delivered it: its queue is empty"
+    else
+        fail "mail waits in Postfix's queue:"; postqueue -p 2>&1 | head -n 20
+    fi
+
+    note "the web interface"
+    page=$(http "http://127.0.0.1/maia/login.php")
+    if echo "$page" | grep -q 'id="loginform"'; then
+        ok "the login page is served"
+    else
+        fail "no login form at http://127.0.0.1/maia/login.php: $(echo "$page" | head -n 5 | cut -c1-200)"
+    fi
+    page=$(http "http://127.0.0.1/maia/admin/configtest.php")
+    printf '%s\n' "$page" >/tmp/parts-configtest-php.html
+    echo "$page" | sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' | cut -c1-160 | head -n 80
+    if echo "$page" | grep -q -i -e 'Fatal error' -e 'Parse error' -e 'Uncaught'; then
+        fail "admin/configtest.php ends in a PHP error"
+    elif ! echo "$page" | grep -q -i 'mcrypt'; then
+        fail "admin/configtest.php did not run to its end: no mcrypt row"
+    elif echo "$page" | grep -q -i 'FAILED'; then
+        fail "admin/configtest.php reports a failure, above"
+    else
+        ok "admin/configtest.php has nothing to complain about"
+    fi
+    set -- install:/tmp/parts-install.log configtest.php:/tmp/parts-configtest-php.html
+else
+    [ ! -e "$web/config.php" ] && [ ! -e "$web/login.php" ] && ok "nothing of the web interface is in $web" \
+        || fail "the web interface is in $web"
+    wait_until 120 listens 10024 && ok "maiad answers on port 10024" || fail "maiad does not answer on port 10024"
+    got=$($pc -h content_filter)
+    [ "$got" = "maia:[127.0.0.1]:10024" ] && ok "Postfix hands mail to maiad" \
+        || fail "Postfix's content_filter is '$got'"
+    # (what it finds that is not OK is checked with the warnings, below)
+    "$scripts/configtest.pl" >/tmp/parts-configtest.log 2>&1
+    echo "configtest.pl: status $?, $(grep -c -e ': OK' -e 'PASSED' /tmp/parts-configtest.log) rows OK or PASSED"
+
+    note "mail through Postfix and the scanner"
+    id tester >/dev/null 2>&1 || add_tester >/dev/null 2>&1
+    if "$scripts/maiadbtool.pl" --add-domain "$fqdn" >/tmp/parts-add-domain.log 2>&1; then
+        ok "maiadbtool.pl added the domain $fqdn"
+    else
+        fail "maiadbtool.pl --add-domain: $(tail -n 5 /tmp/parts-add-domain.log | tr '\n' ' ')"
+    fi
+    echo "UPDATE policy SET virus_lover = 'N', spam_lover = 'N', banned_files_lover = 'Y', bad_header_lover = 'Y',
+              bypass_virus_checks = 'N', bypass_spam_checks = 'N', bypass_banned_checks = 'Y', bypass_header_checks = 'Y',
+              discard_viruses = 'N', discard_spam = 'N', spam_modifies_subj = 'N',
+              spam_tag_level = 1, spam_tag2_level = 5, spam_kill_level = 5;" | sql "$dbname" \
+        || fail "the policies could not be set"
+    quarantined() {
+        [ "$(echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
+                    WHERE m.subject = '$1' AND r.type IN ($2);" | sql "$dbname" | tr -d '[:space:]')" = 1 ]
+    }
+    for kind in spam virus; do
+        subject="Maia parts test, $kind"
+        case "$kind" in spam) type="'S'" ;; *) type="'V'" ;; esac
+        if "$python" tests/freebsd/send-mail.py --to "tester@$fqdn" --kind "$kind" --subject "$subject"; then
+            ok "$subject: accepted by Postfix"
+            wait_until 300 quarantined "$subject" "$type" && ok "$subject: in the quarantine" \
+                || fail "$subject: not in the quarantine"
+        else
+            fail "$subject: not accepted"
+        fi
+    done
+    set -- install:/tmp/parts-install.log configtest.pl:/tmp/parts-configtest.log
+fi
+
+# ------------------------------------------------------- the installer again
+note "the installer again, which upgrades: nothing changes"
+printf 'UPGRADE\n' >installer.tmpl
+MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade.log 2>&1
+status=$?
+sed -n '/What this host does/,/^$/p;/The upgrade is done/,$p' /tmp/parts-upgrade.log | cut -c1-200
+[ "$status" = 0 ] && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $status"; tail -n 30 /tmp/parts-upgrade.log; }
+if [ "$what" = web ]; then
+    grep -q -E '^  scan +not here' /tmp/parts-upgrade.log && grep -q -E '^  web +in use' /tmp/parts-upgrade.log \
+        && ok "the scanner is shown as not here, the web interface as in use" \
+        || fail "the upgrade does not show the scanner as not here and the web interface as in use"
+    grep -q 'nothing needed changing' /tmp/parts-upgrade.log && ok "nothing needed changing" \
+        || fail "the upgrade changed something"
+    grep -q -e '-X content_filter' /tmp/parts-upgrade.log && fail "the upgrade says to take out a content_filter there is not" \
+        || ok "the upgrade says nothing about a content_filter"
+else
+    grep -q -E '^  web +not here' /tmp/parts-upgrade.log && grep -q -E '^  scan +in use' /tmp/parts-upgrade.log \
+        && ok "the web interface is shown as not here, the scanner as in use" \
+        || fail "the upgrade does not show the web interface as not here and the scanner as in use"
+fi
+
+# What the installer and the upgrade warned about, each checked against
+# tests/expected-warnings.txt
+note "warnings"
+if sh tests/warnings.sh "$platform" "$@" upgrade:/tmp/parts-upgrade.log; then
+    ok "nothing warned of but what tests/expected-warnings.txt lists"
+else
+    fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+if [ "$what" = web ]; then
+    note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
+    $pc -e 'content_filter=maia:[127.0.0.1]:10024'
+    MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade-filter.log 2>&1
+    sed -n '/The upgrade is done/,$p' /tmp/parts-upgrade-filter.log | cut -c1-200
+    grep -q -e '-X content_filter' /tmp/parts-upgrade-filter.log && ok "the upgrade says how to take it out" \
+        || fail "the upgrade says nothing about the content_filter"
+    [ "$($pc -h content_filter)" = 'maia:[127.0.0.1]:10024' ] && ok "and leaves Postfix as it is" \
+        || fail "the upgrade changed Postfix's content_filter"
+    $pc -X content_filter
+
+    # The exchange login method is gone in 1.0.6: a config.php that still
+    # names it is said, and left as it is
+    note "a config.php that logs users in with the exchange method: the upgrade says to use imap"
+    cfg=$web/config.php
+    cp -p "$cfg" /tmp/parts-config.php-before
+    perl -pi -e 's/^(\s*)\$auth_method\s*=.*/$1\$auth_method = "exchange";/' "$cfg"
+    MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade-exchange.log 2>&1
+    sed -n '/The upgrade is done/,$p' /tmp/parts-upgrade-exchange.log | cut -c1-200
+    grep -q 'logs users in with the exchange method, which this version removed' /tmp/parts-upgrade-exchange.log \
+        && grep -q 'auth_method = "imap";' /tmp/parts-upgrade-exchange.log \
+        && ok "the upgrade says the exchange method is gone, and to use imap" \
+        || fail "the upgrade says nothing about the exchange method"
+    grep -q '^ *\$auth_method = "exchange";$' "$cfg" && ok "and leaves config.php as it is" \
+        || fail "the upgrade changed config.php"
+    cp -p /tmp/parts-config.php-before "$cfg"
+fi
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "$failures check(s) failed with $installer, PARTS=$parts"
+    exit 1
+fi
+echo "all checks passed with $installer, PARTS=$parts"

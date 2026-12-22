@@ -43,6 +43,7 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/found-screen.sh'
@@ -62,6 +63,7 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/found-screen.sh'
@@ -184,6 +186,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       upgrade: ${{ steps.pick.outputs.upgrade }}
+      parts: ${{ steps.pick.outputs.parts }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -204,8 +207,59 @@ jobs:
           elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/found-screen\.sh$|\.github/workflows/freebsd\.yml$)'; then
             upgrade=true
           fi
-          echo "the upgrade: $upgrade"
+          # some of Maia's parts on a host (the "parts" job): when what
+          # decides them changed
+          parts=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            [ "$CHOSEN" != upgrade ] && parts=true
+          elif [ -z "${changed:-}" ]; then
+            parts=true
+          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|tests/parts-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
+            parts=true
+          fi
+          echo "the upgrade: $upgrade; some of the parts: $parts"
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  # A host with some of Maia's parts (PARTS in installer.tmpl): the web
+  # interface alone, and the mail server with its scanner, each on a fresh
+  # FreeBSD 15 with its database on a server of the test's:
+  # tests/parts-and-test.sh
+  parts:
+    needs: which
+    if: ${{ needs.which.outputs.parts == 'true' }}
+    name: FreeBSD 15, ${{ matrix.what }} only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [web, mx-scan]
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in the install job
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install some of Maia's parts on a fresh FreeBSD, and check them
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/parts-and-test.sh installers/freebsd-15.sh ${{ matrix.what }}
 
   upgrade:
     needs: which
