@@ -62,15 +62,6 @@ ask() {
   printf '%s%s%s ' "$c_bold" "$*" "$c_off"
 }
 
-# pause: wait for Enter, unless the install is unattended
-pause() {
-  if [ "$UNATTENDED" = "1" ]; then
-    echo
-  else
-    read junk
-  fi
-}
-
 # needs_attention: a step failed. Someone at the terminal can look into it
 # and press Enter to go on; an unattended install stops here.
 needs_attention() {
@@ -307,6 +298,40 @@ db_schema() {
 # is wrong is said, and it returns 1.
 tmpl_check() {
   _bad=0
+  # PARTS: the parts on this host, as the installer's questions write them:
+  # database, mx, scan, web, cron. The installers set up the mail server,
+  # the scanner and the web interface together, with the database here
+  # (DB_INSTALL) or elsewhere: other mixes are not something they can do yet.
+  if grep -q '^PARTS=' installer.tmpl 2>/dev/null; then
+    _pt=" $(tmpl PARTS) "
+    for _w in $_pt; do
+      case "$_w" in
+      database|mx|scan|web|cron) ;;
+      *) fail "installer.tmpl: PARTS has $_w, which is not a part: database, mx, scan, web, cron"; _bad=1 ;;
+      esac
+    done
+    # (web alone: installers/debian-13-web-only.sh's)
+    [ "$_pt" = " web " ] || for _w in mx scan web; do
+      case "$_pt" in
+      *" $_w "*) ;;
+      *)
+        fail "installer.tmpl: PARTS=$(tmpl PARTS) leaves out $_w: the installers set up the mail"
+        fail "server (mx), the scanner (scan) and the web interface (web) together"
+        _bad=1
+        ;;
+      esac
+    done
+    case "$_pt" in
+    *" database "*)
+      grep -q -x DB_INSTALL installer.tmpl || {
+        fail "installer.tmpl: PARTS has database, and there is no line DB_INSTALL"; _bad=1; }
+      ;;
+    *)
+      grep -q -x DB_INSTALL installer.tmpl && {
+        fail "installer.tmpl: a line DB_INSTALL, and PARTS has no database"; _bad=1; }
+      ;;
+    esac
+  fi
   _t=$(tmpl DBTYPE)
   case "$_t" in
   ""|mysql|pgsql) ;;
@@ -463,14 +488,15 @@ db_tables_ready() {
   fi
   warn "the database $_where has none of Maia's tables"
   [ "$_other" -gt 0 ] && warn "(it has $_other other tables, which are left as they are)"
-  if [ "$UNATTENDED" = 1 ]; then
-    if [ "$(tmpl DB_LOAD_TABLES)" != yes ]; then
-      fail "unattended install: with a line DB_LOAD_TABLES=yes in installer.tmpl,"
-      fail "the installer loads Maia's tables into it; or load them by hand from"
-      fail "$_schema. Nothing was changed in the database."
-      exit 1
-    fi
+  if [ "$(tmpl DB_LOAD_TABLES)" = yes ]; then
+    # (unattended, or the installer's questions: a new Maia Mailguard on a
+    # database server that is there already)
     echo "installer.tmpl has DB_LOAD_TABLES=yes: loading them"
+  elif [ "$UNATTENDED" = 1 ]; then
+    fail "unattended install: with a line DB_LOAD_TABLES=yes in installer.tmpl,"
+    fail "the installer loads Maia's tables into it; or load them by hand from"
+    fail "$_schema. Nothing was changed in the database."
+    exit 1
   else
     ask "Load Maia's tables into it now, from $_schema? (y/N)"
     read -r _a || _a=
@@ -1214,7 +1240,9 @@ pf_comment_submission() {
        { c = 0; print }' "$1" >"$1.maia-new" && cat "$1.maia-new" >"$1" && rm -f "$1.maia-new"
 }
 # mail_setup_found POSTCONF: the host's own mail setup, one item a line,
-# nothing when it has none (POSTCONF empty: no Postfix yet)
+# nothing when it has none (POSTCONF empty: no Postfix yet). The installer's
+# questions ask whether it is kept, with mailboxes on this host
+# (frontend/questions.sh; MAIL_SETUP)
 mail_setup_found() {
   _dc=$(dovecot_own_conf)
   [ -n "$_dc" ] && echo "Dovecot's configuration, $_dc"
@@ -1234,25 +1262,6 @@ mail_setup_found() {
 # Maia's (MAIL_SETUP=replace), rather than kept
 mail_setup_replace() {
   [ "$(tmpl MAIL_SETUP)" = replace ]
-}
-# mail_setup_question: for the interactive install, with mailboxes on this
-# host: what this host has of its own, and whether to keep it; sets
-# mail_setup to keep or replace, or to nothing when there is nothing to ask
-mail_setup_question() {
-  mail_setup=
-  _found=$(mail_setup_found "$(pf_postconf_path)")
-  [ -n "$_found" ] || return 0
-  warn "This host has a mail setup of its own, which mailboxes here would change:"
-  echo "$_found" | sed 's/^/  /'
-  echo "  k  keep them as they are: Maia sets up only what they leave to it"
-  echo "  m  move them aside (each one kept beside itself as -save-<number>,"
-  echo "     a service in master.cf commented out), and set up Maia's"
-  ask "keep them (K), or move them aside (m)?"
-  read -r _ans || _ans=
-  case "$_ans" in
-  [mM]*) mail_setup=replace ;;
-  *) mail_setup=keep ;;
-  esac
 }
 pf_mailboxes() {
   _pc=$1
@@ -1504,12 +1513,29 @@ upgrade_if_installed() {
     sh ./upgrade/maia-upgrade.sh --fresh || exit 1
     return 0
   fi
+  echo "Looking at what is on this host already: a moment..."
   if sh ./upgrade/maia-upgrade.sh --installed; then
-    echo "(To start over instead, as on a new host, run this installer with --fresh:"
-    echo "see \"Starting over\" in docs/upgrade.txt.)"
+    if [ "$UNATTENDED" = 1 ]; then
+      echo "(To start over instead, as on a new host, run this installer with --fresh:"
+      echo "see \"Starting over\" in docs/upgrade.txt.)"
+    else
+      # what was found here, and what the installer is here for: upgrade it,
+      # start over, or leave (frontend/found.sh)
+      _do=$(sh ./frontend/found.sh) || exit 1
+      if [ "$_do" = fresh ]; then
+        sh ./upgrade/maia-upgrade.sh --fresh || exit 1
+        return 0
+      fi
+    fi
     MAIA_INSTALLER=$(basename "$0" .sh) sh ./upgrade/maia-upgrade.sh
     exit $?
   fi
+}
+
+# slow: said under a stage that takes a while, so that a quiet terminal is
+# not taken for one that hangs
+slow() {
+  echo "(this can take several minutes)"
 }
 
 # A database server or client package that the installer would have to
@@ -1578,6 +1604,7 @@ db_conflict_check() {
   if [ "$(uname)" != FreeBSD ]; then
     grep -q -x DB_INSTALL installer.tmpl 2>/dev/null || return 0
   fi
+  echo "Looking at the database packages on this host: the package manager may take a moment..."
   _c=$(db_conflict)
   [ -n "$_c" ] || return 0
   _w=$(db_conflict_wanted)

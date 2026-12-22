@@ -10,7 +10,12 @@ for its system from the top of the new source tree, as for an install
                                          NetBSD: sh installers/netbsd.sh)
 
 The installer finds Maia installed already and upgrades it instead of
-installing over it. It goes no further than the upgrade: the questions of
+installing over it. Run from a terminal, it first shows which of Maia's
+parts it found here (the mail server, the scanner, the web interface, the
+database, the maintenance jobs) and asks what it is here for: to upgrade
+what is here, to start over, or to leave, which changes nothing (see
+installer-questions.txt; sh upgrade/maia-upgrade.sh --what shows that list
+by itself). It goes no further than the upgrade: the questions of
 an install are not asked, and only what this version needs that is missing
 here is installed (see "What this version needs"). The upgrade can also be
 run by itself, the same way:

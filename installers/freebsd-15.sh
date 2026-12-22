@@ -27,7 +27,7 @@ upgrade_if_installed "$@"
 db_conflict_check
 
 echo "This install script is for FreeBSD 15"
-echo "It installs a MariaDB server here, or uses a MariaDB, MySQL or"
+echo "It installs a MySQL server here, or uses a MariaDB, MySQL or"
 echo "PostgreSQL database on another server."
 echo
 
@@ -41,9 +41,9 @@ get-info.sh || exit 1
 # The web interface is at http://HOST/maia/, as on the other platforms: an
 # Alias in Apache's Includes/maia.conf, for Maia's directory. Something named
 # maia in Apache's document root would no longer be served then, and could be
-# taken for Maia's own files: the installer asks whether to move it aside, to
-# /usr/local/www/apache24/maia.moved, which Apache does not serve (WEB_MAIA
-# in installer.tmpl, unattended: keep, the default, or move).
+# taken for Maia's own files: the installer's questions ask whether to move
+# it aside, to /usr/local/www/apache24/maia.moved, which Apache does not
+# serve (WEB_MAIA in installer.tmpl: keep, the default, or move).
 web_data=/usr/local/www/apache24/data
 web_moved=
 case "$(tmpl WEB_MAIA)" in
@@ -57,22 +57,9 @@ web_maia_ours() {
 if { [ -e "$web_data/maia" ] || [ -L "$web_data/maia" ]; } && ! web_maia_ours maia; then
   web_moved=/usr/local/www/apache24/maia.moved
   [ -e "$web_moved" ] && web_moved=$web_moved-$(date +%Y%m%d-%H%M%S)
-  if [ "$UNATTENDED" = 1 ]; then
-    [ "$(tmpl WEB_MAIA)" = move ] || web_moved=keep
-  else
-    warn "$web_data/maia is there already, and is not this installer's."
-    echo "Maia's web interface goes at http://HOST/maia/, from its own directory,"
-    echo "/usr/local/www/maia-mailguard: what is in $web_data/maia"
-    echo "is no longer served then, and could be taken for Maia's current files."
-    echo "  m  move it aside, to $web_moved"
-    echo "  k  keep it where it is"
-    ask "move it aside (m), or keep it (K)?"
-    read -r answer || answer=
-    case "$answer" in
-    [mM]*) ;;
-    *) web_moved=keep ;;
-    esac
-  fi
+  # (asked by the installer's questions, frontend/questions.sh, or given
+  # in an unattended install's installer.tmpl)
+  [ "$(tmpl WEB_MAIA)" = move ] || web_moved=keep
 fi
 
 echo "If there are no errors, this script will run to completion."
@@ -82,10 +69,9 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing the base packages"
+slow
 # install stage 1 packages
 pkg update
 pkg install -y git
@@ -215,6 +201,7 @@ fi
 /usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
 
 stage "Installing the web server and the web interface"
+slow
 #
 # install the web stuff
 #

@@ -1,0 +1,132 @@
+#!/bin/sh
+# front-end.sh: the installers' questions (frontend/questions.sh, through
+# each platform's get-info.sh), asked as plain text with the answers on
+# standard input, without installing anything: what installer.tmpl gets for
+# each way a host can begin, that nothing is written before the summary is
+# answered with yes, and that answers which cannot be used are asked again.
+# And tmpl_check's reading of PARTS (installer-lib.sh).
+#
+# Runs anywhere, as any user, from the top of the source tree:
+#
+#   sh tests/front-end.sh
+cd "$(dirname "$0")/.." || exit 2
+tree=$(pwd)
+failed=0
+ok() { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failed=1; }
+case "$(uname -s)" in
+FreeBSD) os=freebsd ;;
+OpenBSD) os=openbsd ;;
+NetBSD) os=netbsd ;;
+*) os=linux ;;
+esac
+
+# a folder to work in, with the tree's folders: installer.tmpl is written
+# where the installer runs, and the tree's own stays as it is
+work=$(mktemp -d) || exit 2
+trap 'rm -rf "$work"' EXIT
+for d in frontend linux freebsd openbsd netbsd upgrade; do ln -s "$tree/$d" "$work/$d"; done
+cd "$work" || exit 2
+
+# answers ANSWERS [VAR=VALUE]: the questions, through the platform's
+# get-info.sh, with ANSWERS (printf's %b) on standard input; what it shows
+# in out and err, its status in status
+answers() {
+    rm -f installer.tmpl
+    printf '%b' "$1" | env MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 ${2:-} \
+        sh "./$os/scripts/get-info.sh" >out 2>err
+    status=$?
+}
+has() { grep -q -x -e "$1" installer.tmpl 2>/dev/null; }
+shown() { grep -q -F -e "$1" err; }
+
+# 1. A new Maia Mailguard, everything on this host: the defaults, a password
+#    typed twice, the host's name
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && has DB_INSTALL && has 'DBSERVER=localhost' \
+    && has 'HOST=mx' && has 'FQDN=mx.example.com' && has 'DOMAIN=example.com' && has 'WEBSRV=mx.example.com' \
+    && has 'DBNAME=maia' && has 'DBUSER=maia' && has 'MAIAPASS=s3cret' && has 'DBTYPE=mysql' \
+    && has 'MAILDOMAIN=example.com' && has 'DELIVERY=local' \
+    && ok "everything on this host: installer.tmpl has all five parts, DB_INSTALL, and the answers" \
+    || { fail "everything on this host: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+case "$(ls -l installer.tmpl 2>/dev/null)" in
+-rw-------*) ok "installer.tmpl, which holds the password, is the owner's alone to read" ;;
+*) fail "installer.tmpl is not mode 600: $(ls -l installer.tmpl 2>&1)" ;;
+esac
+shown "Install Maia Mailguard on this host now?" && shown "the maintenance jobs" && ! grep -q s3cret out err \
+    && ok "the summary names the parts, and the password is shown nowhere" \
+    || fail "the summary is not as expected, or the password is shown"
+
+# 2. "no" at the summary: nothing is written
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nno\n'
+[ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "nothing was installed, and nothing changed" \
+    && ok "no at the summary: the installer is left, and installer.tmpl is not written" \
+    || fail "no at the summary did not leave with nothing written (status $status)"
+
+# 3. Enter alone is not a yes there, nor is anything else: it asks again,
+#    and the end of the answers leaves
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nmaybe\n'
+[ "$status" != 0 ] && [ ! -e installer.tmpl ] \
+    && [ "$(grep -o 'yes or no:' err | wc -l)" -ge 3 ] \
+    && ok "Enter, or another word, at the summary is not a yes: it asks again, and nothing is written" \
+    || fail "Enter or another word at the summary was taken for an answer (status $status)"
+
+# 4. A new Maia Mailguard on a database server there is already:
+#    PostgreSQL, on a port of its own, mail on to another server
+answers '1\n2\ndb.example.com\n2\n5433\nmaiadb\nmaiauser\npw1\nmx.example.com\nwww.example.com\nexample.org\n2\nmail.example.org:2525\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_LOAD_TABLES=yes' \
+    && has 'DBSERVER=db.example.com' && has 'DBTYPE=pgsql' && has 'DBPORT=5433' && has 'DBNAME=maiadb' \
+    && has 'DBUSER=maiauser' && has 'WEBSRV=www.example.com' && has 'MAILDOMAIN=example.org' \
+    && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.org:2525' \
+    && ok "everything but the database: no DB_INSTALL, its tables loaded if empty, the server as answered" \
+    || { fail "everything but the database: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
+# 5. Joining: the database is the other hosts', and has its tables; no
+#    database and no maintenance jobs here. Mailboxes here with the database
+#    elsewhere are warned of, refused, and the question comes again.
+answers '2\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\n\n1\nn\n3\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=mx scan web' && ! has DB_INSTALL && ! has 'DB_LOAD_TABLES=yes' \
+    && has 'DBSERVER=db.example.com' && ! grep -q '^DBPORT=' installer.tmpl && has 'DELIVERY=none' \
+    && shown "every Maia host that uses this database" && shown "The maintenance jobs stay with the host that runs them now" \
+    && ok "joining: mx, scan and web alone, the database left as it is, and the warning about mailboxes here" \
+    || { fail "joining: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
+# 6. The web interface alone (installers/debian-13-web-only.sh)
+answers 'db.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n' MAIA_INSTALL_ONLY=web
+[ "$status" = 0 ] && has 'PARTS=web' && ! has DB_INSTALL && ! grep -q -e '^DELIVERY=' -e '^MAILDOMAIN=' installer.tmpl \
+    && has 'WEBSRV=web.example.com' \
+    && ok "the web interface alone: PARTS=web, and nothing is asked about mail" \
+    || { fail "the web interface alone: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
+# 7. Answers that cannot be used are asked again: two passwords that
+#    differ, a host's name with a space, one without a domain
+answers '\n\n\n\npw1\npw2\npw3\npw3\nbad name\nmx\nmx.example.com\n\n\n\nyes\n'
+[ "$status" = 0 ] && has 'MAIAPASS=pw3' && has 'FQDN=mx.example.com' \
+    && shown "The two passwords differ" && shown "is not a host's name or address" && shown "has no domain" \
+    && ok "passwords that differ and names that cannot be used are said, and asked again" \
+    || { fail "answers that cannot be used were not asked again (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
+# 8. No program for menus is named with its package only when the terminal
+#    could show them: answers on standard input are plain text without a word
+shown "No program for menus" && fail "with answers on standard input, it speaks of menus" \
+    || ok "with answers on standard input, the questions are plain text, and menus are not spoken of"
+
+# 9. tmpl_check, for an installer.tmpl written by hand: what PARTS can be
+check() {
+    printf '%b' "$1" >installer.tmpl
+    (MAIA_INSTALL_UNATTENDED=1; . "./$os/scripts/installer-lib.sh"; tmpl_check) >out 2>&1
+}
+check 'DBSERVER=localhost\nDB_INSTALL\n' && ok "no PARTS line: as before" || fail "an installer.tmpl without PARTS is refused"
+check 'PARTS=database mx scan web cron\nDB_INSTALL\n' && ok "PARTS with all five parts, and DB_INSTALL" \
+    || fail "PARTS with all five parts is refused: $(cat out)"
+check 'PARTS=mx scan web\n' && ok "PARTS without the database, and no DB_INSTALL" || fail "PARTS=mx scan web is refused: $(cat out)"
+check 'PARTS=web\n' && ok "PARTS=web, the web interface alone" || fail "PARTS=web is refused: $(cat out)"
+check 'PARTS=mx scan web dns\n' && fail "a part that is none is taken" || ok "a part that is none is refused"
+check 'PARTS=mx scan\n' && fail "mx and scan without web is taken, which no installer sets up yet" \
+    || ok "mx and scan without web is refused: no installer sets that up yet"
+check 'PARTS=database mx scan web\n' && fail "PARTS with database and no DB_INSTALL is taken" \
+    || ok "PARTS with database and no DB_INSTALL is refused"
+check 'PARTS=mx scan web\nDB_INSTALL\n' && fail "DB_INSTALL with no database in PARTS is taken" \
+    || ok "DB_INSTALL with no database in PARTS is refused"
+
+exit $failed

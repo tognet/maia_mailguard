@@ -26,22 +26,14 @@ upgrade_if_installed "$@"
 
 echo "This installer is for Debian 13 Trixie web portal"
 echo 
-echo "Be sure the system is up to date before running this script!"
-echo 
-echo "This script installs Postfix, set up to send the web interface's mail"
-echo "and to listen on this host only. If you wish to use something other"
-echo "than Postfix, you will need to install and set it up after the"
-echo "completion of this script, or install manually"
-echo 
-ask "<ENTER> to continue or CTRL-C to stop..."
-pause
-echo 
-
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
 
-# get the info, write parames to a file
+# get the info, write parames to a file: the web interface alone
+# (frontend/questions.sh)
+MAIA_INSTALL_ONLY=web
+export MAIA_INSTALL_ONLY
 get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
@@ -51,10 +43,9 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing the base packages"
+slow
 # install stage 1 packages
 
 # suppress dialog boxes for package installs
@@ -83,6 +74,7 @@ process-changes.sh
 
 #
 stage "Installing packages"
+slow
 apt-get install -y make gcc patch
 apt-get install -y curl wget telnet
 #
@@ -100,6 +92,7 @@ systemctl restart postfix
 
 
 stage "Installing the web server and the web interface"
+slow
 #
 # web interface
 #

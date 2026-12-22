@@ -1,8 +1,8 @@
 Unattended install on Linux
 ===========================
 
-Each Linux installer in installers/ asks a few questions and then waits
-for Enter before it starts:
+Each Linux installer in installers/ asks its questions, shows a summary,
+and starts once that is answered with yes (see installer-questions.txt):
 
   almalinux-9.sh   almalinux-10.sh  arch.sh          centos-10.sh
   debian-11.sh     debian-12.sh     debian-13.sh     debian-13-web-only.sh
@@ -46,6 +46,10 @@ How
    machine and creates the database. Leave the line out when the
    database is on another server.
 
+   PARTS, which the installer's questions write, names the parts on this
+   host: database, mx, scan, web, cron (see installer-questions.txt). It
+   can be left out; when it is there, it has to agree with DB_INSTALL.
+
    For a database on another server, two more lines can be given:
 
    DBTYPE    mysql for MariaDB or MySQL (also when the line is left
@@ -63,11 +67,13 @@ How
    that is set up after the install (configtest.pl checks it then).
 
    Once the details reach it, the installer checks that the database has
-   Maia's tables. When it has none of them, the installer asks whether to
-   load them (files/maia-mysql-linux.sql, files/maia-mysql-freebsd.sql
-   or files/maia-pgsql.sql), and stops if the answer is no; unattended,
-   it loads them only when installer.tmpl has a line DB_LOAD_TABLES=yes,
-   and stops otherwise. A database with some of Maia's tables but not all
+   Maia's tables. When it has none of them, it loads them
+   (files/maia-mysql-linux.sql, files/maia-mysql-freebsd.sql or
+   files/maia-pgsql.sql) when installer.tmpl has a line
+   DB_LOAD_TABLES=yes, which the installer's questions write for a new
+   Maia Mailguard on a database server there is already. Without that
+   line it asks whether to load them, and stops if the answer is no;
+   unattended, it stops. A database with some of Maia's tables but not all
    of them stops the install: nothing is loaded over them. When the
    install stops there, nothing has been changed in the database.
 
@@ -114,7 +120,7 @@ How
 What is different
 -----------------
 
-- No question is asked and nothing waits for Enter.
+- No question is asked, and no summary waits for its yes.
 - Where the interactive install reports a problem and waits for Enter
   before going on, the unattended install stops with a non-zero exit
   status.

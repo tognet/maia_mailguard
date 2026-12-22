@@ -62,8 +62,6 @@ grep -q -x DB_INSTALL installer.tmpl && db_install=1
 
 echo "The install takes a while: it installs packages, builds Perl's MySQL"
 echo "driver, and fetches ClamAV's signatures and SpamAssassin's rules."
-ask "Press Enter to start, or Ctrl-C to stop:"
-pause
 
 . ./netbsd/scripts/packages-lib.sh
 
@@ -94,6 +92,7 @@ conf_set() {
 }
 
 stage "Installing Perl"
+slow
 # (pkgsrc's: process-changes.sh and Maia's scripts run with it)
 pkgin_all perl || { fail "Perl could not be installed"; exit 1; }
 
@@ -173,6 +172,7 @@ mysql_root() {
 
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
+  slow
   pkgin_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   # (its rc.d script makes the system tables the first time it starts)
   rc_script mariadb

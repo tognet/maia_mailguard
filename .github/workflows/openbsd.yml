@@ -25,6 +25,9 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/found-screen.sh'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
       - 'upgrade/**'
@@ -40,6 +43,9 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/found-screen.sh'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
       - 'upgrade/**'
@@ -89,6 +95,7 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/front-end.sh || exit 1
             sh tests/openbsd/install-and-test.sh
 
   upgrade:

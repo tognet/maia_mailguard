@@ -1,0 +1,298 @@
+#!/bin/sh
+# frontend/questions.sh: the installers' questions, for every platform. Each
+# platform's get-info.sh runs it for an install that is not unattended, from
+# the top of the source tree. It asks how this host begins and what runs on
+# it, then for what those parts need, shows a summary, and writes
+# installer.tmpl only when the summary is answered with yes: until then
+# nothing is written, installed or changed, and Cancel, Esc or "no" leaves.
+#
+# Maia has five parts: the mail server (mx) and the scanner (scan), which go
+# together on a host; the web interface (web); the database; and the
+# maintenance jobs and notices (cron). There is one database, wherever it
+# is, and one host runs the maintenance jobs.
+#
+#   How this host begins     a new Maia Mailguard, or one more host for a
+#                            Maia Mailguard that already works (its database
+#                            is on another host)
+#   What runs on this host   new: everything; or everything but the
+#                            database, on a server there is already.
+#                            Joining: the mail server, scanner and web
+#                            interface, with the database that is there.
+#                            (A host with the mail server and scanner alone,
+#                            or the web interface alone, is not something
+#                            the installers set up yet.)
+#
+# How it asks (menus, or plain text) is in frontend/ui.sh.
+#
+# installer.tmpl gets the lines the installers read (see the platforms'
+# unattended-install documents), and PARTS, the parts on this host:
+# database, mx, scan, web, cron, separated by spaces.
+
+. ./frontend/ui.sh
+
+# --------------------------------------------------------------------------
+# The questions
+# --------------------------------------------------------------------------
+one_db="There is one database, wherever it is, and one host only runs the maintenance jobs."
+
+# (installers/debian-13-web-only.sh, which installs the web interface alone,
+# says so with MAIA_INSTALL_ONLY=web: how the host begins and what runs on
+# it are settled then. MAIA_INSTALL_NOTE: what an installer has to say
+# before anything is answered, such as what it does to SELinux)
+only=${MAIA_INSTALL_ONLY:-}
+if [ "$only" = web ]; then
+    _does="It installs Postfix too, set up only to send the web interface's mail."
+else
+    _does="It sets up Postfix as this host's mail server."
+fi
+if [ "$mode" = menus ]; then _out="Cancel or Esc"; else _out="Ctrl-C"; fi
+ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on this host: this is a new install. $_does Have the system's packages up to date first.${MAIA_INSTALL_NOTE:+
+
+$MAIA_INSTALL_NOTE}
+
+The questions that follow settle what goes on this host; then a summary is shown. Nothing is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
+
+# How this host begins
+[ "$only" = web ] && begin="join" || begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db
+
+Is this a new Maia Mailguard, or one more host for one that works already, whose database is on another host?" new \
+    new "A new Maia Mailguard" \
+    join "Join a Maia Mailguard that already works") || leave
+
+# What runs on this host
+db_local=0
+load_tables=0
+if [ "$only" = web ]; then
+    layout=web
+    parts="web"
+    ui_note "What runs on this host" "This installer sets up Maia's web interface alone. This host joins a Maia Mailguard whose database is on another host, and uses that database: nothing is made or changed there.
+
+The maintenance jobs stay with the host that runs them now. $one_db" || leave
+elif [ "$begin" = new ]; then
+    layout=$(ui_menu "What runs on this host" "A new Maia Mailguard: the mail server and scanner, the web interface and the maintenance jobs go on this host. The database can be made here too, or be on a database server you already have. $one_db" all \
+        all "Everything, on this one host" \
+        own "Everything but the database: I have a database server") || leave
+    if [ "$layout" = all ]; then
+        parts="database mx scan web cron"
+        db_local=1
+    else
+        parts="mx scan web cron"
+        load_tables=1
+    fi
+else
+    layout="join"
+    parts="mx scan web"
+    ui_note "What runs on this host" "This host joins a Maia Mailguard that works already. It gets the mail server with its scanner, and the web interface, and uses the database the other hosts use: nothing is made or changed there.
+
+The maintenance jobs stay with the host that runs them now. $one_db
+
+(A host with the mail server and scanner alone, or the web interface alone, is not something this installer sets up yet.)" || leave
+fi
+
+# The database
+dbtype=mysql
+dbport=
+if [ "$db_local" = 1 ]; then
+    dbserver=localhost
+    ui_note "The database" "The installer installs a database server on this host (MariaDB, or MySQL 8.4 on FreeBSD), makes Maia's database in it, and an account for Maia. The next questions name them." || leave
+else
+    if [ "$begin" = new ]; then
+        _dbtext="The database server Maia's database is, or is to be, on: its name or address. The database and its account have to be there already; a database that is empty gets Maia's tables."
+    else
+        _dbtext="The database server the other hosts use: its name or address."
+    fi
+    dbserver=$(ask_checked ok_host "The database server" "$_dbtext" "") || leave
+    dbtype=$(ui_menu "The database server's kind" "What kind of server is $dbserver?" mysql \
+        mysql "MariaDB or MySQL" \
+        pgsql "PostgreSQL") || leave
+    if [ "$dbtype" = pgsql ]; then _port=5432; else _port=3306; fi
+    dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$_port") || leave
+    [ "$dbport" = "$_port" ] && dbport=
+fi
+dbname=$(ask_checked ok_word "The database's name" "The name of Maia's database." maia) || leave
+dbuser=$(ask_checked ok_word "The database account" "The account Maia uses in that database." maia) || leave
+while :; do
+    if [ "$db_local" = 1 ]; then
+        _pwtext="A password for the account $dbuser, which the installer makes. It is not shown as you type."
+    else
+        _pwtext="The password of the account $dbuser on $dbserver. It is not shown as you type."
+    fi
+    dbpass=$(ask_checked ok_password "The database account's password" "$_pwtext" "" secret) || leave
+    # (made here: asked twice, as nothing else would show a slip)
+    [ "$db_local" = 1 ] || break
+    _again=$(ui_input "The password again" "The same password once more." "" secret) || leave
+    [ "$dbpass" = "$_again" ] && break
+    ui_note "That answer cannot be used" "The two passwords differ."
+done
+
+# This host's names
+_fqdn=$(hostname -f 2>/dev/null) || _fqdn=
+[ -n "$_fqdn" ] || _fqdn=$(hostname 2>/dev/null)
+fqdn=$(ask_checked ok_fqdn "This host's full name" "The name other mail servers and browsers reach this host by, with its domain." "$_fqdn") || leave
+shost=${fqdn%%.*}
+domain=${fqdn#*.}
+websrv=$fqdn
+case " $parts " in *" web "*)
+    websrv=$(ask_checked ok_fqdn "The web interface's name" "The name Maia's web interface is reached at, as in http://NAME/maia/. It is this host's own, unless it goes by another name for the web." "$fqdn") || leave
+    ;;
+esac
+
+# FreeBSD: something named maia in Apache's document root already, which is
+# no longer served once /maia is Maia's web interface, and could be taken
+# for its current files (WEB_MAIA; see docs/README-freebsd.txt)
+web_maia=
+_wd=/usr/local/www/apache24/data/maia
+if [ "$OS" = freebsd ] && { [ -e "$_wd" ] || [ -L "$_wd" ]; } \
+    && ! { [ -L "$_wd" ] && [ "$(readlink "$_wd" | sed 's|/*$||')" = /usr/local/www/maia-mailguard ]; }; then
+    web_maia=$(ui_menu "Something named maia is in Apache's document root" "$_wd is there already, and is not this installer's. Maia's web interface goes at http://HOST/maia/, from its own directory, /usr/local/www/maia-mailguard: what is in $_wd is no longer served then, and could be taken for Maia's current files.
+
+Moved aside, it goes to /usr/local/www/apache24/maia.moved, which Apache does not serve." keep \
+        keep "Keep it where it is" \
+        move "Move it aside") || leave
+fi
+
+# The mail domain, and where filtered mail goes: for a host with the mail
+# server
+maildomain=
+delivery=
+nexthop=
+mail_setup=
+case " $parts " in *" mx "*) _has_mx=1 ;; *) _has_mx=0 ;; esac
+if [ "$_has_mx" = 1 ]; then
+maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
+if [ "$db_local" = 1 ]; then _delivery=local; else _delivery=server; fi
+while :; do
+    delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered? Mailboxes on this host are read with IMAP or POP3, and send through port 587." "$_delivery" \
+        local "To mailboxes on this host, for its system accounts" \
+        server "On to another mail server, which has the mailboxes" \
+        none "Leave that to me: Postfix's routing stays as it is") || leave
+    # mailboxes here, with the database elsewhere: the transport, local:, is
+    # kept in the database, for every Maia host that uses it
+    if [ "$delivery" = local ] && [ "$db_local" = 0 ]; then
+        ui_yesno "Mailboxes on this host, with the database elsewhere" "Maia's database is on another server, and the domain's transport, local:, is kept there: every Maia host that uses this database then delivers $maildomain to mailboxes of its own.
+
+Mailboxes on this host all the same?" no
+        case $? in
+        0) ;;
+        1) _delivery=server; continue ;;
+        *) leave ;;
+        esac
+    fi
+    break
+done
+if [ "$delivery" = server ]; then
+    nexthop=$(ask_checked ok_nexthop "The mail server with the mailboxes" "That mail server's name or address, with :PORT when it is not 25." "") || leave
+fi
+# mailboxes here: a mail setup this host has of its own is kept, unless
+# asked otherwise (MAIL_SETUP; mail_setup_found, installer-lib.sh)
+if [ "$delivery" = local ]; then
+    _found=$(mail_setup_found "$(pf_postconf_path)")
+    if [ -n "$_found" ]; then
+        mail_setup=$(ui_menu "This host's own mail setup" "This host has a mail setup of its own, which mailboxes here would change:
+$_found
+
+Keep it as it is, and Maia sets up only what it leaves to it; or move it aside (each file kept beside itself), for Maia's." keep \
+            keep "Keep it as it is" \
+            replace "Move it aside, and set up Maia's") || leave
+    fi
+fi
+fi
+
+# --------------------------------------------------------------------------
+# The summary, and the one yes that starts the install
+# --------------------------------------------------------------------------
+part_words() {
+    _w=
+    for _p in $parts; do
+        case "$_p" in
+        database) _w="$_w, the database" ;;
+        mx) _w="$_w, the mail server" ;;
+        scan) _w="$_w, the scanner" ;;
+        web) _w="$_w, the web interface" ;;
+        cron) _w="$_w, the maintenance jobs" ;;
+        esac
+    done
+    printf '%s' "${_w#, }"
+}
+case "$dbtype" in pgsql) _kind=PostgreSQL ;; *) _kind="MariaDB or MySQL" ;; esac
+if [ "$db_local" = 1 ]; then
+    _dbline="made on this host: database $dbname, account $dbuser"
+else
+    _dbline="$dbname on $dbserver${dbport:+, port $dbport} ($_kind), account $dbuser"
+    [ "$load_tables" = 1 ] && _dbline="$_dbline; Maia's tables are loaded if it is empty"
+fi
+case "$delivery" in
+local) _mailline="to mailboxes on this host" ;;
+server) _mailline="on to $nexthop" ;;
+*) _mailline="where Postfix's own settings send it" ;;
+esac
+case "$mail_setup" in
+keep) _mailline="$_mailline; this host's own mail setup is kept" ;;
+replace) _mailline="$_mailline; this host's own mail setup is moved aside" ;;
+esac
+_cronline=
+case " $parts " in
+*" cron "*) _cronline="
+Maintenance jobs: this host runs them. Their cron jobs are yours to set up, from docs/cronjob.txt: the installer does not, yet." ;;
+esac
+_maillines=
+[ "$_has_mx" = 1 ] && _maillines="
+Mail domain: $maildomain
+Filtered mail goes: $_mailline"
+case "$web_maia" in
+keep) _maillines="$_maillines
+$_wd: kept where it is, and no longer served" ;;
+move) _maillines="$_maillines
+$_wd: moved aside, to /usr/local/www/apache24/maia.moved" ;;
+esac
+summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more host for a Maia Mailguard that works already." )
+
+On this host: $(part_words)
+Database: $_dbline
+This host: $fqdn
+Web interface: http://$websrv/maia/$_maillines$_cronline
+
+The install takes a while (packages, ClamAV's signatures, SpamAssassin's rules), and says what it is doing at each step.
+
+Install Maia Mailguard on this host now?"
+ui_yesno "Install Maia Mailguard?" "$summary" none
+case $? in
+0) ;;
+*) leave ;;
+esac
+if [ "$mode" = menus ]; then
+    clear >/dev/tty 2>/dev/null || true
+fi
+
+# installer.tmpl, which the installer reads; it holds the password
+(
+    umask 077
+    {
+        echo "HOST=$shost"
+        echo "FQDN=$fqdn"
+        echo "DOMAIN=$domain"
+        echo "DBSERVER=$dbserver"
+        echo "DBUSER=$dbuser"
+        echo "DBNAME=$dbname"
+        echo "MAIAPASS=$dbpass"
+        echo "WEBSRV=$websrv"
+        echo "DBTYPE=$dbtype"
+        [ -n "$dbport" ] && echo "DBPORT=$dbport"
+        [ -n "$maildomain" ] && echo "MAILDOMAIN=$maildomain"
+        [ -n "$delivery" ] && echo "DELIVERY=$delivery"
+        [ -n "$web_maia" ] && echo "WEB_MAIA=$web_maia"
+        [ -n "$nexthop" ] && echo "NEXTHOP=$nexthop"
+        [ -n "$mail_setup" ] && echo "MAIL_SETUP=$mail_setup"
+        echo "PARTS=$parts"
+        [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
+        [ "$db_local" = 1 ] && echo "DB_INSTALL"
+        :
+    } >installer.tmpl.new
+) && mv installer.tmpl.new installer.tmpl || { fail "installer.tmpl could not be written"; exit 1; }
+
+stage "The install's parameters (installer.tmpl)"
+grep -v '^MAIAPASS=' installer.tmpl
+echo "MAIAPASS=(not shown)"
+echo
+# its values, as the installer checks an unattended install's
+tmpl_check || exit 1

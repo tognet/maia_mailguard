@@ -1,0 +1,103 @@
+The installer's questions
+=========================
+
+./install, and each installer in installers/, asks the same questions on
+every system, before it installs anything (frontend/ in the source tree).
+
+
+What Maia Mailguard is made of
+------------------------------
+
+Five parts, which can all be on one host or be spread over several:
+
+  mx        the mail server, Postfix, which hands mail to the scanner
+  scan      the scanner, maiad, with ClamAV and SpamAssassin
+  web       the web interface
+  database  Maia's database: one, wherever it is
+  cron      the maintenance jobs and notices: one host only runs them
+
+The installers set up the mail server and the scanner together.
+
+
+On a host that has no Maia Mailguard
+------------------------------------
+
+1. How this host begins: a new Maia Mailguard, or one more host for a Maia
+   Mailguard that works already, whose database is on another host.
+
+2. What runs on this host. For a new Maia Mailguard: everything; or
+   everything but the database, which is on a database server there is
+   already (an empty database there gets Maia's tables). A host that joins
+   gets the mail server, the scanner and the web interface, and uses the
+   database the other hosts use: nothing is made or changed there, and the
+   maintenance jobs stay with the host that runs them.
+
+   A host with the mail server and scanner alone is not something the
+   installers set up yet; one with the web interface alone has an installer
+   of its own, installers/debian-13-web-only.sh.
+
+3. What those parts need: the database server and its kind and port (when
+   it is on another server), the database's name, its account and
+   password; this host's full name, and the name the web interface is
+   reached at; the mail domain, and where filtered mail goes (see
+   mail-routing.txt). An answer that cannot be used is said, and asked
+   again.
+
+4. A summary of all this, and one question: install Maia Mailguard on this
+   host now? Only yes starts the install. Until then nothing is installed,
+   written or changed: no, Cancel, Esc or Ctrl-C at any question leaves.
+
+The answers are written to installer.tmpl, in the source tree, readable by
+root alone (it holds the database password): the file an unattended install
+is given (linux-unattended-install.txt, freebsd-unattended-install.txt, and
+the OpenBSD and NetBSD READMEs). Its line PARTS names the parts on this
+host:
+
+  PARTS=database mx scan web cron    everything on this host
+  PARTS=mx scan web cron             the database on another server
+  PARTS=mx scan web                  a host that joins
+  PARTS=web                          the web interface alone
+
+An installer.tmpl written by hand needs no PARTS line. With one, it has to
+agree with DB_INSTALL (database), and name a mix the installers can set up.
+
+
+On a host that has Maia Mailguard already
+-----------------------------------------
+
+The installer shows which of the five parts it found here, and asks what
+it is here for: to upgrade what is here (upgrade.txt), to start over
+("Starting over" in upgrade.txt, the installer's --fresh), or to leave,
+which changes nothing.
+
+  sh upgrade/maia-upgrade.sh --what
+
+shows the same list by itself.
+
+
+Menus, or plain text
+--------------------
+
+The questions come as menus when the system has a program for them:
+bsddialog, which FreeBSD has in its base system, whiptail, or dialog.
+Without one they come as plain text, and the installer says which package
+brings menus:
+
+  Debian, Ubuntu           apt install whiptail
+  Fedora, RHEL and alike   dnf install newt
+  Arch                     pacman -S libnewt
+  FreeBSD                  bsddialog is in the base system from 13.2;
+                           or: pkg install dialog
+  OpenBSD                  pkg_add dialog
+  NetBSD                   pkgin install dialog
+
+  MAIA_INSTALL_PLAIN=1      asks as plain text, also where there are menus
+  MAIA_INSTALL_MENUS=NAME   uses that program (whiptail, dialog, bsddialog),
+                            of those that are here
+
+The answers on standard input, with no terminal, are taken as plain text:
+a menu's answer is its number, and Enter alone keeps what is offered in
+brackets. The summary's question takes yes or no, and nothing else.
+
+An unattended install (MAIA_INSTALL_UNATTENDED=1) asks nothing: it takes
+installer.tmpl as it is.

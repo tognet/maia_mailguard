@@ -113,6 +113,10 @@ else
     fail "something was changed"
 fi
 
+note "the installer at a terminal: it shows what is here, and leaving changes nothing"
+sh tests/found-screen.sh "$installer" && ok "what is here is shown, and can be left" \
+    || fail "the installer's first screen on a host with Maia is not right, above"
+
 note "the upgrade"
 # the link the earlier installers made in Apache's document root, and the
 # address with it, http://HOST/maia-mailguard/; and their Includes/php.conf
