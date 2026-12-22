@@ -212,9 +212,22 @@ grep -q 'killed what restarts the server' /tmp/install-5.log && grep -q 'stopped
 grep -r -q fresh_test_unknown_setting "$backup/moved/usr/local/etc/mysql" 2>/dev/null \
     && [ ! -e /usr/local/etc/mysql/my.cnf ] && [ ! -e /usr/local/etc/mysql/conf.d ] \
     && ok "MariaDB's settings are in $backup/moved" || fail "MariaDB's settings were not moved aside"
-[ -f /usr/local/etc/mysql/my.cnf.sample ] && [ "$(stat -f '%Su %Lp' /usr/local/etc/mysql/keyring 2>/dev/null)" = "mysql 750" ] \
-    && ok "the package's own are back: my.cnf.sample, and the keyring folder (mysql's, mode 750)" \
-    || fail "the package's own settings are not back: $(ls -l /usr/local/etc/mysql 2>&1 | tr '\n' ' ')"
+echo "moved: $(cd "$backup/moved/usr/local/etc/mysql" && find . | sort | tr '\n' ' ')"
+echo "back:  $(cd /usr/local/etc/mysql && find . | sort | tr '\n' ' ')"
+# (what pkg has there, files and folders: each back, a folder as pkg made it)
+own=$( { pkg query '%Fp' mysql84-server mysql84-client; pkg query '%Dn' mysql84-server mysql84-client; } 2>/dev/null \
+    | grep '^/usr/local/etc/mysql/' | sort -u)
+missing=
+for f in $own; do [ -e "$f" ] || missing="$missing $f"; done
+if [ -d "$backup/moved/usr/local/etc/mysql/keyring" ]; then
+    [ "$(stat -f '%Su %Lp' /usr/local/etc/mysql/keyring 2>/dev/null)" = \
+      "$(stat -f '%Su %Lp' "$backup/moved/usr/local/etc/mysql/keyring")" ] \
+        && ok "MySQL's keyring folder is back, as it was: $(stat -f '%Su:%Sg %Lp' /usr/local/etc/mysql/keyring)" \
+        || fail "MySQL's keyring folder is not back as it was"
+fi
+[ -n "$own" ] && [ -z "$missing" ] && [ ! -e /usr/local/etc/mysql/my.cnf ] \
+    && ok "the packages' own are back, and no my.cnf, as pkg leaves it: $(echo $own)" \
+    || fail "the packages' own settings are not all back:${missing:- (pkg has none listed there)}"
 grep -q 'the database server starts on the new data folder' /tmp/install-5.log \
     && ok "--fresh saw the server start on its new, empty data folder" \
     || fail "--fresh did not see the server start on its new, empty data folder"
