@@ -16,8 +16,11 @@
 # MAIA_TEST_NO_WEB=1 as well it leaves out the web interface, for a host
 # that has only the scanner (tests/freebsd/package-upgrade-and-test.sh);
 # MAIA_TEST_WEB_URL gives the web interface's address, if it is not
-# http://127.0.0.1/maia (or /maia-mailguard, on an upgraded install from
-# when the installers made that link).
+# http://127.0.0.1/maia.
+#
+# A new install finds a folder of another's at /usr/local/www/apache24/
+# data/maia, where the installer's link goes, with WEB_MAIA=replace in
+# installer.tmpl: the installer moves it aside.
 #
 # With MAIA_TEST_DB=pgsql the database is PostgreSQL's, on a server that the
 # test sets up here and the installer reaches over TCP at 127.0.0.1, as it
@@ -40,15 +43,9 @@ set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
 delivery=${MAIA_TEST_DELIVERY:-none}
-# where the web interface is served: /maia, as on the other platforms; an
-# install that is here from before, upgraded, keeps its link, maia-mailguard;
+# where the web interface is served: /maia, as on the other platforms;
 # MAIA_TEST_WEB_URL for another place
-web_path=maia
-if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ] && [ ! -e /usr/local/www/apache24/data/maia ] \
-    && [ -e /usr/local/www/apache24/data/maia-mailguard ]; then
-    web_path=maia-mailguard
-fi
-web_url=${MAIA_TEST_WEB_URL:-http://127.0.0.1/$web_path}
+web_url=${MAIA_TEST_WEB_URL:-http://127.0.0.1/maia}
 
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -198,6 +195,11 @@ DB_INSTALL
 TMPL
         delivery_lines
     fi
+    # something else at http://HOST/maia/ already, which the installer is told
+    # to move aside
+    mkdir -p /usr/local/www/apache24/data/maia
+    echo "another site's page" >/usr/local/www/apache24/data/maia/index.html
+    echo "WEB_MAIA=replace" >>installer.tmpl
     if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
         ok "the installer ran to its end"
     else
@@ -632,13 +634,24 @@ echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r
 
 if [ "$no_web" != 1 ]; then
     note "the web interface"
-    # a new install is at /maia, through the installer's link
+    # at /maia, through the installer's link, and no other
+    if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
+        [ -L /usr/local/www/apache24/data/maia ] \
+            && [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" = /usr/local/www/maia-mailguard ] \
+            && [ ! -e /usr/local/www/apache24/data/maia-mailguard ] && [ ! -L /usr/local/www/apache24/data/maia-mailguard ] \
+            && ok "the link in Apache's document root is maia, and there is no maia-mailguard" \
+            || fail "the link in Apache's document root is not maia alone: $(ls -l /usr/local/www/apache24/data | tr '\n' ' ')"
+    fi
     if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
-        [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" = /usr/local/www/maia-mailguard ] \
-            && grep -q "http://[^ ]*/maia/login.php?super=register" /tmp/install.log \
+        grep -q "http://[^ ]*/maia/login.php?super=register" /tmp/install.log \
             && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
-            && ok "the installer's link is maia, and it names http://HOST/maia/ at its end" \
-            || fail "the installer's link is not /usr/local/www/apache24/data/maia, or it names another address"
+            && ok "the installer names http://HOST/maia/ at its end" \
+            || fail "the installer names another address at its end"
+        aside=$(ls -d /usr/local/www/apache24/maia.before-maia-* 2>/dev/null | tail -n 1)
+        [ -n "$aside" ] && grep -q "another site's page" "$aside/index.html" 2>/dev/null \
+            && grep -q 'moved /usr/local/www/apache24/data/maia aside' /tmp/install.log \
+            && ok "what was at /usr/local/www/apache24/data/maia is moved aside, to $aside" \
+            || fail "what was at /usr/local/www/apache24/data/maia is not moved aside"
     fi
     page=$(fetch -q -o - "$web_url/login.php" 2>&1)
     if echo "$page" | grep -q 'id="loginform"'; then

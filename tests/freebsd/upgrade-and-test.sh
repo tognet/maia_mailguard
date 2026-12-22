@@ -114,6 +114,11 @@ else
 fi
 
 note "the upgrade"
+# the link the earlier installers made in Apache's document root, and the
+# address with it: http://HOST/maia-mailguard/
+data=/usr/local/www/apache24/data
+had_link=0
+[ -L "$data/maia-mailguard" ] && had_link=1
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
@@ -138,6 +143,15 @@ grep -q "^The database is MySQL or MariaDB on localhost, as $conf/maia.conf says
     && ok "the database is named" || fail "the database is not named"
 
 note "what the upgrade did"
+if [ "$had_link" = 1 ]; then
+    [ -L "$data/maia" ] && [ "$(realpath "$data/maia")" = "$web" ] && [ ! -L "$data/maia-mailguard" ] \
+        && cmp -s freebsd/etc/php.conf /usr/local/etc/apache24/Includes/php.conf \
+        && grep -q 'the web interface is at http://HOST/maia/ now' /tmp/upgrade.log \
+        && ok "the web interface is at /maia/ now: the link is renamed, and Includes/php.conf is this version's" \
+        || fail "the link in $data is not renamed to maia, or Includes/php.conf is not this version's: $(ls -l "$data" | tr '\n' ' ')"
+else
+    echo "(the earlier installer made no maia-mailguard link in $data)"
+fi
 cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "/usr/local/sbin/maiad is this version's" \
     || fail "/usr/local/sbin/maiad is not this version's"
 cmp -s freebsd/etc/maiad.rc /usr/local/etc/rc.d/maiad && ok "the rc script is this version's" \
@@ -225,6 +239,12 @@ cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is t
     || fail "/usr/local/sbin/maiad is not the earlier version's"
 [ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \
     && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
+if [ "$had_link" = 1 ]; then
+    [ -L "$data/maia-mailguard" ] && [ ! -e "$data/maia" ] && [ ! -L "$data/maia" ] \
+        && grep -q 'apache24/data/maia-mailguard"' /usr/local/etc/apache24/Includes/php.conf \
+        && ok "the link is maia-mailguard again, with the earlier Includes/php.conf" \
+        || fail "the link in $data, or Includes/php.conf, is not as before: $(ls -l "$data" | tr '\n' ' ')"
+fi
 cmp -s "$old/php/stats.php" "$web/stats.php" && ok "stats.php is the earlier version's again" \
     || fail "stats.php is not the earlier version's"
 if [ "$had_dgm" = 1 ]; then
