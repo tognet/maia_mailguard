@@ -50,6 +50,7 @@
 # MAIA_INSTALL_FRESH_DUMP=1 dumps Maia's database first.
 
 fresh_dir=/var/backups/maia-fresh-$(date +%Y%m%d-%H%M%S)
+fresh_policy_rc=0
 
 # fresh_word WORD TEXT: the TEXT, and the WORD typed to go on
 fresh_word() {
@@ -129,8 +130,26 @@ fresh_host_procs() {
         echo "$_pid $_a1 ${_a2:-} ${_rest:-}"
     done
 }
-fresh_server_procs() { fresh_host_procs mysqld mariadbd; }
-fresh_restarter_procs() { fresh_host_procs mysqld_safe mariadbd-safe mysqld_safe_helper; }
+# fresh_this_datadir: of the processes read, those of the server whose data
+# folder this is: one started with another --datadir is another server (a
+# second one on this host, or a desktop program's own), and is left alone
+# fresh_real FOLDER: FOLDER without symbolic links, as the system shows a
+# process's files (FOLDER itself where it is not there)
+fresh_real() {
+    ( cd "$1" 2>/dev/null && pwd -P ) || echo "$1"
+}
+fresh_this_datadir() {
+    awk -v d="${datadir:-}" -v r="$(fresh_real "${datadir:-}")" '{
+        keep = 1
+        if (d != "") for (i = 2; i <= NF; i++) if ($i ~ /^--datadir=/) {
+            x = substr($i, 11); sub(/\/+$/, "", x)
+            if (x != d && x != r) keep = 0
+        }
+        if (keep) print
+    }'
+}
+fresh_server_procs() { fresh_host_procs mysqld mariadbd | fresh_this_datadir; }
+fresh_restarter_procs() { fresh_host_procs mysqld_safe mariadbd-safe mysqld_safe_helper | fresh_this_datadir; }
 # fresh_folder_procs FOLDER: this host's processes with a file open in FOLDER
 # (or working in it), where the system shows it (Linux, FreeBSD)
 fresh_folder_procs() {
@@ -185,7 +204,7 @@ fresh_stop_server() {
     fi
     _kill_list() {
         { fresh_server_procs
-          [ -d "$datadir" ] && fresh_folder_procs "$datadir" | awk '{ p = $2; sub(/.*\//, "", p) } p ~ /^(mysql|mariadb)/'
+          [ -d "$datadir" ] && fresh_folder_procs "$(fresh_real "$datadir")" | awk '{ p = $2; sub(/.*\//, "", p) } p ~ /^(mysql|mariadb)/'
         } | awk '{ print $1 }' | sort -u
     }
     _n=0
@@ -207,7 +226,9 @@ fresh_stop_server() {
 }
 # fresh_server_user: the account the database server runs as
 fresh_server_user() {
-    for _u in mysql _mysql; do
+    _us="mysql _mysql mariadb"
+    [ "$OS" = netbsd ] && _us="mariadb mysql"   # (pkgsrc's MariaDB has its own)
+    for _u in $_us; do
         id "$_u" >/dev/null 2>&1 && { echo "$_u"; return 0; }
     done
     return 1
@@ -257,6 +278,15 @@ fresh_sockets() {
         echo /var/lib/mysql/mysql.sock
     } | sort -u | while read -r _s; do
         [ -n "$_s" ] || continue
+        # (one that a server answers on is not left over: another server's,
+        # as a container's put here. MySQL's X protocol socket, mysqlx.sock,
+        # goes by the socket beside it.)
+        _c=$_s
+        case "${_s##*/}" in mysqlx*) _c=${_s%/*}/mysql${_s##*/mysqlx} ;; esac
+        if [ -S "$_c" ] && db_admin -h localhost --protocol=socket --socket="$_c" --connect-timeout=3 ping >/dev/null 2>&1; then
+            echo "left $_s: a database server answers on it" >&2
+            continue
+        fi
         [ -S "$_s" ] && echo "$_s"
         [ -f "$_s.lock" ] && echo "$_s.lock"
     done
@@ -266,7 +296,7 @@ fresh_sockets() {
 fresh_port_users() {
     case "$OS" in
     linux) command -v ss >/dev/null 2>&1 && ss -H -ltnp 'sport = :3306' 2>/dev/null ;;
-    freebsd) sockstat -46 -l -p 3306 2>/dev/null | sed 1d ;;
+    freebsd) sockstat -46 -l -j 0 -p 3306 2>/dev/null | sed 1d ;;
     netbsd) sockstat -l -p 3306 2>/dev/null | sed 1d ;;
     openbsd) fstat 2>/dev/null | grep -E '[:.]3306$' ;;
     esac
@@ -277,6 +307,31 @@ fresh_port_users() {
 fresh_ping() {
     db_admin ping >/dev/null 2>&1 || fresh_root db_admin ping >/dev/null 2>&1
 }
+# fresh_start_wait CHECK MAX AFTER LOG: starts the database server, its
+# output in LOG, and waits until CHECK holds: for MAX seconds while the start
+# itself runs (an rc.d script makes the system tables first, and systemd
+# waits for a server that hangs: up to 15 minutes for MariaDB), and AFTER
+# seconds more once it has returned
+fresh_start_wait() {
+    ( fresh_server start >"$4" 2>&1 ) &
+    _sp=$!
+    _n=0; _after=0
+    while ! "$1"; do
+        if kill -0 "$_sp" 2>/dev/null; then
+            [ "$_n" -ge "$2" ] && break
+        else
+            [ "$_after" -ge "$3" ] && break
+            _after=$((_after + 1))
+        fi
+        sleep 1
+        _n=$((_n + 1))
+    done
+    kill "$_sp" 2>/dev/null
+    wait "$_sp" 2>/dev/null
+    "$1"
+}
+# fresh_up: the database server of this data folder runs, and answers
+fresh_up() { fresh_server_running && fresh_ping; }
 # fresh_server_log: the end of the database server's log, to see why it did
 # not start
 fresh_server_log() {
@@ -290,7 +345,7 @@ fresh_server_log() {
         [ -n "$_log" ] && break
     done
     case "$_log" in ""|/*) ;; *) _log=$datadir/$_log ;; esac
-    [ -n "$_log" ] && [ -f "$_log" ] || _log=$(ls -t "$datadir"/*.err /var/log/mysql*.err /var/log/mysql/error.log /var/log/mariadb/mariadb.log 2>/dev/null | head -n 1)
+    [ -n "$_log" ] && [ -f "$_log" ] || _log=$(ls -t "$datadir"/*.err /var/log/mysql*.err /var/log/mysql/error.log /var/log/mariadb/mariadb.log /var/log/mariadb/error.log 2>/dev/null | head -n 1)
     if [ -n "$_log" ] && [ -f "$_log" ]; then
         echo "$_log:"
         tail -n 25 "$_log"
@@ -408,29 +463,24 @@ done
 server_login=0; server_started=0
 if [ -n "$server_bin" ]; then
     if ! fresh_login && ! fresh_server_running; then
-        echo "Starting the database server, to see what it holds:"
-        if fresh_server start; then
-            server_started=1
-            _n=0
-            until fresh_login || [ "$_n" -ge 60 ]; do sleep 1; _n=$((_n + 1)); done
-        fi
+        echo "Starting the database server, to see what it holds (3 minutes at most):"
+        server_started=1
+        fresh_start_wait fresh_login 180 60 "$tmp/fresh-look.log" || sed 's/^/  /' "$tmp/fresh-look.log" | tail -n 5
     fi
     fresh_login && server_login=1
 fi
-# its data folder: the server's own answer; else the --datadir a running
-# server was started with (FreeBSD's and NetBSD's rc.d scripts give it); else
-# the rc.conf setting, the option files', or the system's default
+# its data folder: the server's own answer; else the one its service starts
+# it with. FreeBSD's and NetBSD's rc.d scripts give it on the command line
+# (rc.conf's, or their own), which the option files' does not change;
+# elsewhere the option files'. Else the --datadir of a server that runs, or
+# the system's default. (A running process comes after the service's: it
+# may be another server's.)
 datadir=
 if [ "$server_login" = 1 ]; then
     datadir=$(fresh_sql 'SELECT @@datadir')
 fi
 if [ -z "$datadir" ]; then
-    datadir=$(fresh_server_procs | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
-fi
-if [ -z "$datadir" ] && [ "$OS" = freebsd ]; then
-    datadir=$(sysrc -n mysql_dbdir 2>/dev/null)
-elif [ -z "$datadir" ] && [ "$OS" = netbsd ]; then
-    datadir=$( . /etc/rc.conf 2>/dev/null; echo "${mariadb_datadir:-}" )
+    case "$OS" in freebsd|netbsd) datadir=$(fresh_default_datadir) ;; esac
 fi
 if [ -z "$datadir" ]; then
     for _t in my_print_defaults mariadb-print-defaults; do
@@ -438,6 +488,9 @@ if [ -z "$datadir" ]; then
         datadir=$("$_t" mysqld mariadb server 2>/dev/null | sed -n 's/^--datadir=//p' | tail -n 1)
         [ -n "$datadir" ] && break
     done
+fi
+if [ -z "$datadir" ]; then
+    datadir=$(fresh_server_procs | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
 fi
 if [ -z "$datadir" ]; then
     case "$OS" in
@@ -485,7 +538,7 @@ if [ -n "$server_bin" ]; then
     for _f in "$datadir" /tmp; do
         _fd=$_f
         [ -d "$_fd" ] || _fd=$(dirname "$_fd")
-        _free=$(df -k "$_fd" 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
+        _free=$(df -kP "$_fd" 2>/dev/null | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { printf "%.0f", $4 / 1024 }')
         if [ -n "$_free" ] && [ "$_free" -lt 200 ]; then
             echo "  only $_free MB are free for $_f: a full disk is a common reason a database"
             echo "  server does not start"
@@ -702,7 +755,7 @@ fresh_settings_aside() {
         _pfiles=$(fresh_pkg_files $(find $_have -type f 2>/dev/null))
         # (folders: those pkg has, where it still tracks them, and MySQL's
         # keyring folder, which its build puts in etc/mysql/keyring)
-        _pdirs=$( { pkg query -a '%Dn' 2>/dev/null; for _h in $_have; do echo "$_h/keyring"; done; } \
+        _pdirs=$( { pkg query -a '%D' 2>/dev/null; for _h in $_have; do echo "$_h/keyring"; done; } \
             | sort -u | fresh_dirs_under $_have)
     fi
     if [ "$OS" = linux ]; then
@@ -752,14 +805,18 @@ fresh_settings_aside() {
         if command -v apt-get >/dev/null 2>&1; then
             # (without the packages' scripts restarting the server meanwhile,
             # on a data folder without its system tables yet: policy-rc.d)
-            _prc=0
+            # (fresh_policy_rc: maia-upgrade.sh's on_exit removes it too, if
+            # this is interrupted: left there, it keeps every package's
+            # service from starting)
             if [ ! -e /usr/sbin/policy-rc.d ]; then
-                printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && _prc=1
+                fresh_policy_rc=1
+                printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d
             fi
             DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y -q \
                 -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confnew $_owners \
                 >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
-            [ "$_prc" = 1 ] && rm -f /usr/sbin/policy-rc.d
+            [ "$fresh_policy_rc" = 1 ] && rm -f /usr/sbin/policy-rc.d
+            fresh_policy_rc=0
         elif command -v dnf >/dev/null 2>&1; then
             dnf -y -q reinstall $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
         elif command -v yum >/dev/null 2>&1; then
@@ -816,19 +873,19 @@ fresh_prove_server() {
         ;;
     esac
     _up=0
+    : >"$tmp/fresh-start.log"
     if [ "$_init" = 0 ]; then
-        ( fresh_server start >"$tmp/fresh-start.log" 2>&1 ) &
-        _sp=$!
-        _n=0
-        until fresh_ping || [ "$_n" -ge 90 ]; do sleep 1; _n=$((_n + 1)); done
-        fresh_ping && _up=1
-        kill -0 "$_sp" 2>/dev/null && { sleep 5; kill "$_sp" 2>/dev/null; }
-        wait "$_sp" 2>/dev/null
+        fresh_start_wait fresh_up 300 90 "$tmp/fresh-start.log" && _up=1
     fi
-    fresh_stop_server >/dev/null 2>&1
+    if ! fresh_stop_server >/dev/null 2>&1; then
+        fail "the database server, started on its new data folder, did not stop again:"
+        { fresh_server_procs; fresh_restarter_procs; } | sed 's/^/  /'
+        fail "What --fresh moved is in $fresh_dir (README.txt)."
+        return 1
+    fi
     # (its log first, which may be in the data folder: hostname.err)
     [ "$_up" = 1 ] || fresh_server_log >"$tmp/fresh-server.log" 2>&1
-    for _s in $(fresh_sockets); do rm -f "$_s"; done
+    for _s in $(fresh_sockets 2>/dev/null); do rm -f "$_s"; done
     find "$datadir" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
     if [ "$_up" = 1 ]; then
         ok "the database server starts on the new data folder (stopped again, the folder emptied for the installer)"
@@ -841,7 +898,7 @@ fresh_prove_server() {
         fail "the database server does not start, even on an empty data folder: what stops"
         fail "it is not its data. Its log:"
         tail -n 5 "$tmp/fresh-start.log"
-        cat "$tmp/fresh-server.log"
+        cat "$tmp/fresh-server.log" 2>/dev/null
         if [ "$OS" = freebsd ] && [ -n "$(sysrc -a 2>/dev/null | grep '^mysql_')" ]; then
             fail "What /etc/rc.conf gives its rc.d script:"
             sysrc -a 2>/dev/null | grep '^mysql_' | sed 's/^/  /'
@@ -948,15 +1005,20 @@ if [ "$erase" = 1 ]; then
     # a server that does not work may still run, or keep being restarted
     # (mysqld_safe restarts one that crashes): stopped for good, whatever it
     # takes (fresh_stop_server)
-    if [ -n "$server_bin" ] && { fresh_server_running || [ -n "$(fresh_restarter_procs)" ]; }; then
-        if fresh_stop_server; then
-            ok "stopped the database server"
-        else
-            fail "the database server did not stop: its data folder is left as it is. Still running:"
-            { fresh_server_procs; fresh_restarter_procs; [ -d "$datadir" ] && fresh_folder_procs "$datadir"; } \
-                | sort -u | sed 's/^/  /'
-            exit 1
-        fi
+    # (always, seen running or not: a service that keeps restarting it is
+    # between two starts at times, and a server whose package is gone may
+    # still run)
+    _was=0
+    { fresh_server_running || [ -n "$(fresh_restarter_procs)" ]; } && _was=1
+    [ "$_was" = 1 ] && echo "Stopping the database server (a few minutes at most, for one that does not answer):"
+    if fresh_stop_server; then
+        [ "$_was" = 1 ] && ok "stopped the database server"
+    else
+        fail "the database server did not stop: its data folder is left as it is. Still running:"
+        { fresh_server_procs; fresh_restarter_procs; [ -d "$datadir" ] && fresh_folder_procs "$(fresh_real "$datadir")"; } \
+            | sort -u | sed 's/^/  /'
+        fail "What --fresh moved so far is in $fresh_dir (README.txt)."
+        exit 1
     fi
     [ "$OS" = linux ] && _u=$(fresh_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
     # what a server that stopped badly leaves, which would stop the next one:

@@ -667,11 +667,23 @@ mysqld_safe restarts one that crashes, as one with damaged data may do
 each time it starts. --fresh stops it whatever it takes: as the system
 stops it; then what restarts it (mysqld_safe, mariadbd-safe); then the
 server by signal, as found by its program and by its files open in the data
-folder (SIGTERM, a clean shutdown; after a minute SIGKILL). A server in a
-FreeBSD jail or a Linux container is not touched. Its socket files, and
-MySQL 8's lock files beside them, are removed. The new data folder is the
-server's own account's (mysql, or _mysql on OpenBSD), mode 750, whatever
-the old one was.
+folder (SIGTERM, a clean shutdown; after a minute SIGKILL). It does so
+whether it sees it running or not: a service that keeps restarting it is
+between two starts at times. A server in a FreeBSD jail or a Linux
+container is not touched, nor one started with another data folder
+(--datadir): a second server on the host, or a desktop program's own. Its
+socket files, and MySQL 8's lock files beside them, are removed, but for a
+socket that a server still answers on, which is another's. The new data
+folder is the server's own account's (mysql, _mysql on OpenBSD, mariadb on
+NetBSD), mode 750, whatever the old one was.
+
+The data folder is the one the server's service starts it with: the
+server's own answer when root logs in; else on FreeBSD and NetBSD the
+rc.d script's (rc.conf's mysql_dbdir or mariadb_datadir, or its default),
+which it gives on the command line whatever the option files say; else the
+option files' datadir, or the system's default. To see what the server
+holds, --fresh starts it when it is not running, and waits 3 minutes at
+most.
 
 For the same server again (no packages removed), its settings move aside to
 the backup folder too, with the packages' own put back. On Linux,
@@ -688,7 +700,9 @@ has MySQL 8.4 now, are settings it does not know. They stay where the data
 folder is not the system's own, which only they may give, or (Linux) where
 no package has them; so does an option file rc.conf names (mysql_optfile).
 Then the server is started once on the new, empty data folder, to see now
-that it does, and stopped again. A folder its settings put its socket in
+that it does (5 minutes at most for the start, which makes its system
+tables first on some systems, and a minute and a half more for it to
+answer), and stopped again. A folder its settings put its socket in
 is made first where missing: FreeBSD's MariaDB packages use /var/run/mysql,
 which their rc.d script makes, MySQL's /tmp, and MySQL 8.4's script makes
 none. If it does not start even so, what stops it

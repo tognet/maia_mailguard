@@ -679,6 +679,9 @@ on_exit() {
             fi
         fi
     fi
+    # --fresh, stopped while it reinstalled the database server's packages:
+    # what kept them from starting it goes (upgrade/fresh.sh)
+    [ "${fresh_policy_rc:-0}" = 1 ] && rm -f /usr/sbin/policy-rc.d
     rm -rf "$tmp"
 }
 trap on_exit EXIT
