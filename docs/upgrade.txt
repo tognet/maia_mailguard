@@ -702,7 +702,13 @@ no package has them; so does an option file rc.conf names (mysql_optfile).
 Then the server is started once on the new, empty data folder, to see now
 that it does (5 minutes at most for the start, which makes its system
 tables first on some systems, and a minute and a half more for it to
-answer), and stopped again. A folder its settings put its socket in
+answer), and stopped again. (Not where nothing can make the server's
+system tables at that moment, which --fresh says: on NetBSD, mariadb-
+install-db needs my_print_defaults, which pkgsrc has in MariaDB 11.8's
+client package and in 11.4's server package, and a host with 11.8's
+server and 11.4's client, as the installer's Postfix package leaves it,
+has it in neither. The installer's packages bring it back before it
+starts the server.) A folder its settings put its socket in
 is made first where missing: FreeBSD's MariaDB packages use /var/run/mysql,
 which their rc.d script makes, MySQL's /tmp, and MySQL 8.4's script makes
 none. If it does not start even so, what stops it

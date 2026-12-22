@@ -859,10 +859,23 @@ fresh_prove_server() {
     fresh_socket_dirs "$_su"
     _init=0
     # The system tables first, but on FreeBSD, whose rc.d script makes them
-    # when the server first starts. (NetBSD's does too, but its call of
-    # mariadb-install-db did not find the program's own files from here:
-    # pkgsrc builds it to look for them from the folder it is run in. So it
-    # is run here, from the folder its bin/ is in, which serves every build.)
+    # when the server first starts. mariadb-install-db is run from the
+    # folder its bin/ is in: pkgsrc builds it to look for its files from
+    # the folder it is run in, where it cannot tell from its own path.
+    #
+    # It needs my_print_defaults beside it. On NetBSD that is not always
+    # there: pkgsrc has it in MariaDB 11.8's client package and in 11.4's
+    # server package, and the installer's Postfix (postfix-mysql) brings
+    # 11.4's client beside 11.8's server, so neither has it until the next
+    # install puts 11.8's client back for a while. Without it nothing can
+    # make the system tables now: the check is left out, and said.
+    _idb=$(command -v mariadb-install-db 2>/dev/null) || _idb=$(command -v mysql_install_db 2>/dev/null) || _idb=
+    if [ "$OS" != freebsd ] && [ ! -d "$datadir/mysql" ] && [ -n "$_idb" ] \
+        && [ ! -x "${_idb%/*}/my_print_defaults" ] && ! command -v my_print_defaults >/dev/null 2>&1; then
+        ok "the start check is left out: $_idb, which makes the server's"
+        ok "system tables, has no my_print_defaults beside it here (the installer's packages bring it)"
+        return 0
+    fi
     case "$OS" in
     freebsd) ;;
     *)
