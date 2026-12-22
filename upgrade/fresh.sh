@@ -858,15 +858,22 @@ fresh_prove_server() {
     _su=$(fresh_server_user) || _su=mysql
     fresh_socket_dirs "$_su"
     _init=0
+    # The system tables first, but on FreeBSD, whose rc.d script makes them
+    # when the server first starts. (NetBSD's does too, but its call of
+    # mariadb-install-db did not find the program's own files from here:
+    # pkgsrc builds it to look for them from the folder it is run in. So it
+    # is run here, from the folder its bin/ is in, which serves every build.)
     case "$OS" in
-    freebsd|netbsd) ;;   # (its rc.d script makes the system tables when it first starts)
+    freebsd) ;;
     *)
         if [ -d "$datadir/mysql" ]; then
             :   # (made already: Debian's package scripts make them when reinstalled)
-        elif command -v mariadb-install-db >/dev/null 2>&1; then
-            mariadb-install-db --user="$_su" --datadir="$datadir" --skip-test-db >"$tmp/fresh-init.log" 2>&1 || _init=1
-        elif command -v mysql_install_db >/dev/null 2>&1 && [ "${server_bin##*/}" = mariadbd ]; then
-            mysql_install_db --user="$_su" --datadir="$datadir" --skip-test-db >"$tmp/fresh-init.log" 2>&1 || _init=1
+        elif _idb=$(command -v mariadb-install-db 2>/dev/null) && [ -n "$_idb" ]; then
+            ( cd "${_idb%/bin/*}/" 2>/dev/null
+              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/fresh-init.log" 2>&1 || _init=1
+        elif _idb=$(command -v mysql_install_db 2>/dev/null) && [ -n "$_idb" ] && [ "${server_bin##*/}" = mariadbd ]; then
+            ( cd "${_idb%/bin/*}/" 2>/dev/null
+              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/fresh-init.log" 2>&1 || _init=1
         else
             "$server_bin" --initialize-insecure --user="$_su" --datadir="$datadir" >"$tmp/fresh-init.log" 2>&1 || _init=1
         fi
@@ -893,7 +900,7 @@ fresh_prove_server() {
     fi
     if [ "$_init" = 1 ]; then
         fail "the database server's system tables could not be made in $datadir:"
-        tail -n 20 "$tmp/fresh-init.log"
+        grep -v '^[[:space:]]*$' "$tmp/fresh-init.log" | tail -n 20
     else
         fail "the database server does not start, even on an empty data folder: what stops"
         fail "it is not its data. Its log:"
