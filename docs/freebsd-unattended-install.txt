@@ -86,11 +86,10 @@ How
                as they are, or replace, which moves them aside for Maia's.
                See "An existing mail setup" in mail-routing.txt.
    WEB_MAIA    where Apache's document root has something named maia
-               already (/usr/local/www/apache24/data/maia) that is not
-               Maia's: replace moves it aside, to /usr/local/www/apache24/
-               maia.before-maia-DATE, and Maia's web interface is at
-               http://HOST/maia/; keep, the default, leaves it, and the
-               web interface is at http://HOST/maia-mailguard/ instead.
+               already (/usr/local/www/apache24/data/maia), which is no
+               longer served once /maia is Maia's web interface: move
+               moves it aside, to /usr/local/www/apache24/maia.moved;
+               keep, the default, leaves it where it is.
 
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the

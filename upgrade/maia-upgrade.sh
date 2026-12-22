@@ -545,38 +545,46 @@ clamd_reach() {
     fi
 }
 
-# web_link_maia: on FreeBSD, the web interface at http://HOST/maia/, as on
-# the other platforms. The installers before 1.0.6 named their link to it in
-# Apache's document root maia-mailguard, and the address with it: the link
-# is renamed, and the installer's Apache settings (Includes/php.conf), which
-# name it, are replaced with this version's. rollback.sh puts both back.
-web_link_maia() {
+# web_alias_maia: on FreeBSD, the web interface at http://HOST/maia/, as on
+# the other platforms, through an Alias in Apache's Includes/maia.conf. The
+# installers before 1.0.6 made a link to its directory in Apache's document
+# root instead, maia-mailguard, and the address with it: the Alias is added,
+# the link goes, and an Includes/php.conf that names the link is replaced
+# with this version's. rollback.sh puts all three back as they were.
+web_alias_maia() {
+    _inc=/usr/local/etc/apache24/Includes
     _wd=/usr/local/www/apache24/data
-    [ -L "$_wd/maia-mailguard" ] || return 0
-    [ "$(real_dir "$_wd/maia-mailguard")" = "$(real_dir "$web_path")" ] || return 0
+    [ -d "$_inc" ] || return 0
+    [ -f "$_inc/maia.conf" ] && return 0
+    . ./freebsd/scripts/web-packages.sh
+    # (an Alias for /maia that is there already, as the maia package's
+    # message said to make one, is the site's: left as it is)
+    _oa=$(apache_other_alias)
+    if [ -n "$_oa" ]; then
+        echo "The web interface: /maia is an Alias already, in $(echo $_oa), which is left as it is."
+        return 0
+    fi
+    make_backup
+    put freebsd/etc/maia.conf "$_inc/maia.conf" && echo "$_inc/maia.conf" >>"$backup/new.txt"
+    [ "$web_path" = /usr/local/www/maia-mailguard ] \
+        || sed -i '' "s|/usr/local/www/maia-mailguard|$web_path|g" "$_inc/maia.conf"
+    if [ -L "$_wd/maia-mailguard" ] && [ "$(real_dir "$_wd/maia-mailguard")" = "$(real_dir "$web_path")" ]; then
+        keep_copy "$_wd/maia-mailguard"
+        rm -f "$_wd/maia-mailguard"
+    fi
+    if [ -f "$_inc/php.conf" ] && grep -q 'apache24/data/maia-mailguard"' "$_inc/php.conf"; then
+        keep_copy "$_inc/php.conf"
+        put freebsd/etc/php.conf "$_inc/php.conf" && echo "$_inc/php.conf" >>"$backup/replaced.txt"
+    fi
+    ok "the web interface is at http://HOST/maia/ now, as on the other platforms: an Alias"
+    ok "in $_inc/maia.conf (it was at /maia-mailguard/, through a link)"
     if [ -e "$_wd/maia" ] || [ -L "$_wd/maia" ]; then
-        if [ "$(real_dir "$_wd/maia" 2>/dev/null)" != "$(real_dir "$web_path")" ]; then
-            warn "$_wd/maia is there already, and is not Maia's: the web interface stays"
-            warn "at http://HOST/maia-mailguard/. For /maia/, as on the other platforms, move"
-            warn "it away and rename the link: mv $_wd/maia-mailguard $_wd/maia"
-            warn "(and the folder's name in /usr/local/etc/apache24/Includes/php.conf)"
-            return 0
-        fi
-        keep_copy "$_wd/maia-mailguard"
-    else
-        keep_copy "$_wd/maia-mailguard"
-        ln -s "$(readlink "$_wd/maia-mailguard")" "$_wd/maia" || return 0
-        echo "$_wd/maia" >>"$backup/new.txt"
+        warn "$_wd/maia is no longer served: /maia is Maia's web interface now, in"
+        warn "$web_path. Move it away if it could be taken for Maia's files."
     fi
-    rm -f "$_wd/maia-mailguard"
-    _inc=/usr/local/etc/apache24/Includes/php.conf
-    if [ -f "$_inc" ] && grep -q 'apache24/data/maia-mailguard"' "$_inc"; then
-        keep_copy "$_inc"
-        put freebsd/etc/php.conf "$_inc" && echo "$_inc" >>"$backup/replaced.txt"
-    fi
+    apache_checks
     service apache24 status >/dev/null 2>&1 && service apache24 reload >/dev/null 2>&1
-    ok "the web interface is at http://HOST/maia/ now, as on the other platforms: the"
-    ok "link in $_wd is maia (it was maia-mailguard)"
+    return 0
 }
 
 # rollback_start: how rollback.sh starts what ran before the upgrade, and
@@ -1587,8 +1595,8 @@ fi
 
 # maiad's work folder, where clamd cannot read it (FreeBSD; see clamd_reach)
 [ "$OS" = freebsd ] && [ "$has_scanner" = 1 ] && [ -f "$conf_dir/maiad.conf" ] && clamd_reach
-# the web interface at /maia/ (FreeBSD; see web_link_maia)
-[ "$OS" = freebsd ] && [ "$has_web" = 1 ] && web_link_maia
+# the web interface at /maia/ (FreeBSD; see web_alias_maia)
+[ "$OS" = freebsd ] && [ "$has_web" = 1 ] && web_alias_maia
 
 [ "$from_legacy" = 1 ] && legacy_service
 
