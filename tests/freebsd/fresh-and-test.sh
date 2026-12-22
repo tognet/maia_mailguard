@@ -23,7 +23,9 @@
 #      the same (mysqld_safe first), moves the settings aside for the
 #      package's own (my.cnf.sample and the keyring folder, and no my.cnf),
 #      sees it start on its new, empty data folder, and the new install
-#      passes install-and-test.sh.
+#      passes install-and-test.sh. The folder for clamd's socket is root's,
+#      as on the host this was reported from, where clamd then could not
+#      start: the installer makes it clamd's again.
 #
 # For a fresh system that is thrown away afterwards, such as the virtual
 # machine of the "fresh" workflow. Run as root, from the top of the source
@@ -192,6 +194,9 @@ mkdir -p /usr/local/etc/mysql/conf.d
 printf '[client-server]\nsocket = /var/run/mysql/mysql.sock\n\n!includedir /usr/local/etc/mysql/conf.d/\n' \
     >/usr/local/etc/mysql/my.cnf
 printf '[mysqld]\nfresh_test_unknown_setting = 1\n' >/usr/local/etc/mysql/conf.d/server.cnf
+service clamav_clamd stop >/dev/null 2>&1
+chown root:wheel /var/run/clamav && chmod 755 /var/run/clamav \
+    && ok "the folder for clamd's socket, /var/run/clamav, is root's" || fail "there is no /var/run/clamav"
 olds() { ls -d /var/db/mysql.maia-fresh-* 2>/dev/null | wc -l | tr -d ' '; }
 n_old=$(olds)
 pass5=$(newpass)
@@ -215,7 +220,7 @@ grep -r -q fresh_test_unknown_setting "$backup/moved/usr/local/etc/mysql" 2>/dev
 echo "moved: $(cd "$backup/moved/usr/local/etc/mysql" && find . | sort | tr '\n' ' ')"
 echo "back:  $(cd /usr/local/etc/mysql && find . | sort | tr '\n' ' ')"
 # (what pkg has there, files and folders: each back, a folder as pkg made it)
-own=$( { pkg query '%Fp' mysql84-server mysql84-client; pkg query '%Dn' mysql84-server mysql84-client; } 2>/dev/null \
+own=$( { pkg query '%Fp' mysql84-server mysql84-client; pkg query '%D' mysql84-server mysql84-client; } 2>/dev/null \
     | grep '^/usr/local/etc/mysql/' | sort -u)
 missing=
 for f in $own; do [ -e "$f" ] || missing="$missing $f"; done
@@ -228,6 +233,10 @@ fi
 [ -n "$own" ] && [ -z "$missing" ] && [ ! -e /usr/local/etc/mysql/my.cnf ] \
     && ok "the packages' own are back, and no my.cnf, as pkg leaves it: $(echo $own)" \
     || fail "the packages' own settings are not all back:${missing:- (pkg has none listed there)}"
+grep -q "for clamd's socket, is clamav's again" /tmp/install-5.log \
+    && [ "$(stat -f '%Su' /var/run/clamav)" = clamav ] && ! grep -q 'clamd did not start' /tmp/install-5.log \
+    && ok "the installer made /var/run/clamav clamd's again, and clamd started" \
+    || fail "the installer did not make /var/run/clamav clamd's again, or clamd did not start"
 grep -q 'the database server starts on the new data folder' /tmp/install-5.log \
     && ok "--fresh saw the server start on its new, empty data folder" \
     || fail "--fresh did not see the server start on its new, empty data folder"

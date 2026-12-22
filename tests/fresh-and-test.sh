@@ -326,7 +326,7 @@ grep -q "moved the server's settings" /tmp/fresh-erase.log && grep -r -q fresh_t
     && ok "the server's settings, with the setting it does not know, are in $backup/moved" \
     || fail "the server's settings were not moved aside, or the setting it does not know is still in $bad_cnf"
 grep -q -e "the server's packages' own settings are back" -e "has no settings of its own" /tmp/fresh-erase.log \
-    && ok "its packages' own settings were put back (none, for pkgsrc's MariaDB)" \
+    && ok "its packages' own settings were put back (none where the package has none: pkgsrc's MariaDB)" \
     || fail "its packages' own settings were not put back"
 [ ! -e /tmp/mysql.sock.lock ] && ok "the stale lock file /tmp/mysql.sock.lock is gone" \
     || fail "the stale lock file /tmp/mysql.sock.lock is still there"
