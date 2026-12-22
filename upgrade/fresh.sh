@@ -897,7 +897,10 @@ fresh_prove_server() {
     else
         fail "the database server does not start, even on an empty data folder: what stops"
         fail "it is not its data. Its log:"
-        tail -n 5 "$tmp/fresh-start.log"
+        # (what starting it said: an rc.d script that makes the system
+        # tables first says at the start why it could not)
+        grep -v '^[[:space:]]*$' "$tmp/fresh-start.log" | sed -n '1,12p; 13s/.*/  .../p'
+        grep -v '^[[:space:]]*$' "$tmp/fresh-start.log" | sed '1,13d' | tail -n 5
         cat "$tmp/fresh-server.log" 2>/dev/null
         if [ "$OS" = freebsd ] && [ -n "$(sysrc -a 2>/dev/null | grep '^mysql_')" ]; then
             fail "What /etc/rc.conf gives its rc.d script:"
