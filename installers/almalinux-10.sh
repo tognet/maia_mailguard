@@ -26,25 +26,22 @@ echo "This script is written for almalinux 10"
 echo "It installs a MariaDB server here, or uses a MariaDB, MySQL or"
 echo "PostgreSQL database on another server."
 echo 
-echo "Be sure the system is up to date before running this script!"
-echo 
-echo "This script installs and configures the postfix MTA"
-echo "If you wish to use something other than postfix,"
-echo "you will need to install and set up that MTA after"
-echo "the completion of this script, or install manually"
-echo
-echo "Note that selinux will be set to permissive mode."
-echo
-echo "For full functionality, an appropriate selinux policy"
-echo "needs to be installed for maia in selinux enforcing mode"
-echo 
-ask "<ENTER> to continue or CTRL-C to stop..."
-pause
-echo 
+# (what the questions' first screen says besides: frontend/questions.sh;
+# an unattended install has no such screen, and is told here)
+MAIA_INSTALL_NOTE="SELinux is set to permissive mode by this installer. To keep it enforcing, Maia needs an SELinux policy of its own, which the installer does not bring."
+export MAIA_INSTALL_NOTE
+if [ "$UNATTENDED" = 1 ]; then
+  echo "$MAIA_INSTALL_NOTE" | fold -s -w 76
+  echo
+fi
 
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
+
+# the questions, and their summary's yes, before anything is installed or
+# changed here: get the info, write params to file (frontend/questions.sh)
+get-info.sh || exit 1
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
 # no setenforce)
@@ -53,6 +50,7 @@ if command -v setenforce >/dev/null 2>&1; then
 fi
 
 stage "Installing the base packages"
+slow
 # EPEL and CRB hold packages Maia needs, ClamAV, 7-Zip, SpamAssassin and
 # several Perl modules among them; a fresh AlmaLinux has neither enabled
 yum install -y epel-release dnf-plugins-core
@@ -62,8 +60,6 @@ dnf config-manager --set-enabled crb
 # (--allowerasing: a minimal install has curl-minimal, which curl replaces)
 yum install -y --allowerasing curl wget make gcc sudo net-tools less which rsync rsyslog git
 
-# get the info, write params to file
-get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -71,10 +67,9 @@ echo "Note that the install could take a good while, dependng on"
 echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing Perl and Postfix"
+slow
 # looks like we need to make sure perl and postfix are installed first
 yum install -y perl
 yum install -y postfix
@@ -96,6 +91,7 @@ install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 stage "Installing ClamAV"
+slow
 yum install -y clamav 
 yum install -y clamav-update 
 yum install -y clamav-data 
@@ -148,6 +144,7 @@ cp ${OS}/extras/maiad.service /etc/systemd/system/
 yum install -y 7zip || warn "7-Zip not found"
 
 stage "Installing maiad's helper programs"
+slow
 # maiad helpers
 #yum install -y arc
 yum install -y arj cabextract cpio lzop
@@ -158,6 +155,7 @@ cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
 # configtest.pl should work now unless installing a local DB server
 
 stage "Installing the web server and the web interface"
+slow
 #
 # web interface
 #
