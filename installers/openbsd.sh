@@ -298,8 +298,10 @@ rcctl restart php83_fpm || fail "php-fpm did not start"
 rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
 
 stage "Setting up the cron jobs"
-# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
-cron_setup
+# Maia's jobs in its account's crontab, and sa-update in root's, where this
+# host has everything, the database too: they run on one host only
+# (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
 
@@ -324,5 +326,5 @@ echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
 fi
 echo
-# the cron jobs, as cron_setup left them (installer-lib.sh)
+# the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary

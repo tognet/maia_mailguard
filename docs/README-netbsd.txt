@@ -366,9 +366,14 @@ register its first administrator at
 http://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
-and send users the digest of their quarantine. The installer sets them up:
-Maia's scripts in the crontab of the _maia account (crontab -u _maia -l),
-between two marker lines, and sa-update, each night, in root's. The weekly
+and send users the digest of their quarantine. They run on one host only.
+Where everything is on this host, the database too, the installer sets
+them up: Maia's scripts in the crontab of the _maia account
+(crontab -u _maia -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
 reminder mail is there too, commented out. A crontab that runs Maia's
-scripts already is left as it is. docs/cronjob.txt has the jobs, and what
+scripts already is left as it is. Where the database is on another host,
+this host is one of several, and the installer sets none up: the host
+that is to run them (the web interface's, as a rule) gets them with
+sh upgrade/maia-upgrade.sh --cron. docs/cronjob.txt has the jobs, and what
 each does.

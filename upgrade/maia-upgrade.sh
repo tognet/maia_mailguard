@@ -14,8 +14,8 @@
 #   sh upgrade/maia-upgrade.sh --fresh      start over instead, for an installer
 #                                           run with --fresh (upgrade/fresh.sh)
 #   sh upgrade/maia-upgrade.sh --cron       only set Maia's cron jobs up, as the
-#                                           installers do, on a host that has
-#                                           its scripts (cron_setup)
+#                                           installers do, on the one host
+#                                           that is to run them (cron_setup)
 #
 # What it does, in this order:
 #
@@ -757,7 +757,12 @@ if [ "${1:-}" = --cron ]; then
     stage "Setting up the cron jobs"
     _du=$(setting "$conf_dir/maiad.conf" daemon_user 2>/dev/null) || _du=
     id "$_du" >/dev/null 2>&1 || _du=
-    cron_setup "$_du" "$scripts_dir" || exit 1
+    # (maiad restarted when sa-update fetched new rules: where this host
+    # scans and has the web interface too, as an install with everything)
+    _rs=
+    [ "$has_scanner" = 1 ] && [ "$has_web" = 1 ] && _rs=restart
+    echo "Maia's cron jobs run on one host only: set them up here if this is that host."
+    cron_setup "$_du" "$scripts_dir" "$_rs" || exit 1
     cron_summary
     exit 0
 fi
@@ -1751,14 +1756,17 @@ filter_left() {
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
 }
-# cron_left: where this host has Maia's scripts and no cron job runs them,
-# as the installers before 1.0.6 left it: said, with how to set the jobs up
+# cron_left: where this host has Maia's scripts and the web interface, and
+# no cron job runs the scripts, as the installers before 1.0.6 left it:
+# said, with how to set the jobs up. They run on one host only, the web
+# interface's as a rule: a host that only scans is told nothing.
 cron_left() {
-    [ "$has_scripts" = 1 ] && [ "${found_cron:-0}" = 0 ] || return 0
+    [ "$has_scripts" = 1 ] && [ "$has_web" = 1 ] && [ "${found_cron:-0}" = 0 ] || return 0
     echo
     echo "Cron does not run Maia's scripts here ($scripts_dir): the quarantine, the"
     echo "rules and the statistics are kept up to date by them (docs/cronjob.txt)."
-    echo "Where this host is to run them, the installer's cron jobs are set up with:"
+    echo "They run on one host only. If no other host runs them, the installer's cron"
+    echo "jobs are set up here with:"
     echo "  sh upgrade/maia-upgrade.sh --cron"
 }
 # netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's

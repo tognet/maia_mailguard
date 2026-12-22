@@ -389,8 +389,10 @@ host=$(tmpl WEBSRV)
 [ -n "$host" ] || host=$(tmpl HOST)
 
 stage "Setting up the cron jobs"
-# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
-cron_setup
+# Maia's jobs in its account's crontab, and sa-update in root's, where this
+# host has everything, the database too: they run on one host only
+# (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
 
@@ -399,7 +401,7 @@ maia_routing_summary
 
 echo    "Any other site specific MTA configuration can be applied now."
 echo
-# the cron jobs, as cron_setup left them (installer-lib.sh)
+# the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
 echo
 echo    "A good sanity check now is configtest.pl, for what maiad and the scripts need:"

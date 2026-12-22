@@ -202,11 +202,12 @@ from one whose maiad runs, maiad is stopped and no longer set to start. web
 decides what is done with a web interface from before 1.05 (see below).
 cron changes nothing the upgrade does, beyond counting as a use of the
 FreeBSD package (see below): the upgrade adds and removes no cron job.
-Where the scripts are here and cron runs none of them, as every install
-from before 1.0.6 is unless they were added by hand, it says so at its end;
-sh upgrade/maia-upgrade.sh --cron then sets the installers' cron jobs up
-(docs/cronjob.txt), for the account maiad runs as, and changes nothing
-else. A role can only be given for a
+Maia's cron jobs run on one host only, the web interface's as a rule.
+Where the scripts and the web interface are here and cron runs none of the
+scripts, as an install from before 1.0.6 is unless they were added by hand,
+the upgrade says so at its end; sh upgrade/maia-upgrade.sh --cron then sets
+the installers' cron jobs up (docs/cronjob.txt), for the account maiad
+runs as, and changes nothing else. A role can only be given for a
 part that is here.
 
 When Postfix hands mail to maiad on this host and maiad will not run, the

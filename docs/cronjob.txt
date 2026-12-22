@@ -1,13 +1,19 @@
 Maia's cron jobs
 ================
 
-The installers set these up (cron_setup, in installer-lib.sh), so on a new
-install there is nothing to do here. An install from before 1.0.6 has none
-until they are added: by hand, as below, or with
+Maia's cron jobs run on one host only: with several hosts for one database
+(scanners, a web server), on one of them, the web interface's as a rule.
+
+The installers set them up (cron_install, in installer-lib.sh) where
+everything is on one host: installer.tmpl has DB_INSTALL, or its DBSERVER
+is this host. There is nothing to do here then. Where the database is on
+another host, the installer sets none up, and says so. On the host that is
+to run them, and on an install from before 1.0.6, which has none, they are
+added by hand, as below, or with
 
   sh upgrade/maia-upgrade.sh --cron
 
-which sets them up as the installers do.
+from the source tree, which sets them up as the installers do.
 
 In the crontab of Maia's own account (maia on Linux, vscan on FreeBSD,
 _maia on OpenBSD and NetBSD: crontab -u ACCOUNT -l), between two marker
@@ -46,12 +52,18 @@ its full path: /usr/local/bin/sa-update on FreeBSD and OpenBSD,
 
 --
 # m h dom mon dow       command
-3 3 * * *	/usr/bin/sa-update > /dev/null
+3 3 * * *	/usr/bin/sa-update > /dev/null && /usr/bin/systemctl try-restart maiad
 --
 
-load-sa-rules.pl, half an hour later, loads what it fetched into Maia's
-database. maiad reads SpamAssassin's rules when it starts: restart it to
-scan with new ones.
+maiad reads SpamAssassin's rules when it starts. sa-update's status is 0
+when it fetched new ones, and a maiad that runs is restarted then: with
+systemctl try-restart on Linux, service maiad restart on FreeBSD, rcctl
+restart maiad on OpenBSD and /etc/rc.d/maiad restart on NetBSD, each after
+a check that it runs. The installers add that where the host has
+everything; maia-upgrade.sh --cron, where it scans and has the web
+interface. On a host that does not scan, the line is sa-update alone.
+load-sa-rules.pl, half an hour later, loads the rules into Maia's
+database.
 
 A crontab that runs Maia's scripts already (root's: sa-update) is left as
 the installer finds it. Where a Linux system has no cron (Arch, a container

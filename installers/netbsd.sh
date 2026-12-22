@@ -389,8 +389,10 @@ fi || fail "Postfix did not start"
 /etc/rc.d/apache restart || fail "Apache did not start: httpd -t checks its configuration"
 
 stage "Setting up the cron jobs"
-# Maia's jobs in its account's crontab, and sa-update in root's (installer-lib.sh)
-cron_setup
+# Maia's jobs in its account's crontab, and sa-update in root's, where this
+# host has everything, the database too: they run on one host only
+# (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
 
@@ -415,7 +417,7 @@ echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
 fi
 echo
-# the cron jobs, as cron_setup left them (installer-lib.sh)
+# the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
 echo
 echo "Postfix is pkgsrc's, in /usr/pkg/etc/postfix. root's PATH finds NetBSD's"

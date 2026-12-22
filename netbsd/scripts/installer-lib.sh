@@ -816,25 +816,66 @@ mailboxes_summary() {
 # reports) and stats-snapshot.pl; each night expire-quarantine-cache.pl and
 # load-sa-rules.pl; twice a day send-quarantine-digests.pl; and the weekly
 # send-quarantine-reminders.pl, commented out. In root's: sa-update, each
-# night. They go between two marker lines at the crontab's end, with the
-# lines that are there kept. A crontab that runs Maia's scripts already
-# (root's: sa-update) is left as it is.
+# night, and maiad restarted when it fetched new rules (maiad reads them
+# when it starts). They go between two marker lines at the crontab's end,
+# with the lines that are there kept. A crontab that runs Maia's scripts
+# already (root's: sa-update) is left as it is.
+#
+# The jobs belong on one host only. The installers set them up where
+# everything is on this host, the database too (cron_here). A host that
+# scans for a database elsewhere is one of several: nothing is set up
+# there, and the one that is to run them (the web interface's, as a rule)
+# gets them with sh upgrade/maia-upgrade.sh --cron.
+
+# cron_here: whether this install has everything on this host, the database
+# too: installer.tmpl has DB_INSTALL, or its DBSERVER is this host
+cron_here() {
+  grep -q -x DB_INSTALL installer.tmpl 2>/dev/null && return 0
+  _ds=$(tmpl DBSERVER)
+  [ -n "$_ds" ] || return 1
+  case "$_ds" in
+  localhost|127.0.0.1|::1|"$(hostname)"|"$(hostname -s 2>/dev/null)") return 0 ;;
+  esac
+  [ "$_ds" = "$(tmpl FQDN)" ] || [ "$_ds" = "$(tmpl HOST)" ]
+}
+# cron_install: for the installers: the jobs set up where they belong
+# (cron_here), with maiad restarted when sa-update fetched new rules; said,
+# and nothing set up, where they do not
+cron_install() {
+  if cron_here; then
+    cron_setup "" "" restart
+    return
+  fi
+  cron_values
+  cron_state=elsewhere
+  ok "no cron jobs are set up here: Maia's database is on $(tmpl DBSERVER), so this host is"
+  ok "one of several, and the jobs run on one of them alone (see the end)"
+}
 
 # cron_values: Maia's account, its scripts and the PATH its jobs need on this
-# system: cron_account, cron_scripts, cron_path
+# system, and what restarts a maiad that runs: cron_account, cron_scripts,
+# cron_path, cron_restart
 cron_values() {
   cron_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
   case "$(uname -s)" in
-  FreeBSD) cron_account=vscan; cron_scripts=/usr/local/share/maia-mailguard/scripts ;;
-  OpenBSD) cron_account=_maia; cron_scripts=/var/lib/maia/scripts ;;
+  FreeBSD)
+    cron_account=vscan; cron_scripts=/usr/local/share/maia-mailguard/scripts
+    cron_restart="/usr/sbin/service maiad status > /dev/null 2>&1 && /usr/sbin/service maiad restart > /dev/null"
+    ;;
+  OpenBSD)
+    cron_account=_maia; cron_scripts=/var/lib/maia/scripts
+    cron_restart="/usr/sbin/rcctl check maiad > /dev/null 2>&1 && /usr/sbin/rcctl restart maiad > /dev/null"
+    ;;
   NetBSD)
     cron_account=_maia; cron_scripts=/var/lib/maia/scripts
     cron_path=/usr/pkg/sbin:/usr/pkg/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    cron_restart="/etc/rc.d/maiad status > /dev/null 2>&1 && /etc/rc.d/maiad restart > /dev/null"
     ;;
   *)
     cron_account=maia; cron_scripts=/var/lib/maia/scripts
     # (Arch keeps the programs of its Perl packages there)
     [ -d /usr/bin/vendor_perl ] && cron_path=$cron_path:/usr/bin/site_perl:/usr/bin/vendor_perl
+    cron_restart="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl) try-restart maiad"
     ;;
   esac
 }
@@ -889,10 +930,12 @@ PATH=$cron_path
 # end_maia_cron
 CRON
 }
-# cron_setup [ACCOUNT SCRIPTS]: sets the jobs up, for this system's account
-# and scripts folder, or those given (the upgrade's, from the host's own
-# configuration); cron_state says what it did, for cron_summary: added, kept
-# (they were there), or none (it could not)
+# cron_setup [ACCOUNT SCRIPTS [restart]]: sets the jobs up, for this
+# system's account and scripts folder, or those given (the upgrade's, from
+# the host's own configuration); with restart, root's sa-update restarts a
+# maiad that runs when it fetched new rules, as on a host that scans.
+# cron_state says what it did, for cron_summary: added, kept (they were
+# there), or none (it could not)
 cron_setup() {
   cron_values
   [ -n "${1:-}" ] && cron_account=$1
@@ -931,7 +974,13 @@ cron_setup() {
       echo "# begin_maia_cron"
       echo "# SpamAssassin's rules, updated each night: set up by Maia Mailguard's"
       echo "# installer (docs/cronjob.txt)"
-      echo "3 3 * * *	$_sau > /dev/null"
+      if [ "${3:-}" = restart ]; then
+        echo "# (sa-update's status is 0 when it fetched new rules: maiad, which"
+        echo "# reads them when it starts, is restarted then, if it runs)"
+        echo "3 3 * * *	$_sau > /dev/null && $cron_restart"
+      else
+        echo "3 3 * * *	$_sau > /dev/null"
+      fi
       echo "# end_maia_cron"
     } >"$_ct"
     if crontab -u root "$_ct"; then
@@ -956,6 +1005,14 @@ cron_summary() {
     echo "Cron jobs keep the quarantine, the rules and the statistics up to date: the"
     echo "crontab of $cron_account ran Maia's scripts already, and is as it was"
     echo "(crontab -u $cron_account -l). See docs/cronjob.txt."
+    ;;
+  elsewhere)
+    echo "Cron jobs keep the quarantine, the rules and the statistics up to date. They"
+    echo "run on one host only, and none were set up here: Maia's database is on"
+    echo "$(tmpl DBSERVER), so this host is one of several. On the one that is to run"
+    echo "them (the web interface's, as a rule), set them up with"
+    echo "  sh upgrade/maia-upgrade.sh --cron"
+    echo "from this source tree. See docs/cronjob.txt."
     ;;
   *)
     echo "Cron jobs keep the quarantine, the rules and the statistics up to date:"
