@@ -449,8 +449,9 @@ fi
 
 # What the installer, configtest.pl, configtest.php and the mail log warned
 # about, each checked against tests/expected-warnings.txt
-# The cron jobs the installer set up (cron_setup, in installer-lib.sh): on a
-# new install; an upgraded one keeps what it had.
+# The cron jobs the installer set up (cron_install, in installer-lib.sh),
+# as the database is on this host too: on a new install; an upgraded one
+# keeps what it had.
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     note "the cron jobs"
     ct=$(crontab -u _maia -l 2>/dev/null)
@@ -462,8 +463,8 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         fail "the crontab of _maia does not have Maia's jobs as the installer sets them up:"
         printf '%s\n' "$ct" | sed 's/^/  /'
     fi
-    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null$' \
-        && ok "root's crontab runs sa-update each night" \
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null && .*maiad' \
+        && ok "root's crontab runs sa-update each night, and restarts maiad when it fetched new rules" \
         || { fail "root's crontab does not run sa-update:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
     grep -q "cron runs Maia's scripts, from the crontab of" /tmp/install.log \
         && grep -q 'the installer put them in the' /tmp/install.log \
