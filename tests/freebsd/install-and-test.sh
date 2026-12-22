@@ -19,8 +19,8 @@
 # http://127.0.0.1/maia.
 #
 # A new install finds a folder of another's at /usr/local/www/apache24/
-# data/maia, where the installer's link goes, with WEB_MAIA=replace in
-# installer.tmpl: the installer moves it aside.
+# data/maia, which the Alias /maia leaves unserved, with WEB_MAIA=move in
+# installer.tmpl: the installer moves it aside, to maia.moved.
 #
 # With MAIA_TEST_DB=pgsql the database is PostgreSQL's, on a server that the
 # test sets up here and the installer reaches over TCP at 127.0.0.1, as it
@@ -195,11 +195,11 @@ DB_INSTALL
 TMPL
         delivery_lines
     fi
-    # something else at http://HOST/maia/ already, which the installer is told
-    # to move aside
+    # something else named maia in Apache's document root already, which the
+    # installer is told to move aside
     mkdir -p /usr/local/www/apache24/data/maia
     echo "another site's page" >/usr/local/www/apache24/data/maia/index.html
-    echo "WEB_MAIA=replace" >>installer.tmpl
+    echo "WEB_MAIA=move" >>installer.tmpl
     if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
         ok "the installer ran to its end"
     else
@@ -634,24 +634,45 @@ echo "SELECT r.type, m.subject FROM maia_mail m JOIN maia_mail_recipients r ON r
 
 if [ "$no_web" != 1 ]; then
     note "the web interface"
-    # at /maia, through the installer's link, and no other
+    # at /maia, through the Alias in the installer's Includes/maia.conf, and
+    # no link in Apache's document root
     if [ -z "${MAIA_TEST_WEB_URL:-}" ]; then
-        [ -L /usr/local/www/apache24/data/maia ] \
-            && [ "$(realpath /usr/local/www/apache24/data/maia 2>/dev/null)" = /usr/local/www/maia-mailguard ] \
+        cmp -s freebsd/etc/maia.conf /usr/local/etc/apache24/Includes/maia.conf \
+            && cmp -s freebsd/etc/php.conf /usr/local/etc/apache24/Includes/php.conf \
+            && ok "Apache's Includes has this version's maia.conf, with the Alias /maia, and php.conf" \
+            || fail "Apache's Includes does not have this version's maia.conf and php.conf"
+        [ ! -e /usr/local/www/apache24/data/maia ] && [ ! -L /usr/local/www/apache24/data/maia ] \
             && [ ! -e /usr/local/www/apache24/data/maia-mailguard ] && [ ! -L /usr/local/www/apache24/data/maia-mailguard ] \
-            && ok "the link in Apache's document root is maia, and there is no maia-mailguard" \
-            || fail "the link in Apache's document root is not maia alone: $(ls -l /usr/local/www/apache24/data | tr '\n' ' ')"
+            && ok "Apache's document root has no maia and no maia-mailguard" \
+            || fail "Apache's document root has a maia or a maia-mailguard: $(ls -l /usr/local/www/apache24/data | tr '\n' ' ')"
+        # the installer's look at Apache's configuration: nothing to say of
+        # the one here; a warning when httpd.conf does not read Includes/
+        (
+            ok() { :; }
+            warn() { echo "warning: $*"; }
+            . ./freebsd/scripts/web-packages.sh
+            apache_checks >/tmp/apache-checks.log 2>&1
+            sed 's|^Include etc/apache24/Includes/|#&|' /usr/local/etc/apache24/httpd.conf >/tmp/httpd-no-includes.conf
+            apache_checks /tmp/httpd-no-includes.conf >/tmp/apache-checks-no-includes.log 2>&1
+            true
+        )
+        [ ! -s /tmp/apache-checks.log ] && ok "apache_checks has nothing to say of Apache's configuration here" \
+            || { fail "apache_checks warns of Apache's configuration here:"; cat /tmp/apache-checks.log; }
+        ! cmp -s /usr/local/etc/apache24/httpd.conf /tmp/httpd-no-includes.conf \
+            && grep -q 'does not read Apache.s Includes folder' /tmp/apache-checks-no-includes.log \
+            && ok "with the Include line commented out, apache_checks says that PHP and /maia/ need it" \
+            || { fail "apache_checks does not warn of an httpd.conf without the Include line:"; cat /tmp/apache-checks-no-includes.log; }
     fi
     if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         grep -q "http://[^ ]*/maia/login.php?super=register" /tmp/install.log \
             && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
             && ok "the installer names http://HOST/maia/ at its end" \
             || fail "the installer names another address at its end"
-        aside=$(ls -d /usr/local/www/apache24/maia.before-maia-* 2>/dev/null | tail -n 1)
-        [ -n "$aside" ] && grep -q "another site's page" "$aside/index.html" 2>/dev/null \
+        [ -f /usr/local/www/apache24/maia.moved/index.html ] \
+            && grep -q "another site's page" /usr/local/www/apache24/maia.moved/index.html \
             && grep -q 'moved /usr/local/www/apache24/data/maia aside' /tmp/install.log \
-            && ok "what was at /usr/local/www/apache24/data/maia is moved aside, to $aside" \
-            || fail "what was at /usr/local/www/apache24/data/maia is not moved aside"
+            && ok "what was at /usr/local/www/apache24/data/maia is moved aside, to /usr/local/www/apache24/maia.moved" \
+            || fail "what was at /usr/local/www/apache24/data/maia is not moved aside to maia.moved"
     fi
     page=$(fetch -q -o - "$web_url/login.php" 2>&1)
     if echo "$page" | grep -q 'id="loginform"'; then
