@@ -30,6 +30,18 @@
 #                        installer then installs or starts a server with an
 #                        empty data folder.
 #
+#                        A server that does not work may still run, or keep
+#                        being restarted (mysqld_safe restarts one that
+#                        crashes): it is stopped whatever it takes, by the
+#                        system, then what restarts it, then by signal
+#                        (fresh_stop_server); a server in a jail or container
+#                        is not touched. Its socket and lock files go. For the
+#                        same server again (no packages removed), its settings
+#                        (option files) move aside too, with the packages' own
+#                        put back, and it is started once on the new, empty
+#                        data folder, to see now that it does: if it does not,
+#                        the install stops there, with its log.
+#
 # A database on another host, or a PostgreSQL one, is left as it is.
 #
 # Unattended (MAIA_INSTALL_UNATTENDED=1): --fresh or MAIA_INSTALL_FRESH=1
@@ -74,7 +86,9 @@ fresh_login() {
 fresh_server() {
     case "$OS" in
     freebsd) service mysql-server "one$1" ;;
-    openbsd) rcctl "$1" mysqld ;;
+    openbsd)
+        if [ "$1" = start ]; then rcctl -f start mysqld; else rcctl "$1" mysqld; fi
+        ;;
     netbsd)
         for _s in mariadb mysqld; do
             [ -x "/etc/rc.d/$_s" ] && { "/etc/rc.d/$_s" "force$1"; return; }
@@ -93,9 +107,204 @@ fresh_server() {
     esac
 }
 # fresh_server_running: by the processes' programs, as ps shows them (pgrep
-# -x mariadbd did not find NetBSD's, started by mariadbd-safe)
+# -x mariadbd did not find NetBSD's, started by mariadbd-safe), this host's
+# own only
+# fresh_host_procs NAME...: this host's own processes (not a FreeBSD jail's,
+# nor a Linux container's) that run one of the programs NAME, one
+# "PID COMMAND LINE" a line; a script (mysqld_safe) by its script's name
+fresh_host_procs() {
+    _names=" $* "
+    if [ "$OS" = freebsd ]; then
+        ps -ax -o jid= -o pid= -o args= 2>/dev/null | awk '$1 == 0 { $1 = ""; sub(/^ +/, ""); print }'
+    else
+        ps -A -o pid= -o args= 2>/dev/null
+    fi | while read -r _pid _a1 _a2 _rest; do
+        _p=${_a1##*/}
+        case "$_p" in sh|bash|dash|ksh|mksh) _p=${_a2##*/} ;; esac
+        case "$_names" in *" $_p "*) ;; *) continue ;; esac
+        if [ "$OS" = linux ] && [ -e "/proc/$_pid/ns/pid" ] \
+            && [ "$(readlink "/proc/$_pid/ns/pid")" != "$(readlink /proc/self/ns/pid)" ]; then
+            continue
+        fi
+        echo "$_pid $_a1 ${_a2:-} ${_rest:-}"
+    done
+}
+fresh_server_procs() { fresh_host_procs mysqld mariadbd; }
+fresh_restarter_procs() { fresh_host_procs mysqld_safe mariadbd-safe mysqld_safe_helper; }
+# fresh_folder_procs FOLDER: this host's processes with a file open in FOLDER
+# (or working in it), where the system shows it (Linux, FreeBSD)
+fresh_folder_procs() {
+    case "$OS" in
+    linux)
+        for _pd in /proc/[0-9]*; do
+            _pid=${_pd#/proc/}
+            [ "$(readlink "$_pd/ns/pid" 2>/dev/null)" = "$(readlink /proc/self/ns/pid)" ] || continue
+            if ls -l "$_pd/fd" "$_pd/cwd" 2>/dev/null | grep -q -E " -> $1(/|\$)"; then
+                echo "$_pid $(tr '\0' ' ' <"$_pd/cmdline" 2>/dev/null)"
+            fi
+        done
+        ;;
+    freebsd)
+        procstat -a -f 2>/dev/null | awk -v d="$1" '$NF == d || index($NF, d "/") == 1 { print $1 }' | sort -u \
+            | while read -r _pid; do
+                [ "$(ps -o jid= -p "$_pid" 2>/dev/null | tr -d ' ')" = 0 ] || continue
+                echo "$_pid $(ps -o args= -p "$_pid" 2>/dev/null)"
+            done
+        ;;
+    esac
+}
 fresh_server_running() {
-    ps -A -o args 2>/dev/null | awk '{ print $1 }' | grep -q -E '(^|/)(mariadbd|mysqld)$'
+    [ -n "$(fresh_server_procs)" ]
+}
+# fresh_unit: Linux's systemd unit for the database server, as fresh_server
+# finds it
+fresh_unit() {
+    for _s in mariadb mysql mysqld; do
+        systemctl cat "$_s.service" >/dev/null 2>&1 && { echo "$_s.service"; return 0; }
+    done
+    return 1
+}
+# fresh_stop_server: the database server on this host stopped, whatever it
+# takes: as the system stops it (for a minute and a half at most); then what
+# restarts it (mysqld_safe, which ignores SIGTERM, and mariadbd-safe: killed);
+# then the server, and any other MySQL or MariaDB program with a file open in
+# its data folder: SIGTERM, a clean shutdown, again every 15 seconds; after a
+# minute SIGKILL. A server in a jail or a container is not touched.
+fresh_stop_server() {
+    ( fresh_server stop >/dev/null 2>&1 ) &
+    _sp=$!
+    _n=0
+    while kill -0 "$_sp" 2>/dev/null && [ "$_n" -lt 90 ]; do sleep 1; _n=$((_n + 1)); done
+    kill "$_sp" 2>/dev/null
+    wait "$_sp" 2>/dev/null
+    [ "$OS" = linux ] && _u=$(fresh_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
+    _r=$(fresh_restarter_procs)
+    if [ -n "$_r" ]; then
+        echo "$_r" | sed 's/^/  killed what restarts the server: /'
+        kill -KILL $(echo "$_r" | awk '{ print $1 }') 2>/dev/null
+    fi
+    _kill_list() {
+        { fresh_server_procs
+          [ -d "$datadir" ] && fresh_folder_procs "$datadir" | awk '{ p = $2; sub(/.*\//, "", p) } p ~ /^(mysql|mariadb)/'
+        } | awk '{ print $1 }' | sort -u
+    }
+    _n=0
+    _pids=$(_kill_list)
+    while [ -n "$_pids" ] && [ "$_n" -lt 60 ]; do
+        [ $((_n % 15)) = 0 ] && kill -TERM $_pids 2>/dev/null
+        sleep 1
+        _n=$((_n + 1))
+        _pids=$(_kill_list)
+    done
+    if [ -n "$_pids" ]; then
+        warn "the database server did not stop in a minute: killed (its data folder is"
+        warn "renamed next, as it is)"
+        kill -KILL $_pids 2>/dev/null
+        sleep 2
+        _pids=$(_kill_list)
+    fi
+    [ -z "$_pids" ]
+}
+# fresh_server_user: the account the database server runs as
+fresh_server_user() {
+    for _u in mysql _mysql; do
+        id "$_u" >/dev/null 2>&1 && { echo "$_u"; return 0; }
+    done
+    return 1
+}
+# fresh_sockets: the database server's socket files, and MySQL 8's lock
+# files beside them: its settings', and the systems' usual places
+# The sockets the server's settings name, as its rc.d script or unit gives
+# them to it (FreeBSD's rc.conf can add an option file: mysql_optfile).
+# MariaDB's packages put the socket in a folder of its own, /var/run/mysql
+# on FreeBSD, which their rc.d script makes; MySQL's, /tmp/mysql.sock.
+fresh_socket_settings() {
+    _xf=
+    [ "$OS" = freebsd ] && _xf=$(sysrc -n mysql_optfile 2>/dev/null)
+    for _t in my_print_defaults mariadb-print-defaults; do
+        command -v "$_t" >/dev/null 2>&1 || continue
+        if [ -n "$_xf" ] && [ -f "$_xf" ]; then
+            "$_t" --defaults-extra-file="$_xf" mysqld mariadb server client-server client 2>/dev/null
+        else
+            "$_t" mysqld mariadb server client-server client 2>/dev/null
+        fi
+    done | sed -n 's/^--socket=//p; s/^--mysqlx[-_]socket=//p' | sort -u
+}
+
+# The folders those sockets go in, made for the server where missing: a
+# setting from MariaDB's time (socket = /var/run/mysql/mysql.sock), left for
+# MySQL 8.4, whose rc.d script does not make the folder, stops it starting.
+fresh_socket_dirs() {
+    fresh_socket_settings | while read -r _s; do
+        [ -n "$_s" ] || continue
+        _d=$(dirname "$_s")
+        [ -d "$_d" ] && continue
+        install -d -o "$1" -g "$(id -gn "$1")" -m 755 "$_d" \
+            && ok "made $_d, the folder its settings put its socket ($_s) in"
+    done
+    return 0
+}
+
+fresh_sockets() {
+    {
+        fresh_socket_settings
+        echo /tmp/mysql.sock
+        echo /tmp/mysqlx.sock
+        echo /run/mysqld/mysqld.sock
+        echo /var/run/mysqld/mysqld.sock
+        echo /var/run/mysql/mysql.sock
+        echo /var/run/mysql/mysqlx.sock
+        echo /var/lib/mysql/mysql.sock
+    } | sort -u | while read -r _s; do
+        [ -n "$_s" ] || continue
+        [ -S "$_s" ] && echo "$_s"
+        [ -f "$_s.lock" ] && echo "$_s.lock"
+    done
+    return 0
+}
+# fresh_port_users: what listens on MySQL's port, 3306, on this host
+fresh_port_users() {
+    case "$OS" in
+    linux) command -v ss >/dev/null 2>&1 && ss -H -ltnp 'sport = :3306' 2>/dev/null ;;
+    freebsd) sockstat -46 -l -p 3306 2>/dev/null | sed 1d ;;
+    netbsd) sockstat -l -p 3306 2>/dev/null | sed 1d ;;
+    openbsd) fstat 2>/dev/null | grep -E '[:.]3306$' ;;
+    esac
+    return 0
+}
+# fresh_ping: whether the database server answers (even one that refuses
+# root's login)
+fresh_ping() {
+    db_admin ping >/dev/null 2>&1 || fresh_root db_admin ping >/dev/null 2>&1
+}
+# fresh_server_log: the end of the database server's log, to see why it did
+# not start
+fresh_server_log() {
+    if [ "$OS" = linux ] && _u=$(fresh_unit); then
+        journalctl -u "$_u" -n 25 --no-pager -q 2>/dev/null
+    fi
+    _log=
+    for _t in my_print_defaults mariadb-print-defaults; do
+        command -v "$_t" >/dev/null 2>&1 || continue
+        _log=$("$_t" mysqld mariadb server 2>/dev/null | sed -n 's/^--log[-_]error=//p' | tail -n 1)
+        [ -n "$_log" ] && break
+    done
+    case "$_log" in ""|/*) ;; *) _log=$datadir/$_log ;; esac
+    [ -n "$_log" ] && [ -f "$_log" ] || _log=$(ls -t "$datadir"/*.err /var/log/mysql*.err /var/log/mysql/error.log /var/log/mariadb/mariadb.log 2>/dev/null | head -n 1)
+    if [ -n "$_log" ] && [ -f "$_log" ]; then
+        echo "$_log:"
+        tail -n 25 "$_log"
+    fi
+}
+# fresh_default_datadir: the data folder the system's server uses without
+# settings of its own
+fresh_default_datadir() {
+    case "$OS" in
+    freebsd) _dd=$(sysrc -n mysql_dbdir 2>/dev/null); echo "${_dd:-/var/db/mysql}" ;;
+    openbsd) echo /var/mysql ;;
+    netbsd) _dd=$( . /etc/rc.conf 2>/dev/null; echo "${mariadb_datadir:-}" ); echo "${_dd:-/var/db/mariadb}" ;;
+    *) echo /var/lib/mysql ;;
+    esac
 }
 # fresh_quote TEXT: TEXT as an SQL string, fresh_ident TEXT as a name
 fresh_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
@@ -216,8 +425,7 @@ if [ "$server_login" = 1 ]; then
     datadir=$(fresh_sql 'SELECT @@datadir')
 fi
 if [ -z "$datadir" ]; then
-    datadir=$(ps -A -o args 2>/dev/null | grep -E '(mariadbd|mysqld)( |$)' | grep -v grep \
-        | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
+    datadir=$(fresh_server_procs | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
 fi
 if [ -z "$datadir" ] && [ "$OS" = freebsd ]; then
     datadir=$(sysrc -n mysql_dbdir 2>/dev/null)
@@ -250,8 +458,39 @@ if [ "$OS" != freebsd ] && { [ "$db_local" != 1 ] || [ "$db_driver" != mysql ]; 
 fi
 
 if [ -n "$server_bin" ]; then
-    echo "The database server here: $("$server_bin" --version 2>/dev/null | head -n 1)"
+    _ver=$("$server_bin" --version 2>/dev/null | head -n 1)
+    if [ -n "$_ver" ]; then
+        echo "The database server here: $_ver"
+    else
+        # a new data folder does not help a program that does not run at all
+        echo "The database server here: $server_bin, which does not run: its --version fails."
+        echo "  Reinstall its package first (a library may be missing), as here:"
+        case "$OS" in
+        freebsd) echo "    pkg install -f $(pkg which -q "$server_bin" 2>/dev/null | sed 's/-[^-]*$//')" ;;
+        openbsd) echo "    pkg_add -r mariadb-server" ;;
+        netbsd) echo "    pkgin -y install $(pkg_info -Fe "$server_bin" 2>/dev/null | sed 's/-[^-]*$//')" ;;
+        *)
+            if command -v dpkg-query >/dev/null 2>&1; then
+                echo "    apt-get install --reinstall $(dpkg-query -S "$server_bin" 2>/dev/null | cut -d: -f1)"
+            elif command -v rpm >/dev/null 2>&1; then
+                echo "    dnf reinstall $(rpm -qf --qf '%{NAME}' "$server_bin" 2>/dev/null)"
+            elif command -v pacman >/dev/null 2>&1; then
+                echo "    pacman -S $(pacman -Qoq "$server_bin" 2>/dev/null)"
+            fi
+            ;;
+        esac
+    fi
     echo "  its data folder: $datadir"
+    # a full disk, a common reason a database server does not start
+    for _f in "$datadir" /tmp; do
+        _fd=$_f
+        [ -d "$_fd" ] || _fd=$(dirname "$_fd")
+        _free=$(df -k "$_fd" 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
+        if [ -n "$_free" ] && [ "$_free" -lt 200 ]; then
+            echo "  only $_free MB are free for $_f: a full disk is a common reason a database"
+            echo "  server does not start"
+        fi
+    done
     if [ "$server_login" = 1 ]; then
         echo "  its databases, with their size in MB:"
         fresh_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1)
@@ -372,6 +611,12 @@ if [ "$erase" = 1 ]; then
         db_conflict_removal $conflict | sed 's/^/    /'
         echo "Then the installer installs $(db_conflict_wanted | sed 's/-client$/-server/') if a local server is asked for."
     else
+        if [ "$datadir" = "$(fresh_default_datadir)" ]; then
+            echo "Its settings (option files) move aside too, and its packages' own are put"
+            echo "back. It is started once on the empty data folder, to see that it does."
+        else
+            echo "It is started once on the empty data folder, to see that it does."
+        fi
         echo "Then the installer starts it with an empty data folder, when a local server"
         echo "is asked for."
     fi
@@ -403,6 +648,189 @@ if [ "$server_login" = 1 ] && [ -n "$db_size" ]; then
         dump=1
     fi
 fi
+
+# fresh_settings_aside: with the data folder, the server's own settings (its
+# option files) move aside too, and its packages' own are put back: a
+# setting that stops the old server would stop the new one. Not where the
+# data folder is not the system's own, which only the settings may give.
+fresh_settings_aside() {
+    if [ "$datadir" != "$(fresh_default_datadir)" ]; then
+        ok "the server's settings stay as they are: its data folder, $datadir, is not the system's own"
+        return 0
+    fi
+    # (where the server reads them: the system's own folder and files.
+    # FreeBSD's rc.conf may name another folder, mysql_confdir; an option
+    # file it names, mysql_optfile, stays, as the rc.d script needs it.)
+    case "$OS" in
+    freebsd)
+        _cd=$(sysrc -n mysql_confdir 2>/dev/null)
+        _files="${_cd:-/usr/local/etc/mysql} /etc/my.cnf /etc/mysql"
+        ;;
+    openbsd) _files=/etc/my.cnf ;;
+    netbsd) _files=/usr/pkg/etc/my.cnf ;;
+    *) _files="/etc/mysql /etc/my.cnf /etc/my.cnf.d" ;;
+    esac
+    _have=
+    for _f in $_files; do [ -e "$_f" ] && _have="$_have $_f"; done
+    [ -n "$_have" ] || return 0
+    # (the packages that have them, found before they move. FreeBSD: their
+    # files and folders, as pkg makes no settings from its .sample files for
+    # MySQL 8.4, and its keyring folder is the server's own, mode 750)
+    _owners=
+    _pfiles=
+    _pdirs=
+    if [ "$OS" = freebsd ]; then
+        _pfiles=$(find $_have -type f 2>/dev/null | while read -r _x; do
+            _o=$(pkg which -q "$_x" 2>/dev/null) && [ -n "$_o" ] && case "$_o" in *" "*) ;; *) echo "$_x" ;; esac
+        done)
+        _pdirs=$(pkg query -a '%Dn' 2>/dev/null | sort -u | while read -r _d; do
+            for _h in $_have; do
+                case "$_d" in "$_h"|"$_h"/*) [ -d "$_d" ] && echo "$_d $(stat -f '%Su %Sg %Lp' "$_d")" ;; esac
+            done
+        done)
+    fi
+    if [ "$OS" = linux ]; then
+        if command -v dpkg-query >/dev/null 2>&1; then
+            _owners=$(dpkg-query -S $_have 2>/dev/null | sed 's/:[^:]*$//' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort -u)
+        elif command -v rpm >/dev/null 2>&1; then
+            _owners=$(find $_have -type f -exec rpm -qf --qf '%{NAME}\n' {} + 2>/dev/null | grep -v ' ' | sort -u)
+        elif command -v pacman >/dev/null 2>&1; then
+            _owners=$(find $_have -type f -exec pacman -Qoq {} + 2>/dev/null | sort -u)
+        fi
+        if [ -z "$_owners" ]; then
+            ok "the server's settings stay as they are: no package here has them, to put its own back"
+            return 0
+        fi
+    fi
+    for _f in $_have; do
+        mkdir -p "$fresh_dir/moved$(dirname "$_f")"
+        mv "$_f" "$fresh_dir/moved$_f" || { fail "could not move $_f"; return 1; }
+        ok "moved the server's settings, $_f, to $fresh_dir/moved$_f"
+        fresh_note "moved$_f: was $_f, the database server's settings."
+    done
+    _back=0
+    case "$OS" in
+    freebsd)
+        echo "$_pdirs" | while read -r _d _u _g _m; do
+            [ -n "$_d" ] && install -d -o "$_u" -g "$_g" -m "$_m" "$_d"
+        done
+        for _x in $_pfiles; do
+            install -d -m 755 "$(dirname "$_x")"
+            cp -p "$fresh_dir/moved$_x" "$_x"
+        done
+        _back=1
+        ;;
+    openbsd|netbsd)
+        # (the example the package made it from, in either MariaDB package)
+        if [ "$OS" = netbsd ]; then
+            _ex=$(pkg_info -L 'mariadb-*' 2>/dev/null | grep -E '/share/examples/.*/my\.cnf$' | head -n 1)
+        else
+            _ex=$(pkg_info -L mariadb-server mariadb-client 2>/dev/null | grep -E '/share/examples/.*/my\.cnf$' | head -n 1)
+        fi
+        [ -n "$_ex" ] || _ex=$(find /usr/pkg/share/examples /usr/local/share/examples -name my.cnf -type f 2>/dev/null \
+            | grep -E '/(mysql|mariadb)[^/]*/my\.cnf$' | head -n 1)
+        [ -n "$_ex" ] && [ -f "$_ex" ] && cp -p "$_ex" $_have && _back=1
+        ;;
+    *)
+        # shellcheck disable=SC2086
+        if command -v apt-get >/dev/null 2>&1; then
+            # (without the packages' scripts restarting the server meanwhile,
+            # on a data folder without its system tables yet: policy-rc.d)
+            _prc=0
+            if [ ! -e /usr/sbin/policy-rc.d ]; then
+                printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && _prc=1
+            fi
+            DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y -q \
+                -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confnew $_owners \
+                >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+            [ "$_prc" = 1 ] && rm -f /usr/sbin/policy-rc.d
+        elif command -v dnf >/dev/null 2>&1; then
+            dnf -y -q reinstall $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+        elif command -v yum >/dev/null 2>&1; then
+            yum -y -q reinstall $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+        elif command -v pacman >/dev/null 2>&1; then
+            pacman -S --noconfirm $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+        fi
+        ;;
+    esac
+    if [ "$_back" = 1 ]; then
+        ok "the server's packages' own settings are back in their place"
+        fresh_note "The packages' own settings were put back in their place."
+    else
+        # the old ones back, rather than none at all
+        for _f in $_have; do
+            rm -rf "$_f"
+            mv "$fresh_dir/moved$_f" "$_f"
+        done
+        warn "the packages could not put their own settings back: the server's settings"
+        warn "are as they were. $(tail -n 2 "$tmp/fresh-reinstall.log" 2>/dev/null | tr '\n' ' ')"
+        fresh_note "(They were put back as they were: the packages could not put their own back.)"
+    fi
+}
+# fresh_prove_server: the database server started on its new, empty data
+# folder, as the installer will start it, to see now that it does; then
+# stopped, and the folder emptied again for the installer
+fresh_prove_server() {
+    [ -n "$server_bin" ] || return 0
+    if [ "$OS" = linux ]; then fresh_unit >/dev/null || return 0; fi
+    _pu=$(fresh_port_users)
+    if [ -n "$_pu" ]; then
+        warn "something else listens on MySQL's port, 3306, which the new server needs:"
+        echo "$_pu" | sed 's/^/  /'
+    fi
+    echo "Starting the database server on its new, empty data folder, to see that it does:"
+    _su=$(fresh_server_user) || _su=mysql
+    fresh_socket_dirs "$_su"
+    _init=0
+    case "$OS" in
+    freebsd|netbsd) ;;   # (its rc.d script makes the system tables when it first starts)
+    *)
+        if [ -d "$datadir/mysql" ]; then
+            :   # (made already: Debian's package scripts make them when reinstalled)
+        elif command -v mariadb-install-db >/dev/null 2>&1; then
+            mariadb-install-db --user="$_su" --datadir="$datadir" --skip-test-db >"$tmp/fresh-init.log" 2>&1 || _init=1
+        elif command -v mysql_install_db >/dev/null 2>&1 && [ "${server_bin##*/}" = mariadbd ]; then
+            mysql_install_db --user="$_su" --datadir="$datadir" --skip-test-db >"$tmp/fresh-init.log" 2>&1 || _init=1
+        else
+            "$server_bin" --initialize-insecure --user="$_su" --datadir="$datadir" >"$tmp/fresh-init.log" 2>&1 || _init=1
+        fi
+        ;;
+    esac
+    _up=0
+    if [ "$_init" = 0 ]; then
+        ( fresh_server start >"$tmp/fresh-start.log" 2>&1 ) &
+        _sp=$!
+        _n=0
+        until fresh_ping || [ "$_n" -ge 90 ]; do sleep 1; _n=$((_n + 1)); done
+        fresh_ping && _up=1
+        kill -0 "$_sp" 2>/dev/null && { sleep 5; kill "$_sp" 2>/dev/null; }
+        wait "$_sp" 2>/dev/null
+    fi
+    fresh_stop_server >/dev/null 2>&1
+    for _s in $(fresh_sockets); do rm -f "$_s"; done
+    find "$datadir" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+    if [ "$_up" = 1 ]; then
+        ok "the database server starts on the new data folder (stopped again, the folder emptied for the installer)"
+        return 0
+    fi
+    if [ "$_init" = 1 ]; then
+        fail "the database server's system tables could not be made in $datadir:"
+        tail -n 20 "$tmp/fresh-init.log"
+    else
+        fail "the database server does not start, even on an empty data folder: what stops"
+        fail "it is not its data. Its log:"
+        tail -n 5 "$tmp/fresh-start.log"
+        fresh_server_log
+        if [ "$OS" = freebsd ] && [ -n "$(sysrc -a 2>/dev/null | grep '^mysql_')" ]; then
+            fail "What /etc/rc.conf gives its rc.d script:"
+            sysrc -a 2>/dev/null | grep '^mysql_' | sed 's/^/  /'
+        fi
+    fi
+    fail "What --fresh moved is in $fresh_dir (README.txt). Once the server starts,"
+    fail "run the installer again (without --fresh: there is nothing of Maia's left here)."
+    fresh_note "The database server did not start on the new, empty data folder: the install stopped there."
+    return 1
+}
 
 # ---------------------------------------------------------------- do it
 
@@ -496,16 +924,25 @@ if [ "$maia_db" = drop ]; then
 fi
 if [ "$erase" = 1 ]; then
     _old=$datadir.maia-fresh-${fresh_dir##*-fresh-}
-    if [ -n "$server_bin" ] && fresh_server_running; then
-        fresh_server stop >/dev/null 2>&1
-        _n=0
-        while fresh_server_running && [ "$_n" -lt 60 ]; do sleep 1; _n=$((_n + 1)); done
-        if fresh_server_running; then
-            fail "the database server did not stop: its data folder is left as it is"
+    # a server that does not work may still run, or keep being restarted
+    # (mysqld_safe restarts one that crashes): stopped for good, whatever it
+    # takes (fresh_stop_server)
+    if [ -n "$server_bin" ] && { fresh_server_running || [ -n "$(fresh_restarter_procs)" ]; }; then
+        if fresh_stop_server; then
+            ok "stopped the database server"
+        else
+            fail "the database server did not stop: its data folder is left as it is. Still running:"
+            { fresh_server_procs; fresh_restarter_procs; [ -d "$datadir" ] && fresh_folder_procs "$datadir"; } \
+                | sort -u | sed 's/^/  /'
             exit 1
         fi
-        ok "stopped the database server"
     fi
+    [ "$OS" = linux ] && _u=$(fresh_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
+    # what a server that stopped badly leaves, which would stop the next one:
+    # its socket files, and MySQL 8's lock files beside them
+    for _s in $(fresh_sockets); do
+        rm -f "$_s" && ok "removed $_s, which the old server left"
+    done
     if [ -d "$datadir" ]; then
         _owner=$(owner_of "$datadir"); _mode=$(mode_of "$datadir")
         if mv "$datadir" "$_old"; then
@@ -517,8 +954,13 @@ if [ "$erase" = 1 ]; then
             fail "could not rename $datadir"
             exit 1
         fi
-        # an empty one in its place, as the old one was; the server (or the
+        # an empty one in its place, the server's own account's (not as the
+        # old one was, which may be why it did not start); the server (or the
         # installer) makes its system tables there when it starts
+        if _su=$(fresh_server_user); then
+            _owner=$_su:$(id -gn "$_su")
+            _mode=750
+        fi
         mkdir "$datadir" && chown "$_owner" "$datadir" && chmod "$_mode" "$datadir"
         command -v restorecon >/dev/null 2>&1 && restorecon "$datadir" 2>/dev/null
     fi
@@ -540,6 +982,10 @@ if [ "$erase" = 1 ]; then
                 && ok "moved their settings left in /usr/local/etc/mysql to $fresh_dir/moved" \
                 && fresh_note "moved/usr/local/etc/mysql: was /usr/local/etc/mysql, the removed server's settings"
         fi
+    else
+        # the same server again: without its settings, and seen to start
+        fresh_settings_aside || exit 1
+        fresh_prove_server || exit 1
     fi
 fi
 [ "$server_started" = 1 ] && [ "$erase" = 0 ] && fresh_server stop >/dev/null 2>&1

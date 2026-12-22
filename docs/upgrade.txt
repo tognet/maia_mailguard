@@ -662,6 +662,38 @@ installs mysql84-server; on Debian and Ubuntu with apt-get purge, and the
 installer then installs mariadb-server. To have the old data back: stop the server, move the new
 data folder away and rename the old one back.
 
+A server that cannot be used may still run, or keep being restarted:
+mysqld_safe restarts one that crashes, as one with damaged data may do
+each time it starts. --fresh stops it whatever it takes: as the system
+stops it; then what restarts it (mysqld_safe, mariadbd-safe); then the
+server by signal, as found by its program and by its files open in the data
+folder (SIGTERM, a clean shutdown; after a minute SIGKILL). A server in a
+FreeBSD jail or a Linux container is not touched. Its socket files, and
+MySQL 8's lock files beside them, are removed. The new data folder is the
+server's own account's (mysql, or _mysql on OpenBSD), mode 750, whatever
+the old one was.
+
+For the same server again (no packages removed), its settings move aside to
+the backup folder too, with the packages' own put back. On Linux,
+/etc/mysql, /etc/my.cnf and /etc/my.cnf.d, and the packages that have them
+are reinstalled for theirs. On FreeBSD, /usr/local/etc/mysql (or rc.conf's
+mysql_confdir), /etc/my.cnf and /etc/mysql, and the packages' own files and
+folders go back: for MySQL 8.4 my.cnf.sample and the keyring folder, as pkg
+makes no my.cnf for it. On OpenBSD /etc/my.cnf, and on NetBSD
+/usr/pkg/etc/my.cnf, become the package's example. A setting that stopped
+the old server would stop the new one, and MariaDB's, left on a host that
+has MySQL 8.4 now, are settings it does not know. They stay where the data
+folder is not the system's own, which only they may give, or (Linux) where
+no package has them; so does an option file rc.conf names (mysql_optfile).
+Then the server is started once on the new, empty data folder, to see now
+that it does, and stopped again. A folder its settings put its socket in
+is made first where missing: FreeBSD's MariaDB packages use /var/run/mysql,
+which their rc.d script makes, MySQL's /tmp, and MySQL 8.4's script makes
+none. If it does not start even so, what stops it
+is not its data: the install stops there, with the end of its log. When
+--fresh lists the server, it says too when its program does not run at all
+(a package to reinstall first) or the disk is nearly full.
+
 Unattended, --fresh or MAIA_INSTALL_FRESH=1 stands for typing "fresh",
 MAIA_INSTALL_FRESH_DBSERVER=erase for "erase all databases" (without it,
 that case stops having changed nothing), and MAIA_INSTALL_FRESH_DUMP=1 asks
