@@ -1,13 +1,13 @@
 #!/bin/sh
 # frontend/found.sh: Maia Mailguard is on this host already. Shows what was
-# found here (upgrade/maia-upgrade.sh --what: the mail server, the scanner,
+# found here (upgrade/maia-upgrade.sh --show-roles: the mail server, the scanner,
 # the web interface, the database and the maintenance jobs), and asks what
 # the installer is here for. Prints the answer:
 #
 #   upgrade   upgrade what is here (upgrade/maia-upgrade.sh, which shows it
 #             again in detail and lets each part be corrected)
-#   fresh     start over: what is here is moved aside, and Maia installed
-#             as on a new host (the installer's --fresh)
+#   rescue    start over: what is here is moved aside, and Maia installed
+#             as on a new host (the installer's --rescue)
 #
 # and leaves, with status 1, for the third answer: nothing changes.
 # Run by upgrade_if_installed (installer-lib.sh) for an install that is not
@@ -16,7 +16,7 @@
 
 . ./frontend/ui.sh
 
-found=$(sh ./upgrade/maia-upgrade.sh --what 2>/dev/null)
+found=$(sh ./upgrade/maia-upgrade.sh --show-roles 2>/dev/null)
 [ -n "$found" ] || found="  (what it has could not be listed: the upgrade shows it)"
 
 do=$(ui_menu "Maia Mailguard is on this host already" "This is what was found here:
@@ -25,7 +25,7 @@ $found
 
 Is that right? An upgrade keeps these parts and this host's configuration as they are. It shows this again, with its reasons, before it changes anything, and each part can be corrected there." upgrade \
     upgrade "Upgrade what is here" \
-    fresh "Start over: move it aside, and install as on a new host" \
+    rescue "Start over: move it aside, and install as on a new host" \
     quit "Leave: change nothing") || leave
 [ "$do" = quit ] && leave
 if [ "$mode" = menus ]; then

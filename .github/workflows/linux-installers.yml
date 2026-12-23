@@ -33,7 +33,7 @@ name: linux-installers
 # "upgrade-legacy" job does the same from an install laid out as before
 # 1.05: tests/linux/legacy-upgrade-and-test.sh.
 #
-# An installer's --fresh is tested by fresh.yml.
+# An installer's --rescue is tested by rescue.yml.
 #
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one

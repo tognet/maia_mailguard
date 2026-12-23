@@ -13,6 +13,10 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 # The packages it installs: linux/packages/almalinux-10.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/almalinux-10.sh"

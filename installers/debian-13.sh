@@ -13,6 +13,10 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 # The packages it installs: linux/packages/debian-13.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-13.sh"
@@ -222,7 +226,7 @@ if [ $DB_INST -eq 1 ]; then
   echo "creating maia database..."
   # suppress dialog boxes during mysql install -
   # max_allowed_packet: rows as large as the messages maiad keeps
-  # (installer-lib.sh). A data folder made new by --fresh (upgrade/fresh.sh)
+  # (installer-lib.sh). A data folder made new by --rescue (upgrade/rescue.sh)
   # gets its system tables, which the package makes only when installed.
   apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"  \
   mariadb-server && \

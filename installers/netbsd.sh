@@ -28,6 +28,10 @@ if [ "$(uname)" != NetBSD ] || [ ! -f netbsd/scripts/installer-lib.sh ]; then
 fi
 . ./netbsd/scripts/installer-lib.sh
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 stage "Maia Mailguard: the installer for NetBSD"
 
 if [ "$(id -u)" != 0 ]; then

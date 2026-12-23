@@ -14,28 +14,56 @@
 # attention stops the install instead of waiting for Enter (see
 # docs/linux-unattended-install.txt, docs/freebsd-unattended-install.txt,
 # docs/README-openbsd.txt and docs/README-netbsd.txt).
-UNATTENDED=${MAIA_INSTALL_UNATTENDED:-0}
-
+#
+# installer_modes: the unattended mode and the colours, from the
+# environment: here, and again once the options are read, which may set
+# either (installer_options, below).
+#
 # Colours, on a terminal only: not when the output goes to a file or a pipe,
 # not in an unattended install, and not with NO_COLOR set (https://no-color.org)
 # or TERM=dumb. ./install sets MAIA_COLOR=1 when it shows the output on a
 # terminal while it also keeps it in install.log (with the colours taken out).
-if { [ -t 1 ] || [ "${MAIA_COLOR:-}" = 1 ]; } && [ "$UNATTENDED" != "1" ] \
-   && [ -z "${NO_COLOR:-}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != "dumb" ]; then
-  c_bold=$(printf '\033[1m')
-  c_stage=$(printf '\033[1;36m')
-  c_ok=$(printf '\033[1;32m')
-  c_warn=$(printf '\033[1;33m')
-  c_fail=$(printf '\033[1;31m')
-  c_off=$(printf '\033[0m')
-else
-  c_bold=''
-  c_stage=''
-  c_ok=''
-  c_warn=''
-  c_fail=''
-  c_off=''
-fi
+installer_modes() {
+  UNATTENDED=${MAIA_INSTALL_UNATTENDED:-0}
+  if { [ -t 1 ] || [ "${MAIA_COLOR:-}" = 1 ]; } && [ "$UNATTENDED" != "1" ] \
+     && [ -z "${NO_COLOR:-}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+    c_bold=$(printf '\033[1m')
+    c_stage=$(printf '\033[1;36m')
+    c_ok=$(printf '\033[1;32m')
+    c_warn=$(printf '\033[1;33m')
+    c_fail=$(printf '\033[1;31m')
+    c_off=$(printf '\033[0m')
+  else
+    c_bold=''
+    c_stage=''
+    c_ok=''
+    c_warn=''
+    c_fail=''
+    c_off=''
+  fi
+}
+installer_modes
+
+# installer_options ARGS: an installer's options, which are ./install's
+# (frontend/options.sh; ./install --help lists them): read first, before
+# anything is shown. The settings among them are in the environment from
+# here on. --help, --show-roles and --cron are done here, and the installer
+# ends; -n is ./install's alone. --rescue is upgrade_if_installed's.
+options_done=0
+installer_options() {
+  . ./frontend/options.sh
+  options_read "$@" || exit 2
+  options_done=1
+  installer_modes
+  case "$opt_do" in
+  help) options_help; exit 0 ;;
+  which)
+    echo "-n is ./install's, which says which installer a system gets: this is $0" >&2
+    exit 2
+    ;;
+  show-roles | cron) options_do; exit $? ;;
+  esac
+}
 
 # stage TEXT: a heading for the next part of the install
 stage() {
@@ -1848,37 +1876,31 @@ menus_offer() {
 # docs/upgrade.txt), and the installer ends there. The upgrade installs what
 # is missing with this installer's package lines (MAIA_INSTALLER).
 #
-# The installer's one option, --fresh (or MAIA_INSTALL_FRESH=1), starts over
-# instead: what Maia has here is moved aside and its database cleared, once
-# that is confirmed (maia-upgrade.sh --fresh, upgrade/fresh.sh), and the
-# installer goes on as on a new host.
+# With --rescue (or MAIA_INSTALL_RESCUE=1), it starts over instead: what
+# Maia has here is moved aside and its database cleared, once that is
+# confirmed (maia-upgrade.sh --rescue, upgrade/rescue.sh), and the installer
+# goes on as on a new host. The options are read by installer_options, which
+# an installer calls first.
 upgrade_if_installed() {
-  _fresh=${MAIA_INSTALL_FRESH:-0}
-  for _a in "$@"; do
-    case "$_a" in
-    --fresh) _fresh=1 ;;
-    *)
-      fail "unknown option: $_a (the installer's only option is --fresh, see docs/upgrade.txt)"
-      exit 2
-      ;;
-    esac
-  done
+  # (an installer that did not read its options first: now)
+  [ "$options_done" = 1 ] || installer_options "$@"
+  _rescue=${MAIA_INSTALL_RESCUE:-0}
   menus_offer
-  if [ "$_fresh" = 1 ]; then
-    sh ./upgrade/maia-upgrade.sh --fresh || exit 1
+  if [ "$_rescue" = 1 ]; then
+    sh ./upgrade/maia-upgrade.sh --rescue || exit 1
     return 0
   fi
   echo "Looking at what is on this host already: a moment..."
   if sh ./upgrade/maia-upgrade.sh --installed; then
     if [ "$UNATTENDED" = 1 ]; then
-      echo "(To start over instead, as on a new host, run this installer with --fresh:"
+      echo "(To start over instead, as on a new host, run this installer with --rescue:"
       echo "see \"Starting over\" in docs/upgrade.txt.)"
     else
       # what was found here, and what the installer is here for: upgrade it,
       # start over, or leave (frontend/found.sh)
       _do=$(sh ./frontend/found.sh) || exit 1
-      if [ "$_do" = fresh ]; then
-        sh ./upgrade/maia-upgrade.sh --fresh || exit 1
+      if [ "$_do" = rescue ]; then
+        sh ./upgrade/maia-upgrade.sh --rescue || exit 1
         return 0
       fi
     fi
@@ -1952,7 +1974,7 @@ db_conflict_remove() {
   fi || { cat /tmp/maia-db-conflict.log; return 1; }
 }
 # db_conflict_check: the installer stops, before it changes anything, when
-# such a package is installed (without --fresh, which clears them once
+# such a package is installed (without --rescue, which clears them once
 # confirmed). FreeBSD's installers ask first; Debian's and Ubuntu's once
 # installer.tmpl is written.
 db_conflict_check() {
@@ -1976,7 +1998,7 @@ db_conflict_check() {
     fi
     db_conflict_removal $_c | sed 's/^/    /'
     echo "Nothing has been changed. To go on:"
-    echo "  - run this installer again with --fresh: it lists the databases there and,"
+    echo "  - run this installer again with --rescue: it lists the databases there and,"
     echo "    once you type \"erase all databases\", moves the server's data aside,"
     echo "    removes these packages$_server;"
     echo "  - or dump what you need, remove them yourself, and run this installer again;"

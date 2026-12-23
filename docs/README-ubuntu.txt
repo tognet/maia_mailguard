@@ -139,7 +139,7 @@ SpamAssassin itself.
   account maia, with the tables from files/maia-mysql-linux.sql. On a host
   with MySQL's server (Ubuntu's mysql-server) or Percona's, which apt-get
   would remove to install MariaDB's, the installer stops before it changes
-  anything; --fresh can replace it, once you type "erase all databases"
+  anything; --rescue can replace it, once you type "erase all databases"
   ("Starting over" in docs/upgrade.txt).
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
@@ -192,7 +192,7 @@ sets them up: Maia's scripts in the crontab of the maia account
 each night, which restarts maiad when it fetched new rules. The weekly
 reminder mail is there too, commented out. A crontab that runs Maia's
 scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
-move the jobs to another host later, run sh upgrade/maia-upgrade.sh --cron
+move the jobs to another host later, run ./install --cron
 there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
 each does.
 Where the system has no cron (a container image), the installer installs

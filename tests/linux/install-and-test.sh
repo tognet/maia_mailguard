@@ -959,11 +959,30 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     done
     # setting them up again adds nothing
     before=$(crontab -u "$daemon_user" -l 2>/dev/null | grep -c 'begin_maia_cron')
-    sh upgrade/maia-upgrade.sh --cron >/tmp/cron-again.log 2>&1
+    sh ./install --cron >/tmp/cron-again.log 2>&1
     [ "$before" = 1 ] && [ "$(crontab -u "$daemon_user" -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
         && grep -q 'left as it is' /tmp/cron-again.log \
-        && ok "maia-upgrade.sh --cron finds them there, and leaves the crontab as it is" \
-        || { fail "maia-upgrade.sh --cron changed the crontab, or stopped:"; tail -n 5 /tmp/cron-again.log; }
+        && ok "./install --cron finds them there, asks nothing, and leaves the crontab as it is" \
+        || { fail "./install --cron changed the crontab, or stopped:"; tail -n 5 /tmp/cron-again.log; }
+    cron_acct="$daemon_user"
+    # with the jobs out of the crontab: ./install --cron shows them, says
+    # that one host only runs them, and asks. Enter is no, and changes
+    # nothing; y sets them up again.
+    crontab -u "$cron_acct" -l 2>/dev/null | sed '/^# begin_maia_cron/,/^# end_maia_cron/d' >/tmp/cron-without
+    crontab -u "$cron_acct" /tmp/cron-without
+    printf '\n' | sh ./install --cron >/tmp/cron-no.log 2>&1
+    status=$?
+    [ "$status" = 1 ] && [ "$(crontab -u "$cron_acct" -l 2>/dev/null | grep -c 'begin_maia_cron')" = 0 ] \
+        && grep -q 'ONE host' /tmp/cron-no.log && grep -q 'twice' /tmp/cron-no.log \
+        && grep -q 'send-quarantine-digests.pl' /tmp/cron-no.log && grep -q 'process-quarantine.pl' /tmp/cron-no.log \
+        && grep -q 'Nothing was changed' /tmp/cron-no.log \
+        && ok "./install --cron names the jobs, says one host only runs them, and asks: Enter changes nothing" \
+        || { fail "./install --cron, answered with Enter (status $status):"; cat /tmp/cron-no.log; }
+    printf 'y\n' | sh ./install --cron >/tmp/cron-yes.log 2>&1
+    status=$?
+    [ "$status" = 0 ] && [ "$(crontab -u "$cron_acct" -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+        && ok "answered y, it sets them up" \
+        || { fail "./install --cron, answered y (status $status):"; cat /tmp/cron-yes.log; }
 fi
 
 note "warnings"

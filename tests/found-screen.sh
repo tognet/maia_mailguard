@@ -1,7 +1,7 @@
 #!/bin/sh
 # found-screen.sh: on a host that has Maia Mailguard, what the installer
 # shows someone at a terminal before it does anything (frontend/found.sh):
-# the five parts as upgrade/maia-upgrade.sh --what finds them, and the three
+# the five parts as upgrade/maia-upgrade.sh --show-roles finds them, and the three
 # answers. Asked as plain text, with the answers on standard input. It
 # changes nothing: the answer given to the installer itself is "leave".
 #
@@ -19,15 +19,15 @@ before=$(backups)
 cp installer.tmpl /tmp/found-installer.tmpl 2>/dev/null || : >/tmp/found-installer.tmpl
 
 # 1. the parts, as found
-sh upgrade/maia-upgrade.sh --what >/tmp/what.out 2>/tmp/what.err
+sh upgrade/maia-upgrade.sh --show-roles >/tmp/what.out 2>/tmp/what.err
 status=$?
 cat /tmp/what.out
 rows=$(grep -c -e '^  mail server (mx)  *[a-z]' -e '^  scanner (scan)  *[a-z]' -e '^  web interface  *[a-z]' \
     -e '^  database  *[a-z]' -e '^  maintenance (cron)  *[a-z]' /tmp/what.out)
 if [ "$status" = 0 ] && [ "$rows" = 5 ]; then
-    ok "maia-upgrade.sh --what lists the five parts, and nothing else is asked or said"
+    ok "maia-upgrade.sh --show-roles lists the five parts, and nothing else is asked or said"
 else
-    fail "maia-upgrade.sh --what (status $status) lists $rows of the five parts"
+    fail "maia-upgrade.sh --show-roles (status $status) lists $rows of the five parts"
     cat /tmp/what.err
 fi
 grep -q '^  scanner (scan)  *in use' /tmp/what.out && grep -q '^  web interface  *in use' /tmp/what.out \
@@ -36,6 +36,16 @@ grep -q '^  database  *here: ' /tmp/what.out && ok "the database is here" || fai
 if grep -q dormant /tmp/what.out; then
     grep -q '^  (dormant: ' /tmp/what.out && ok "a dormant part is explained" || fail "a dormant part is not explained"
 fi
+# (./install --show-roles is the same list, under a line that says what it
+# is; --showroles too, and an installer run by itself)
+for how in "sh ./install --show-roles" "sh ./install --showroles" "$run $installer --show-roles"; do
+    $how >/tmp/roles.out 2>&1
+    status=$?
+    [ "$status" = 0 ] && grep -q '^The roles found on this host:' /tmp/roles.out \
+        && [ "$(grep -c -f /tmp/what.out -x -F /tmp/roles.out)" -ge 5 ] && ! grep -q '==>' /tmp/roles.out \
+        && ok "$how shows them, and no more" \
+        || { fail "$how (status $status):"; cat /tmp/roles.out; }
+done
 
 # 2. the three answers; Enter alone is the first; another word is asked
 #    again, and the end of the answers leaves
@@ -50,7 +60,7 @@ answer_is() {
     fi
 }
 answer_is 1 upgrade 0
-answer_is 2 fresh 0
+answer_is 2 rescue 0
 answer_is "" upgrade 0
 answer_is nonsense "" 1
 answer_is 3 "" 1

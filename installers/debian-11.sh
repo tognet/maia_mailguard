@@ -13,6 +13,10 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 # The packages it installs: linux/packages/debian-11.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-11.sh"
@@ -225,7 +229,7 @@ if [ $DB_INST -eq 1 ]; then
   echo "creating maia database..."
   # suppress dialog boxes during mysql install -
   apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" mariadb-server
-  # a data folder made new by --fresh (upgrade/fresh.sh): its system tables,
+  # a data folder made new by --rescue (upgrade/rescue.sh): its system tables,
   # which the package makes only when it is installed (what it says is shown
   # only if it fails: it warns of settings Debian's my.cnf has for later)
   if [ ! -d /var/lib/mysql/mysql ]; then

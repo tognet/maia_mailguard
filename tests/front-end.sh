@@ -393,4 +393,72 @@ ASK
     cd "$work" || exit 2
 fi
 
+# 14. The options, of ./install and of an installer run by itself
+#     (frontend/options.sh): the help, which shows nothing else and changes
+#     nothing; an option that cannot be used stops before anything is done;
+#     and the options that are settings set what their environment variables
+#     do.
+cd "$tree" || exit 2
+this=$(sh ./install -n 2>/dev/null | sed -n 's/^  sh \(installers\/.*\)$/\1/p')
+sh ./install --help >"$work/help" 2>&1
+status=$?
+[ "$status" = 0 ] && head -n 1 "$work/help" | grep -q '^usage: ./install' \
+    && grep -q -e '--text ' "$work/help" && grep -q -e '--menus=NAME' "$work/help" && grep -q -e '--no-color' "$work/help" \
+    && grep -q -e '--unattended' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" \
+    && grep -q -e '--rescue ' "$work/help" && grep -q 'ONE host' "$work/help" && grep -q 'the word "rescue" is typed' "$work/help" \
+    && ok "./install --help lists the options, and says what --cron and --rescue do" \
+    || { fail "./install --help (status $status):"; cat "$work/help"; }
+sh ./install -h >"$work/help-h" 2>&1
+cmp -s "$work/help" "$work/help-h" && ok "-h is --help" || fail "./install -h does not show what --help shows"
+if [ -n "$this" ]; then
+    case "$(head -n 1 "$this")" in *bash*) run=bash ;; *) run=sh ;; esac
+    $run "$this" --help >"$work/help-installer" 2>&1
+    cmp -s "$work/help" "$work/help-installer" && ok "$this --help shows the same, and nothing else" \
+        || { fail "$this --help differs from ./install --help:"; head -n 5 "$work/help-installer"; }
+    $run "$this" --no-such-option >"$work/out" 2>&1
+    status=$?
+    [ "$status" = 2 ] && grep -q 'unknown option: --no-such-option' "$work/out" && ! grep -q '==>' "$work/out" \
+        && ok "$this with an option it does not know stops at once, status 2" \
+        || { fail "$this --no-such-option (status $status):"; cat "$work/out"; }
+    $run "$this" -n >"$work/out" 2>&1
+    [ "$?" = 2 ] && grep -q "is ./install's" "$work/out" && ok "-n is ./install's alone: an installer says so" \
+        || { fail "$this -n:"; cat "$work/out"; }
+else
+    echo "skip - an installer's own options: there is no installer here for this system"
+fi
+sh ./install --no-such-option >"$work/out" 2>&1
+status=$?
+[ "$status" = 2 ] && grep -q 'unknown option: --no-such-option' "$work/out" && grep -q -e '--help lists them' "$work/out" \
+    && ok "./install with an option it does not know stops at once, status 2, and names --help" \
+    || { fail "./install --no-such-option (status $status):"; cat "$work/out"; }
+sh ./install --menus=vim >"$work/out" 2>&1
+[ "$?" = 2 ] && grep -q 'takes whiptail, dialog, bsddialog or cui' "$work/out" \
+    && ok "--menus takes the four programs' names only" || { fail "./install --menus=vim:"; cat "$work/out"; }
+got=$(sh -c 'unset MAIA_INSTALL_PLAIN MAIA_INSTALL_MENUS NO_COLOR MAIA_INSTALL_UNATTENDED MAIA_INSTALL_RESCUE
+           MAIA_COLOR=1; export MAIA_COLOR
+           . ./frontend/options.sh; options_read --text --menus=dialog --no-color --unattended --rescue || exit 9
+           sh -c "echo \$MAIA_INSTALL_PLAIN \$MAIA_INSTALL_MENUS \$NO_COLOR \$MAIA_INSTALL_UNATTENDED \$MAIA_INSTALL_RESCUE \${MAIA_COLOR:-none}"; echo "$opt_do"' 2>&1)
+[ "$got" = "1 dialog 1 1 1 none
+install" ] && ok "--text, --menus=, --no-color, --unattended and --rescue set what their environment variables do, for what the installer runs too" \
+    || fail "the options that are settings gave: $got"
+got=$(sh -c '. ./frontend/options.sh
+    for o in --show-roles --showroles --cron "--cron --show-roles" "--rescue --cron -h" "-n --cron" ""; do
+        options_read $o >/dev/null 2>&1; printf "%s " "$opt_do"
+    done')
+[ "$got" = "show-roles show-roles cron show-roles help which install " ] \
+    && ok "--show-roles (and --showroles), --cron, -n and the help are one thing to do each, the one that changes least first" \
+    || fail "what the options ask to be done: $got"
+got=$(TERM=xterm MAIA_COLOR=1 sh -c ". ./$os/scripts/installer-lib.sh; installer_options --unattended --no-color; echo \"\$UNATTENDED/\$c_stage/\"" 2>&1)
+[ "$got" = "1//" ] && ok "an installer has them before it shows anything: unattended, and without colour" \
+    || fail "installer_options --unattended --no-color gave: $got"
+if sh upgrade/maia-upgrade.sh --installed >/dev/null 2>&1; then
+    echo "skip - ./install --show-roles on a host without Maia Mailguard: this one has it (tests/found-screen.sh)"
+else
+    sh ./install --show-roles >"$work/out" 2>&1
+    [ "$?" = 0 ] && grep -q 'No Maia Mailguard was found on this host' "$work/out" && [ "$(wc -l <"$work/out")" -eq 1 ] \
+        && ok "./install --show-roles on a host without Maia Mailguard says so, and no more" \
+        || { fail "./install --show-roles without Maia Mailguard:"; cat "$work/out"; }
+fi
+cd "$work" || exit 2
+
 exit $failed

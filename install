@@ -4,25 +4,31 @@
 # host already, the installer upgrades it instead (upgrade/maia-upgrade.sh,
 # see docs/upgrade.txt).
 #
-#   ./install          runs the installer for this system
-#   ./install --fresh  runs it with --fresh: starts over instead of upgrading
-#                      what is installed here (see docs/upgrade.txt)
-#   ./install -n       only says which installer that is
+#   ./install            runs the installer for this system
+#   ./install --help     lists the options: plain text or menus, an
+#                        unattended install, the roles found on this host,
+#                        the maintenance jobs, and --rescue, which starts
+#                        over instead of upgrading what is installed here
+#   ./install -n         only says which installer that is
+#
+# The options are read in frontend/options.sh, for the installers too:
+# they take the same ones, and ./install hands them on.
 #
 # The installer is installers/ID.sh or installers/ID-VERSION.sh, from ID and
 # the major version in /etc/os-release (debian-13.sh, freebsd-15.sh,
 # arch.sh), or from uname on a system without that file. An unattended
-# install (MAIA_INSTALL_UNATTENDED=1, with installer.tmpl) goes through it
-# the same way.
+# install (--unattended or MAIA_INSTALL_UNATTENDED=1, with installer.tmpl)
+# goes through it the same way.
 
 cd "$(dirname "$0")" || exit 1
 
-fresh=
-case "${1:-}" in
--n) only_say=1 ;;
-"") only_say=0 ;;
---fresh) only_say=0; fresh=--fresh ;;
-*) echo "usage: ./install [-n | --fresh]" >&2; exit 2 ;;
+. ./frontend/options.sh
+options_read "$@" || exit 2
+case "$opt_do" in
+help) options_help; exit 0 ;;
+show-roles | cron) options_do; exit $? ;;
+which) only_say=1 ;;
+*) only_say=0 ;;
 esac
 
 # this system
@@ -68,7 +74,7 @@ if [ "$only_say" = 1 ]; then
     exit 0
 fi
 
-echo "This system is $name: running $installer${fresh:+ $fresh}"
+echo "This system is $name: running $installer${*:+ $*}"
 echo "(all it shows is kept in install.log too)"
 echo
 
@@ -83,7 +89,7 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
 fi
 work=$(mktemp -d) || exit 1
 trap ':' INT
-{ sh "$installer" $fresh 2>&1; echo $? >"$work/status"; } | tee "$work/log"
+{ sh "$installer" "$@" 2>&1; echo $? >"$work/status"; } | tee "$work/log"
 trap - INT
 status=$(cat "$work/status" 2>/dev/null)
 esc=$(printf '\033')

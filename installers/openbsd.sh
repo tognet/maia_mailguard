@@ -27,6 +27,10 @@ if [ "$(uname)" != OpenBSD ] || [ ! -f openbsd/scripts/installer-lib.sh ]; then
 fi
 . ./openbsd/scripts/installer-lib.sh
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 stage "Maia Mailguard: the installer for OpenBSD"
 
 if [ "$(id -u)" != 0 ]; then

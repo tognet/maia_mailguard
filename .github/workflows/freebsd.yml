@@ -13,7 +13,7 @@ name: freebsd
 # checks the result. See tests/freebsd/upgrade-and-test.sh. The
 # "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
 # FreeBSD package: tests/freebsd/package-upgrade-and-test.sh. The
-# installer's --fresh is tested by fresh.yml. The "install-pgsql" job
+# installer's --rescue is tested by rescue.yml. The "install-pgsql" job
 # installs on FreeBSD 15 with Maia's database on a PostgreSQL server, which
 # the test sets up and the installer reaches as one on another server
 # (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh). Where filtered
