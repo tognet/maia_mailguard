@@ -193,4 +193,76 @@ parts_of() {
     && ok "PARTS=web cron has Maia's scripts; PARTS=web has not" \
     || fail "PARTS=web cron: $(parts_of 'PARTS=web cron\n'); PARTS=web: $(parts_of 'PARTS=web\n')"
 
+# 11. On a terminal that could show menus, with no program for them
+#     (MAIA_INSTALL_MENUS=none: as if there were none), frontend/menus.sh
+#     says so between lines of stars, in colour unless NO_COLOR is set, and
+#     offers to install the package. Its status says how the questions come
+#     from there on. Needs python3, for a terminal of the test's own.
+python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v -e config -e '-' | head -n 1)
+esc=$(printf '\033')
+if [ -z "$python" ]; then
+    echo "skip - the offer of menus on a terminal: python3 is not here"
+else
+    cd "$tree" || exit 2
+    typed() { "$python" tests/on-terminal.py "$1" "$2" >"$work/out" 2>&1; status=$?; }
+    case "$os" in
+    freebsd)
+        # (bsddialog is the base system's: no package to offer)
+        typed "" "MAIA_INSTALL_MENUS=none sh frontend/menus.sh"
+        [ "$status" = 3 ] && grep -q "part of FreeBSD's base system" "$work/out" && grep -q -F '***' "$work/out" \
+            && ok "FreeBSD without bsddialog: said between stars, and the questions come as plain text" \
+            || { fail "FreeBSD without bsddialog (status $status):"; cat "$work/out"; }
+        ;;
+    *)
+        typed "2" "MAIA_INSTALL_MENUS=none sh frontend/menus.sh"
+        [ "$status" = 3 ] && grep -q -F '************' "$work/out" && grep -q 'For menus:' "$work/out" \
+            && grep -q 'Install .* now, and go on with menus' "$work/out" && grep -q "$esc\[1;33m" "$work/out" \
+            && ok "no program for menus: said between stars and in colour, with the offer; plain text is status 3" \
+            || { fail "the offer of menus, answered plain text (status $status):"; cat -v "$work/out"; }
+        typed "2" "NO_COLOR=1 MAIA_INSTALL_MENUS=none sh frontend/menus.sh"
+        [ "$status" = 3 ] && grep -q -F '************' "$work/out" && ! grep -q "$esc" "$work/out" \
+            && ok "with NO_COLOR, the stars and no colour" || { fail "NO_COLOR (status $status):"; cat -v "$work/out"; }
+        typed "3" "MAIA_INSTALL_MENUS=none sh frontend/menus.sh"
+        [ "$status" = 1 ] && grep -q 'nothing was installed, and nothing changed' "$work/out" \
+            && ok "answered leave: the installer is left, status 1" \
+            || { fail "the offer of menus, answered leave (status $status):"; cat -v "$work/out"; }
+        typed "x|2" "MAIA_INSTALL_MENUS=none sh frontend/menus.sh"
+        [ "$status" = 3 ] && grep -q 'Please give one of the numbers' "$work/out" \
+            && ok "another answer is asked again" || { fail "another answer (status $status):"; cat -v "$work/out"; }
+        # the installer's side of it (menus_offer): plain text from there on
+        typed "2" "MAIA_INSTALL_UNATTENDED=0 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo plain=\${MAIA_INSTALL_PLAIN:-0}'"
+        grep -q '^plain=1' "$work/out" && ok "answered plain text: the installer asks as plain text from there on" \
+            || { fail "menus_offer, answered plain text:"; cat -v "$work/out"; }
+        typed "" "MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo done'"
+        grep -q '^done' "$work/out" && ! grep -q -F '***' "$work/out" && ok "an unattended install is not offered menus" \
+            || { fail "menus_offer, unattended:"; cat -v "$work/out"; }
+        ;;
+    esac
+    # answered install, on Debian and Ubuntu, with an apt-get of the test's
+    # that brings a whiptail: status 4, and the package's name for the
+    # installer's last word if it is left
+    if [ "$os" = linux ] && grep -q -i -e debian -e ubuntu /etc/os-release 2>/dev/null; then
+        mkdir -p "$work/bin"
+        printf '#!/bin/sh\necho "apt-get $*" >"%s/apt-get.ran"\nprintf "#!/bin/sh\\nexit 0\\n" >"%s/bin/whiptail"\nchmod 755 "%s/bin/whiptail"\n' \
+            "$work" "$work" "$work" >"$work/bin/apt-get"
+        chmod 755 "$work/bin/apt-get"
+        typed "1" "PATH=$work/bin:\$PATH MAIA_INSTALL_UNATTENDED=0 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo added=\${MAIA_INSTALL_MENUS_ADDED:-} plain=\${MAIA_INSTALL_PLAIN:-0}'"
+        grep -q '^added=whiptail plain=0' "$work/out" && grep -q 'install -y whiptail' "$work/apt-get.ran" 2>/dev/null \
+            && grep -q 'the questions come as menus' "$work/out" \
+            && ok "answered install: the package is installed, and the questions come as menus" \
+            || { fail "the offer of menus, answered install:"; cat -v "$work/out"; cat "$work/apt-get.ran" 2>&1; }
+        rm -f "$work/bin/whiptail"
+        printf '#!/bin/sh\nexit 1\n' >"$work/bin/apt-get"
+        typed "1" "PATH=$work/bin:\$PATH MAIA_INSTALL_UNATTENDED=0 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo added=\${MAIA_INSTALL_MENUS_ADDED:-} plain=\${MAIA_INSTALL_PLAIN:-0}'"
+        grep -q '^added= plain=1' "$work/out" && grep -q 'could not be installed' "$work/out" \
+            && ok "a package that cannot be installed: said, and the questions come as plain text" \
+            || { fail "the offer of menus, the install failing:"; cat -v "$work/out"; }
+    fi
+    # with the answers on standard input, nothing is offered
+    MAIA_INSTALL_MENUS=none sh frontend/menus.sh </dev/null >"$work/out" 2>&1
+    [ "$?" = 0 ] && [ ! -s "$work/out" ] && ok "with the answers on standard input, menus are not offered" \
+        || { fail "frontend/menus.sh without a terminal:"; cat "$work/out"; }
+    cd "$work" || exit 2
+fi
+
 exit $failed
