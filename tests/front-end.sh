@@ -246,8 +246,8 @@ else
         printf '#!/bin/sh\necho "apt-get $*" >"%s/apt-get.ran"\nprintf "#!/bin/sh\\nexit 0\\n" >"%s/bin/whiptail"\nchmod 755 "%s/bin/whiptail"\n' \
             "$work" "$work" "$work" >"$work/bin/apt-get"
         chmod 755 "$work/bin/apt-get"
-        typed "1" "PATH=$work/bin:\$PATH MAIA_INSTALL_UNATTENDED=0 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo added=\${MAIA_INSTALL_MENUS_ADDED:-} plain=\${MAIA_INSTALL_PLAIN:-0}'"
-        grep -q '^added=whiptail plain=0' "$work/out" && grep -q 'install -y whiptail' "$work/apt-get.ran" 2>/dev/null \
+        typed "1" "PATH=$work/bin:\$PATH MAIA_INSTALL_UNATTENDED=0 MAIA_INSTALL_MENUS=none sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo added=\${MAIA_INSTALL_MENUS_ADDED:-} plain=\${MAIA_INSTALL_PLAIN:-0} menus=\${MAIA_INSTALL_MENUS:-any}'"
+        grep -q '^added=whiptail plain=0 menus=any' "$work/out" && grep -q 'install -y whiptail' "$work/apt-get.ran" 2>/dev/null \
             && grep -q 'the questions come as menus' "$work/out" \
             && ok "answered install: the package is installed, and the questions come as menus" \
             || { fail "the offer of menus, answered install:"; cat -v "$work/out"; cat "$work/apt-get.ran" 2>&1; }
