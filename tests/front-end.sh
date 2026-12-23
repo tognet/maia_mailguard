@@ -393,6 +393,8 @@ ASK
     cd "$work" || exit 2
 fi
 
+# 15. is below, after 14.: it needs no terminal of its own for most of it.
+
 # 14. The options, of ./install and of an installer run by itself
 #     (frontend/options.sh): the help, which shows nothing else and changes
 #     nothing; an option that cannot be used stops before anything is done;
@@ -404,7 +406,7 @@ sh ./install --help >"$work/help" 2>&1
 status=$?
 [ "$status" = 0 ] && head -n 1 "$work/help" | grep -q '^usage: ./install' \
     && grep -q -e '--text ' "$work/help" && grep -q -e '--menus=NAME' "$work/help" && grep -q -e '--no-color' "$work/help" \
-    && grep -q -e '--unattended' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" \
+    && grep -q -e '--unattended' "$work/help" && grep -q -e '--verbose' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" \
     && grep -q -e '--rescue ' "$work/help" && grep -q 'ONE host' "$work/help" && grep -q 'the word "rescue" is typed' "$work/help" \
     && ok "./install --help lists the options, and says what --cron and --rescue do" \
     || { fail "./install --help (status $status):"; cat "$work/help"; }
@@ -434,12 +436,12 @@ status=$?
 sh ./install --menus=vim >"$work/out" 2>&1
 [ "$?" = 2 ] && grep -q 'takes whiptail, dialog, bsddialog or cui' "$work/out" \
     && ok "--menus takes the four programs' names only" || { fail "./install --menus=vim:"; cat "$work/out"; }
-got=$(sh -c 'unset MAIA_INSTALL_PLAIN MAIA_INSTALL_MENUS NO_COLOR MAIA_INSTALL_UNATTENDED MAIA_INSTALL_RESCUE
+got=$(sh -c 'unset MAIA_INSTALL_PLAIN MAIA_INSTALL_MENUS NO_COLOR MAIA_INSTALL_UNATTENDED MAIA_INSTALL_RESCUE MAIA_INSTALL_VERBOSE
            MAIA_COLOR=1; export MAIA_COLOR
-           . ./frontend/options.sh; options_read --text --menus=dialog --no-color --unattended --rescue || exit 9
-           sh -c "echo \$MAIA_INSTALL_PLAIN \$MAIA_INSTALL_MENUS \$NO_COLOR \$MAIA_INSTALL_UNATTENDED \$MAIA_INSTALL_RESCUE \${MAIA_COLOR:-none}"; echo "$opt_do"' 2>&1)
-[ "$got" = "1 dialog 1 1 1 none
-install" ] && ok "--text, --menus=, --no-color, --unattended and --rescue set what their environment variables do, for what the installer runs too" \
+           . ./frontend/options.sh; options_read --text --menus=dialog --no-color --unattended --rescue --verbose || exit 9
+           sh -c "echo \$MAIA_INSTALL_PLAIN \$MAIA_INSTALL_MENUS \$NO_COLOR \$MAIA_INSTALL_UNATTENDED \$MAIA_INSTALL_RESCUE \$MAIA_INSTALL_VERBOSE \${MAIA_COLOR:-none}"; echo "$opt_do"' 2>&1)
+[ "$got" = "1 dialog 1 1 1 1 none
+install" ] && ok "--text, --menus=, --no-color, --unattended, --rescue and --verbose set what their environment variables do, for what the installer runs too" \
     || fail "the options that are settings gave: $got"
 got=$(sh -c '. ./frontend/options.sh
     for o in --show-roles --showroles --cron "--cron --show-roles" "--rescue --cron -h" "-n --cron" ""; do
@@ -458,6 +460,123 @@ else
     [ "$?" = 0 ] && grep -q 'No Maia Mailguard was found on this host' "$work/out" && [ "$(wc -l <"$work/out")" -eq 1 ] \
         && ok "./install --show-roles on a host without Maia Mailguard says so, and no more" \
         || { fail "./install --show-roles without Maia Mailguard:"; cat "$work/out"; }
+fi
+
+# 15. Long steps (quietly, cpan_modules and step_wait, in installer-lib.sh).
+#     With ./install at a terminal, a step shows one line of progress, and
+#     what it says goes to the log; its last lines are shown when it fails.
+#     Otherwise (no terminal, --verbose, unattended) it says what it says,
+#     as before. The steps here are a cpanm of the test's, and sh.
+mkdir -p "$work/steps"
+cat >"$work/steps/cpanm" <<'STUB'
+#!/bin/sh
+echo "--> Working on $1"
+sleep 2
+[ "$1" = Bad::One ] && { echo "! Installing $1 failed"; exit 1; }
+echo "Successfully installed $1"
+STUB
+chmod 755 "$work/steps/cpanm"
+cat >"$work/steps.sh" <<STEPS
+. ./$os/scripts/installer-lib.sh
+cpan_modules Good::One Bad::One Another::Good
+quietly_fine="0 1" quietly "Rules of the test" sh -c 'echo fetching; sleep 2; exit 1'
+echo "rules status \$?"
+quietly "A step that fails" sh -c 'echo its-first-line; echo its-last-line; sleep 2; exit 3' || echo "failing status \$?"
+echo "after: quietly_ok=\$quietly_ok quietly_fine=\$quietly_fine"
+STEPS
+# as they are: no terminal
+: >"$work/steps.log"
+PATH=$work/steps:$PATH MAIA_INSTALL_TTY=1 MAIA_INSTALL_LOG=$work/steps.log MAIA_INSTALL_VERBOSE=1 \
+    sh "$work/steps.sh" >"$work/out" 2>&1
+grep -q 'Successfully installed Good::One' "$work/out" && grep -q 'Installing Bad::One failed' "$work/out" \
+    && grep -q '^rules status 1' "$work/out" && grep -q '^failing status 3' "$work/out" && grep -q 'its-last-line' "$work/out" \
+    && ! grep -q 'what it said' "$work/out" "$work/steps.log" && ! grep -q ' of 3 ' "$work/out" \
+    && ok "with --verbose (MAIA_INSTALL_VERBOSE=1), the long steps say what they say, and nothing is added" \
+    || { fail "the long steps, with MAIA_INSTALL_VERBOSE=1:"; cat "$work/out"; }
+PATH=$work/steps:$PATH MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_TTY=1 MAIA_INSTALL_LOG=$work/steps.log \
+    sh "$work/steps.sh" >"$work/out" 2>&1
+grep -q 'Successfully installed Good::One' "$work/out" && ! grep -q 'what it said' "$work/out" "$work/steps.log" \
+    && ok "unattended, the same" || { fail "the long steps, unattended:"; cat "$work/out"; }
+# a step that runs behind the shell is stopped with it, and what the shell
+# did on a signal before is what it does after
+cat >"$work/behind.sh" <<BEHIND
+. ./$os/scripts/installer-lib.sh
+trap 'echo was-here' USR1
+sleep 1 &
+step_wait "A short one" \$!
+trap >"$work/traps"
+sleep 300 &
+echo \$! >"$work/behind.pid"
+step_wait "A long one" \$!
+BEHIND
+sh "$work/behind.sh" >"$work/out" 2>&1 &
+shell=$!
+i=0
+while [ ! -s "$work/behind.pid" ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
+sleep 1
+behind=$(cat "$work/behind.pid" 2>/dev/null)
+kill -TERM "$shell" 2>/dev/null
+wait "$shell"
+status=$?
+sleep 1
+[ "$status" = 130 ] && [ -n "$behind" ] && ! kill -0 "$behind" 2>/dev/null && grep -q 'was-here' "$work/traps" \
+    && ok "a step that runs behind the installer is stopped with it (status 130); the shell's own traps are kept" \
+    || { fail "step_wait, stopped (status $status, the step ${behind:-unknown} $(kill -0 "$behind" 2>/dev/null && echo still runs || echo is gone)):"; cat "$work/out" "$work/traps" 2>&1; kill "$behind" 2>/dev/null; }
+if [ -z "$python" ]; then
+    echo "skip - the line of progress on a terminal: python3 is not here"
+else
+    : >"$work/steps.log"
+    "$python" tests/on-terminal.py "" \
+        "PATH=$work/steps:\$PATH MAIA_INSTALL_TTY=1 MAIA_INSTALL_LOG=$work/steps.log; export PATH MAIA_INSTALL_TTY MAIA_INSTALL_LOG; { sh '$work/steps.sh' 2>&1; } | tee -a '$work/steps.log'" \
+        >"$work/out" 2>&1
+    grep -q 'Perl modules from CPAN: 1 of 3 (Good::One)  [-|/\\]  0:0' "$work/out" \
+        && grep -q 'Perl modules from CPAN: 3 of 3 (Another::Good)  [-|/\\]  0:0' "$work/out" \
+        && grep -q 'Rules of the test  [-|/\\]  0:0' "$work/out" \
+        && ok "at a terminal with ./install: a line of progress, counted, with a mark that turns and the time" \
+        || { fail "the line of progress:"; cat -v "$work/out"; }
+    ! grep -q 'Successfully installed' "$work/out" && ! grep -q 'fetching' "$work/out" \
+        && grep -q 'what it said ---' "$work/steps.log" && grep -q 'Successfully installed Another::Good' "$work/steps.log" \
+        && grep -q '^fetching' "$work/steps.log" && grep -q -- '--- (status 1, 0:0' "$work/steps.log" \
+        && ! grep -q '  [-|/\\]  0:0' "$work/steps.log" \
+        && ok "what the steps say is in the log, under a line that names each, and not on the terminal; the line of progress is not in the log" \
+        || { fail "the steps' output and the log:"; cat -v "$work/out"; cat "$work/steps.log"; }
+    grep -q 'Bad::One): status 1' "$work/out" && grep -q '| ! Installing Bad::One failed' "$work/out" \
+        && grep -q 'cpanm could not build Bad::One' "$work/out" \
+        && grep -q 'A step that fails: status 3' "$work/out" && grep -q '| its-last-line' "$work/out" && grep -q 'failing status 3' "$work/out" \
+        && ok "a step that fails shows the last of what it said, and its status is the command's" \
+        || { fail "a failing step:"; cat -v "$work/out"; }
+    grep -q "ok:.* Rules of the test (0:0" "$work/out" && grep -q '^rules status 1' "$work/out" \
+        && grep -q 'after: quietly_ok=1 quietly_fine=0' "$work/out" \
+        && ok "a status that is no failure for a command (sa-update's 1) is said as ok, for that step alone" \
+        || { fail "quietly_fine:"; cat -v "$work/out"; }
+    # ./install itself, with an installer of the test's for this system in
+    # a tree of the test's: it is ./install that says a terminal shows the
+    # installer, and where the log is
+    if [ -n "$this" ]; then
+        mkdir -p "$work/tree/installers"
+        cp install "$work/tree/install"
+        for d in frontend linux freebsd openbsd netbsd upgrade; do ln -s "$tree/$d" "$work/tree/$d"; done
+        cat >"$work/tree/$this" <<INSTALLER
+. ./$os/scripts/installer-lib.sh
+installer_options "\$@"
+stage "An installer of the test's"
+quietly "A long step of the test's" sh -c 'echo said-by-the-step; sleep 2'
+echo "the installer ends"
+INSTALLER
+        "$python" tests/on-terminal.py "" "cd '$work/tree' && sh ./install" >"$work/out" 2>&1
+        status=$?
+        [ "$status" = 0 ] && grep -q "A long step of the test's  [-|/\\\\]  0:0" "$work/out" && ! grep -q 'said-by-the-step' "$work/out" \
+            && grep -q "ok:.* A long step of the test's (0:0" "$work/out" \
+            && grep -q '^said-by-the-step' "$work/tree/install.log" && grep -q "^--- A long step of the test's: what it said ---" "$work/tree/install.log" \
+            && grep -q '^the installer ends' "$work/tree/install.log" && ! grep -q "$esc" "$work/tree/install.log" \
+            && ok "./install at a terminal: the step's line of progress on the terminal, what it said in install.log" \
+            || { fail "./install with a long step (status $status):"; cat -v "$work/out"; cat -v "$work/tree/install.log" 2>&1; }
+        "$python" tests/on-terminal.py "" "cd '$work/tree' && sh ./install --verbose" >"$work/out" 2>&1
+        grep -q 'said-by-the-step' "$work/out" && ! grep -q "A long step of the test's  [-|/\\\\]  0:0" "$work/out" \
+            && grep -q '^said-by-the-step' "$work/tree/install.log" \
+            && ok "./install --verbose: the step says what it says, on the terminal and in install.log" \
+            || { fail "./install --verbose with a long step:"; cat -v "$work/out"; }
+    fi
 fi
 cd "$work" || exit 2
 
