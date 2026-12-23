@@ -389,6 +389,14 @@ else
         || fail "the upgrade does not show the web interface as not here and the scanner as in use"
 fi
 
+# (maia.conf as the installer wrote it, the scripts' lock folder too on a
+# host with no maiad, is not one the site changed: no .pkgnew beside it)
+if [ "$what" != web ]; then
+    grep -q "^  $conf/maia.conf\$" /tmp/parts-upgrade.log || [ -e "$conf/maia.conf.pkgnew" ] \
+        && fail "the upgrade takes maia.conf for one the site changed, and put a .pkgnew beside it" \
+        || ok "the upgrade finds maia.conf as this version would write it"
+fi
+
 # What the installer and the upgrade warned about, each checked against
 # tests/expected-warnings.txt
 note "warnings"
