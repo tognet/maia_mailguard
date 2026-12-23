@@ -180,6 +180,9 @@ TMPL
             fail "the installer installed Maia's configuration or maiad before it stopped"
         fi
         echo "DB_LOAD_TABLES=yes" >>installer.tmpl
+        # everything but the database on this host, as the installer's
+        # questions write it: the maintenance jobs are this host's
+        echo "PARTS=mx scan web cron" >>installer.tmpl
         note "the installer, with DB_LOAD_TABLES=yes"
     else
         cat >installer.tmpl <<TMPL
@@ -666,10 +669,20 @@ if [ "$no_web" != 1 ]; then
             || { fail "apache_checks does not warn of an httpd.conf without the Include line:"; cat /tmp/apache-checks-no-includes.log; }
     fi
     if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
-        grep -q "http://[^ ]*/maia/login.php?super=register" /tmp/install.log \
+        # the address by the host's full name, and no other; how to become
+        # the administrator is the last thing the installer says, under a
+        # heading of its own
+        grep -q "http://$fqdn/maia/login.php?super=register" /tmp/install.log \
+            && grep -q "http://$fqdn/maia/admin/configtest.php" /tmp/install.log \
             && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
-            && ok "the installer names http://HOST/maia/ at its end" \
-            || fail "the installer names another address at its end"
+            && ! grep -q "http://$host/maia/" /tmp/install.log \
+            && ok "the installer names http://$fqdn/maia/ at its end, by the host's full name" \
+            || fail "the installer names another address at its end than http://$fqdn/maia/"
+        last=$(grep -n "Last step: register Maia's first administrator" /tmp/install.log | tail -n 1 | cut -d: -f1)
+        [ -n "$last" ] && sed -n "$last,\$p" /tmp/install.log | grep -q "http://$fqdn/maia/login.php?super=register" \
+            && [ "$(sed -n "$last,\$p" /tmp/install.log | grep -c .)" -le 7 ] \
+            && ok "registering the first administrator is the installer's last word, under its own heading" \
+            || { fail "registering the first administrator is not the last thing the installer says:"; tail -n 12 /tmp/install.log; }
         [ -f /usr/local/www/apache24/maia.moved/index.html ] \
             && grep -q "another site's page" /usr/local/www/apache24/maia.moved/index.html \
             && grep -q 'moved /usr/local/www/apache24/data/maia aside' /tmp/install.log \
@@ -810,6 +823,48 @@ fi
 
 # What the installer, configtest.pl, configtest.php and the mail log warned
 # about, each checked against tests/expected-warnings.txt
+# The cron jobs the installer set up (cron_install, in installer-lib.sh),
+# as this host has every part (the database too, or PARTS says so, with
+# PostgreSQL): on a new install; an upgraded one
+# keeps what it had.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the cron jobs"
+    ct=$(crontab -u vscan -l 2>/dev/null)
+    n=$(printf '%s\n' "$ct" | grep -c -E "^[0-9][0-9,* ]*[[:space:]]/usr/local/share/maia-mailguard/scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$")
+    if [ "$n" = 5 ] && printf '%s\n' "$ct" | grep -q '^# begin_maia_cron$' && printf '%s\n' "$ct" | grep -q '^# end_maia_cron$' \
+            && printf '%s\n' "$ct" | grep -q "^#9 21 \* \* 1[[:space:]]/usr/local/share/maia-mailguard/scripts/send-quarantine-reminders.pl"; then
+        ok "the crontab of vscan has Maia's five jobs, the digests among them, and the weekly reminder commented out"
+    else
+        fail "the crontab of vscan does not have Maia's jobs as the installer sets them up:"
+        printf '%s\n' "$ct" | sed 's/^/  /'
+    fi
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null && .*maiad' \
+        && ok "root's crontab runs sa-update each night, and restarts maiad when it fetched new rules" \
+        || { fail "root's crontab does not run sa-update:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
+    grep -q "cron runs Maia's maintenance jobs, from the crontab of" /tmp/install.log \
+        && grep -q 'installer put them in the crontab of' /tmp/install.log \
+        && ok "the installer says so, where it sets them up and at its end" \
+        || fail "the installer does not say that it set the cron jobs up"
+    # each job once, as cron runs it: as the account, with the crontab's PATH
+    cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
+        if su -m vscan -c "PATH=$cron_path /usr/local/share/maia-mailguard/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+            ok "$job.pl runs as vscan, as cron runs it"
+        else
+            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+        fi
+        # (what a job says on stderr, cron mails to the account)
+        grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+    done
+    # setting them up again adds nothing
+    before=$(crontab -u vscan -l 2>/dev/null | grep -c 'begin_maia_cron')
+    sh upgrade/maia-upgrade.sh --cron >/tmp/cron-again.log 2>&1
+    [ "$before" = 1 ] && [ "$(crontab -u vscan -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+        && grep -q 'left as it is' /tmp/cron-again.log \
+        && ok "maia-upgrade.sh --cron finds them there, and leaves the crontab as it is" \
+        || { fail "maia-upgrade.sh --cron changed the crontab, or stopped:"; tail -n 5 /tmp/cron-again.log; }
+fi
+
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt

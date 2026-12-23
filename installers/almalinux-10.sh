@@ -91,10 +91,10 @@ firewall-cmd --permanent --add-service http
 fi
 firewall-cmd --reload
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
 # The Perl modules and SpamAssassin
-if has_part scan; then
+if wants_scripts; then
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
@@ -120,6 +120,12 @@ cp ${OS}/extras/scan.conf-rhel-10 /etc/clamd.d/scan.conf
 echo 'd /run/clamav 0755 clamscan virusgroup -' > /etc/tmpfiles.d/clamd-maia.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/clamd-maia.conf
 
+fi
+
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the maia account, maiad and its scripts"
 #
 # add maia user and chown/chmod its files/dirs
@@ -132,8 +138,10 @@ chmod 755 /var/lib/maia
 mkdir -p /var/log/maia
 chown -R maia:maia /var/log/maia
 
+if has_part scan; then
 mkdir -p /var/log/clamav
 chmod 775 /var/lib/clamav/
+fi
 
 mkdir -p  /var/lib/maia/tmp
 mkdir -p  /var/lib/maia/scripts
@@ -141,20 +149,36 @@ mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
 # The link keeps the path it used to have working.
 mkdir -p /usr/local/sbin
+if has_part scan; then
 install -o root -g root -m 755 ${OS}/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
+fi
 cp -r ${OS}/maia_scripts/* /var/lib/maia/scripts/
 cp -r maia_templates/* /var/lib/maia/templates/
+if has_part scan; then
 chown -R maia:virusgroup /var/lib/maia/tmp
+fi
 chmod 2775 /var/lib/maia/tmp
 
 mkdir -p /etc/maia
 # they hold the database password: root's, readable by the maia account
-install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/lib/maia/run maia
+install -o root -g maia -m 640 maia.conf /etc/maia/
+# (maiad's own, on a host with the scanner)
+if has_part scan; then
+install -o root -g maia -m 640 maiad.conf /etc/maia/
 cp ${OS}/extras/maiad.service /etc/systemd/system/
+fi
 
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
 yum install -y 7zip || warn "7-Zip not found"
+fi
+
+# For a host with the mail server and its scanner (has_part):
+# maiad's helper programs
+if has_part scan; then
 
 stage "Installing maiad's helper programs"
 slow
@@ -286,6 +310,12 @@ systemctl restart postfix
 
 host=$(tmpl HOST)
 
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
+
 stage "The install is done. What to do next:"
 
 # (for a host with the mail server, its scanner and the web interface: one
@@ -325,8 +355,8 @@ echo	"log into the url below (note the "super=register" arg)"
 echo	" http://${host}/maia/login.php?super=register"
 fi
 echo
-echo	"You will also need to set up cron jobs to maintain your system"
-echo	"See docs/cronjob.txt for more info"
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
 echo
 echo    "Note that if selinux is enabled, you may need to remediate a"
 echo    "number of selinux violations preventing maia components from running."

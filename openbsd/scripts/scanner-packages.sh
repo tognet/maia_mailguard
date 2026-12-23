@@ -30,6 +30,9 @@ install_scanner_packages() {
     p5-Template p5-Text-CSV p5-Unix-Syslog p5-forks p5-ldap \
     || warn "configtest.pl lists what maiad and the scripts miss"
 
+  # (a host with the maintenance jobs and no scanner has Maia's scripts, and
+  # needs no more than the above: has_part, installer-lib.sh)
+  has_part scan || return 0
   stage "Installing maiad's helper programs"
   # (Not lha: 7-Zip unpacks LHA archives, as maiad prefers)
   pkg_add_all arc cabextract lzop ripole rpm2cpio unrar zoo

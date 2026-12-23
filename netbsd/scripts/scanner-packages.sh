@@ -43,6 +43,9 @@ install_scanner_packages() {
   install_mysql_driver || warn "configtest.pl lists what maiad and the scripts miss"
   install_razor || warn "configtest.pl lists what maiad and the scripts miss"
 
+  # (a host with the maintenance jobs and no scanner has Maia's scripts, and
+  # needs no more than the above: has_part, installer-lib.sh)
+  has_part scan || return 0
   stage "Installing maiad's helper programs"
   # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip).
   # (Not rar: pkgsrc's is RARLAB's Linux program, which would bring Linux

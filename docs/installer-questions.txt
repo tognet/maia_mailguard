@@ -36,22 +36,29 @@ On a host that has no Maia Mailguard
 
    A host that joins gets the mail server and scanner (one more mail
    server), the web interface, or both, and uses the database the other
-   hosts use: nothing is made or changed there, and the maintenance jobs
-   stay with the host that runs them.
+   hosts use: nothing is made or changed there.
 
    The database is made by the installer only on a host that has
    everything. Where hosts share it, it is a database server's own: Maia's
    database and its account are made there by hand, reachable from each
    host.
 
-3. What those parts need: the database server and its kind and port (when
+3. The maintenance jobs, for a host of several: whether this host runs
+   them. One host only does (cronjob.txt). Where everything is on this
+   host, they are its own, unasked. For a new Maia Mailguard on several
+   hosts the answer offered is yes with the web interface, no with the
+   mail server; for a host that joins it is no, as a Maia Mailguard that
+   works has that host already: yes moves them here, and they are then to
+   be taken out of the other host's crontab.
+
+4. What those parts need: the database server and its kind and port (when
    it is on another server), the database's name, its account and
    password; this host's full name, and the name the web interface is
    reached at; the mail domain, and where filtered mail goes (see
    mail-routing.txt). An answer that cannot be used is said, and asked
    again.
 
-4. A summary of all this, and one question: install Maia Mailguard on this
+5. A summary of all this, and one question: install Maia Mailguard on this
    host now? Only yes starts the install. Until then nothing is installed,
    written or changed: no, Cancel, Esc or Ctrl-C at any question leaves.
 
@@ -65,12 +72,13 @@ host:
   PARTS=mx scan web cron             the same, the database on another server
   PARTS=mx scan web                  a host that joins, with both
   PARTS=mx scan                      the mail server and its scanner
+  PARTS=mx scan cron                 the same, with the maintenance jobs
   PARTS=web                          the web interface alone
   PARTS=web cron                     the web interface, and the maintenance jobs
 
 An installer.tmpl written by hand needs no PARTS line: without one, the
-host gets the mail server, the scanner and the web interface, and the
-database with DB_INSTALL. With one: mx and scan go together; a host has
+host gets the mail server, the scanner and the web interface, and, with
+DB_INSTALL, the database and the maintenance jobs. With one: mx and scan go together; a host has
 them, web, or both; and database, which goes with DB_INSTALL, is for a
 host that has every part.
 
@@ -88,6 +96,16 @@ What a host with some of the parts gets:
   interface sends its mail through 127.0.0.1:10025, as on a host with
   everything, and the host's own mail (cron's, the system's) is delivered
   as it would be without Maia.
+- The web interface with the maintenance jobs: the same, and Maia's
+  account, its scripts and templates, maia.conf, and the Perl modules and
+  SpamAssassin they need; the jobs in that account's crontab, and sa-update
+  in root's. Still no maiad and no ClamAV. The scripts' lock files are in
+  a folder of that account's own (run, in its home: $pid_dir in
+  maia.conf), as /var/run/maia is maiad's to make. Such a host loads
+  Maia's tables into an empty database, as one with the scanner does.
+- Every host that scans gets sa-update in root's crontab, each night, with
+  maiad restarted when it fetched new rules. Only the host with the
+  maintenance jobs gets those.
 
 An upgrade keeps the parts a host has: see upgrade.txt.
 

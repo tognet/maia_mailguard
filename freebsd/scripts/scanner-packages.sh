@@ -26,6 +26,9 @@ install_scanner_packages() {
   # needed for maiadbtool
   cpanm Net/LDAP/LDIF.pm
 
+  # (a host with the maintenance jobs and no scanner has Maia's scripts, and
+  # needs no more than the above: has_part, installer-lib.sh)
+  has_part scan || return 0
   stage "Installing maiad's helper programs"
   # (Not lha: 7-Zip unpacks LHA archives, as maiad prefers)
   pkg install -y arc arj lzop nomarch rar unrar \

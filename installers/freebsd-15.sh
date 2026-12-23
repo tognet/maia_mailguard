@@ -93,10 +93,10 @@ if [ $DBG != "0" ]; then
   read junk
 fi
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
-# The Perl modules, SpamAssassin, the helper programs and ClamAV
-if has_part scan; then
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin; the scanner's other packages (scanner-packages.sh)
+if wants_scripts; then
 # the Perl modules, SpamAssassin, maiad's helper programs and ClamAV
 . "./${OS}/scripts/scanner-packages.sh"
 install_scanner_packages
@@ -105,10 +105,10 @@ db_reachable
 fi
 
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
-# Maia's account, maiad and its scripts
-if has_part scan; then
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the vscan account, maiad and its scripts"
 # create vscan account 
 pw user add vscan -c "Scanning Virus Account" -d /var/maiad -m -s /bin/sh
@@ -128,23 +128,33 @@ mkdir -p /usr/local/etc/maia-mailguard/templates
 cp -r ${OS}/maia_scripts/* /usr/local/share/maia-mailguard/scripts/
 cp -r maia_templates/* /usr/local/etc/maia-mailguard/templates
 ln -s /usr/local/etc/maia-mailguard/templates  /usr/local/share/maia-mailguard/
+if has_part scan; then
 cp ${OS}/sbin/maiad /usr/local/sbin
+fi
 
 chown -R root:wheel /usr/local/share/maia-mailguard/
 chown -R root:wheel /usr/local/etc/maia-mailguard/
-chown root:wheel /usr/local/sbin/maiad
+has_part scan && chown root:wheel /usr/local/sbin/maiad
 
 chmod 2775 /var/maiad/tmp
 chown -R vscan:vscan /var/maiad
 # what maiad unpacks is scanned there by clamd, in ClamAV's group: FreeBSD
 # gives maiad's folders in it the clamav group, and maiad makes them
 # readable by their group
-chown vscan:clamav /var/maiad/tmp
+# (ClamAV's group, on a host with the scanner: clamd reads what maiad unpacks)
+has_part scan && chown vscan:clamav /var/maiad/tmp
 
 mkdir -p /usr/local/etc/maia-mailguard/
 # they hold the database password: root's, readable by the vscan account
-install -o root -g vscan -m 640 maia.conf maiad.conf /usr/local/etc/maia-mailguard/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/maiad/run vscan
+install -o root -g vscan -m 640 maia.conf /usr/local/etc/maia-mailguard/
+# maiad's own configuration and its rc.d script, on a host with the scanner
+if has_part scan; then
+install -o root -g vscan -m 640 maiad.conf /usr/local/etc/maia-mailguard/
 cp ${OS}/etc/maiad.rc /usr/local/etc/rc.d/maiad
+fi
 fi
 
 # install mysql server if called for -
@@ -196,10 +206,10 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
-# The SpamAssassin rules
-if has_part scan; then
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
+if wants_scripts; then
 cp files/*.cf /usr/local/etc/mail/spamassassin/
 
 # FreeBSD's spamassassin package comes without rules. Until sa-update has
@@ -399,7 +409,18 @@ fi
 ok "stage 2 complete"
 
 
-host=$(tmpl HOST)
+# the web interface's address, by the host's full name (WEBSRV in
+# installer.tmpl, else FQDN): its short name is seldom one a browser
+# elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
+
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
 
@@ -409,39 +430,33 @@ if has_part scan && has_part web; then
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
 maia_routing_summary
 
-echo    "any other site specific MTA configuration can be applied now - "
+echo    "Any other site specific MTA configuration can be applied now."
 echo
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
 echo
-echo    "at this point, a good sanity check would be to run"
-echo    " /usr/local/share/maia-mailguard/scripts/configtest.pl"
-echo
-echo    "You may need to edit firewall rules to allow http access"
-echo
-echo    "If configtest.pl passes, make sure the http service has been"
-echo	"started, and then check the maia mailguard configuration at"
-echo    " http://$host/maia/admin/configtest.php"
-echo
-# with mailboxes on this host, the web interface takes their logins
-# (checked by Dovecot), and internal-init.php, for its own, refuses
+echo    "A good sanity check now is configtest.pl, for what maiad and the scripts need:"
+echo    "  /usr/local/share/maia-mailguard/scripts/configtest.pl"
+echo    "and, once the web server answers (the firewall may have to let http in),"
+echo    "admin/configtest.php, for what the web interface needs:"
+echo    "  http://$host/maia/admin/configtest.php"
+
+# Last, and on its own: how to become the web interface's administrator.
+# With mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses.
+stage "Last step: register Maia's first administrator"
 if [ "$(delivery)" = local ]; then
-echo    "if everything passes, register the first administrator by logging in at"
-echo    " http://${host}/maia/login.php?super=register"
+echo    "Log in at"
+echo    "  http://$host/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
-echo    "if everything passes, and you have just created a new maia"
-echo	"mailguard database, create the initial maia user"
-echo    "by visiting http://$host/maia/internal-init.php"
-echo
-echo    "maia will send your login credentials to the email addess you"
-echo    "supplied in the internal-init form. Use those credentials to"
-echo    "log into the url below (note the "super=register" arg)"
-echo    " http://${host}/maia/login.php?super=register"
+echo    "With a new maia mailguard database, first create the initial maia user at"
+echo    "  http://$host/maia/internal-init.php"
+echo    "Maia sends its login credentials to the email address given in that form."
+echo    "Then log in with them at (note the \"super=register\" argument)"
+echo    "  http://$host/maia/login.php?super=register"
 fi
-echo
-echo    "You will also need to set up cron jobs to maintain your system"
-echo    "See docs/cronjob.txt for more info"
 echo
 else
 next_steps_subset "/usr/local/share/maia-mailguard/scripts/configtest.pl"
 fi
-

@@ -16,6 +16,10 @@
 #                                           install from before 1.05 seem to be
 #   sh upgrade/maia-upgrade.sh --fresh      start over instead, for an installer
 #                                           run with --fresh (upgrade/fresh.sh)
+#   sh upgrade/maia-upgrade.sh --cron       only set Maia's maintenance jobs up,
+#                                           as the installers do, on the one
+#                                           host that is to run them
+#                                           (cron_jobs_setup)
 #
 # What it does, in this order:
 #
@@ -742,6 +746,30 @@ if [ "$OS" = netbsd ]; then
     sh netbsd/scripts/pkgsrc-perl.sh "$tmp/pkgsrc-perl/maiad" "$tmp/pkgsrc-perl/scripts"/*
     maiad_src=$tmp/pkgsrc-perl/maiad
     scripts_src=$tmp/pkgsrc-perl/scripts
+fi
+
+# --cron: Maia's maintenance jobs, set up as the installers set them up
+# (cron_jobs_setup, in installer-lib.sh): for a host that has the scripts and
+# no cron job that runs them, as every install from before 1.0.6 is, or to
+# move them here from another host. The account is the one maiad runs as
+# here, or this system's for Maia; the scripts are where they are here.
+if [ "${1:-}" = --cron ]; then
+    [ "$(id -u)" = 0 ] || { fail "this has to run as root"; exit 1; }
+    if [ "$has_scripts" != 1 ]; then
+        fail "Maia's scripts are not on this host ($scripts_dir): there is nothing for cron to run"
+        exit 1
+    fi
+    stage "Setting up the maintenance jobs"
+    _du=$(setting "$conf_dir/maiad.conf" daemon_user 2>/dev/null) || _du=
+    id "$_du" >/dev/null 2>&1 || _du=
+    echo "Maia's maintenance jobs run on one host only: set them up here if this is that"
+    echo "host, and take them out of the crontab of any other that ran them."
+    cron_jobs_setup "$_du" "$scripts_dir" || exit 1
+    # (sa-update, for the rules load-sa-rules.pl reads; maiad restarted when
+    # it fetched new ones, where this host scans)
+    if [ "$has_scanner" = 1 ]; then cron_rules_setup restart; else cron_rules_setup; fi
+    cron_summary
+    exit 0
 fi
 
 # --find: what the upgrade would take a Linux install from before 1.05 to
@@ -1764,6 +1792,19 @@ filter_left() {
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
 }
+# cron_left: where this host has Maia's scripts and the web interface, and
+# no cron job runs the scripts, as the installers before 1.0.6 left it:
+# said, with how to set the jobs up. They run on one host only, the web
+# interface's as a rule: a host that only scans is told nothing.
+cron_left() {
+    [ "$has_scripts" = 1 ] && [ "$has_web" = 1 ] && [ "${found_cron:-0}" = 0 ] || return 0
+    echo
+    echo "Cron does not run Maia's scripts here ($scripts_dir): the quarantine, the"
+    echo "rules and the statistics are kept up to date by them (docs/cronjob.txt)."
+    echo "They run on one host only. If no other host runs them, the installer's cron"
+    echo "jobs are set up here with:"
+    echo "  sh upgrade/maia-upgrade.sh --cron"
+}
 # netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's
 # since 1.0.6), root's PATH finds NetBSD's own postconf, postqueue and
 # postfix first, which work on /etc/postfix, not in use: said, so the admin
@@ -1954,6 +1995,7 @@ if [ "$backup_made" = 0 ]; then
     imap_left
     exchange_left
     netbsd_postfix_left
+    cron_left
     if [ -s "$tmp/pending" ]; then
         echo
         warn "These are still waiting for their .pkgnew to be merged in:"
@@ -2004,6 +2046,7 @@ clamd_socket_left
 imap_left
 exchange_left
 netbsd_postfix_left
+cron_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
 if [ "$from_package" = 1 ]; then

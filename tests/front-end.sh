@@ -85,10 +85,11 @@ answers '1\n2\ndb.example.com\n2\n5433\nmaiadb\nmaiauser\npw1\nmx.example.com\nw
 #    database is the other hosts', and has its tables; no database and no
 #    maintenance jobs here. Mailboxes here with the database elsewhere are
 #    warned of, refused, and the question comes again.
-answers '2\n3\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\n\n1\nn\n3\nyes\n'
+answers '2\n3\n\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\n\n1\nn\n3\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=mx scan web' && ! has DB_INSTALL && ! has 'DB_LOAD_TABLES=yes' \
     && has 'DBSERVER=db.example.com' && ! grep -q '^DBPORT=' installer.tmpl && has 'DELIVERY=none' \
     && shown "every Maia host that uses this database" && shown "Maintenance jobs: not on this host" \
+    && shown "A Maia Mailguard that works already has that host" \
     && ok "joining: mx, scan and web alone, the database left as it is, and the warning about mailboxes here" \
     || { fail "joining: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
 
@@ -96,25 +97,48 @@ answers '2\n3\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\n\n1\nn\n3\nyes\n'
 #    interface alone; a new Maia Mailguard on several hosts: the mail server
 #    and scanner, whose web interface is another host's and has to be named,
 #    and the web interface, with the maintenance jobs
-answers '2\n\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\nwww.example.com\n\n2\nmail.example.com\nyes\n'
+answers '2\n\n\ndb.example.com\n\n\n\n\npw1\nmx2.example.com\n\nwww.example.com\n\n2\nmail.example.com\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=mx scan' && ! has DB_INSTALL && ! has 'DB_LOAD_TABLES=yes' \
     && has 'WEBSRV=www.example.com' && has 'DELIVERY=server' && shown "The web interface is on another host" \
     && shown "Web interface: on another host, http://www.example.com/maia/" \
     && ok "joining as one more mail server: mx and scan, and the web interface's name is asked for" \
     || { fail "joining as a mail server: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
-answers '2\n2\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
+answers '2\n2\n\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=web' && ! has DB_INSTALL && ! grep -q -e '^DELIVERY=' -e '^MAILDOMAIN=' installer.tmpl \
     && has 'WEBSRV=web.example.com' && ! has 'DB_LOAD_TABLES=yes' \
     && ok "joining with the web interface alone: PARTS=web, and nothing is asked about mail" \
     || { fail "the web interface alone: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
-answers '1\n3\ndb.example.com\n\n\n\n\npw1\nmx.example.com\nwww.example.com\n\n3\nyes\n'
+answers '1\n3\n\ndb.example.com\n\n\n\n\npw1\nmx.example.com\nwww.example.com\n\n3\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=mx scan' && has 'DB_LOAD_TABLES=yes' && ! has DB_INSTALL \
     && ok "a new Maia Mailguard's mail server and scanner: mx and scan, and an empty database gets its tables" \
     || { fail "a new mail server and scanner: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
-answers '1\n4\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
+answers '1\n4\n\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=web cron' && has 'DB_LOAD_TABLES=yes' && ! has DB_INSTALL \
-    && ok "a new Maia Mailguard's web interface: web, with the maintenance jobs" \
+    && shown "Maintenance jobs: this host runs them, from cron" \
+    && ok "a new Maia Mailguard's web interface: web, with the maintenance jobs unless answered no" \
     || { fail "a new web interface: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
+# 6b. The maintenance jobs, which one host only runs: asked for a host of
+#     several, not where everything is on this host. A new web interface
+#     without them does not load Maia's tables; a host that joins takes
+#     them over only when answered yes; a new mail server can have them.
+answers '1\n4\nn\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=web' && ! has 'DB_LOAD_TABLES=yes' \
+    && shown "tables are loaded by the first host with the mail server or the" \
+    && ok "a new web interface, answered no: PARTS=web, and the tables are another host's to load" \
+    || { fail "a new web interface without the jobs: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+answers '2\n2\ny\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=web cron' && ! has 'DB_LOAD_TABLES=yes' \
+    && ok "joining with the web interface, the jobs moved here: PARTS=web cron" \
+    || { fail "joining with the jobs: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+answers '1\n3\ny\ndb.example.com\n\n\n\n\npw1\nmx.example.com\nwww.example.com\n\n3\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=mx scan cron' \
+    && ok "a new mail server and scanner, answered yes: PARTS=mx scan cron" \
+    || { fail "a new mail server with the jobs: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+[ "$status" = 0 ] && ! grep -q '^The maintenance jobs$' err && has 'PARTS=database mx scan web cron' \
+    && ok "with everything on this host, the maintenance jobs are its own, unasked" \
+    || fail "with everything on this host, the maintenance jobs are asked about, or not its own"
 
 # 7. Answers that cannot be used are asked again: two passwords that
 #    differ, a host's name with a space, one without a domain
@@ -150,5 +174,23 @@ check 'PARTS=database mx scan\nDB_INSTALL\n' && fail "the database on a host wit
     || ok "the database on a host without every part is refused"
 check 'PARTS=mx scan web\nDB_INSTALL\n' && fail "DB_INSTALL with no database in PARTS is taken" \
     || ok "DB_INSTALL with no database in PARTS is refused"
+
+# 10. has_part, without a PARTS line: the host the installers always set up,
+#     with the database and the maintenance jobs when it has DB_INSTALL
+parts_of() {
+    printf '%b' "$1" >installer.tmpl
+    (MAIA_INSTALL_UNATTENDED=1; . "./$os/scripts/installer-lib.sh"
+     for part in database mx scan web cron; do has_part "$part" && printf '%s ' "$part"; done
+     wants_scripts && printf 'scripts')
+}
+[ "$(parts_of 'DBSERVER=localhost\nDB_INSTALL\n')" = "database mx scan web cron scripts" ] \
+    && ok "no PARTS line, with DB_INSTALL: every part, the maintenance jobs too" \
+    || fail "no PARTS line, with DB_INSTALL: $(parts_of 'DBSERVER=localhost\nDB_INSTALL\n')"
+[ "$(parts_of 'DBSERVER=db.example.com\n')" = "mx scan web scripts" ] \
+    && ok "no PARTS line, the database elsewhere: mx, scan and web, and no maintenance jobs" \
+    || fail "no PARTS line, the database elsewhere: $(parts_of 'DBSERVER=db.example.com\n')"
+[ "$(parts_of 'PARTS=web cron\n')" = "web cron scripts" ] && [ "$(parts_of 'PARTS=web\n')" = "web " ] \
+    && ok "PARTS=web cron has Maia's scripts; PARTS=web has not" \
+    || fail "PARTS=web cron: $(parts_of 'PARTS=web cron\n'); PARTS=web: $(parts_of 'PARTS=web\n')"
 
 exit $failed

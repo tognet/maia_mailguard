@@ -132,7 +132,9 @@ for role in scan web; do
         fail "$role is not shown in use: $(grep -E "^  $role " /tmp/upgrade.log)"
     fi
 done
-grep -E '^  cron +dormant ' /tmp/upgrade.log >/dev/null && ok "cron: dormant" || fail "cron is not shown dormant"
+# (the installer set the cron jobs up, in _maia's crontab)
+grep -E '^  cron +in use .*cron runs them \(/var/cron/tabs/_maia\)' /tmp/upgrade.log >/dev/null \
+    && ok "cron: in use, from _maia's crontab, which the installer set up" || fail "cron is not shown in use, from _maia's crontab"
 # found through NetBSD's own Postfix, the one /etc/mailer.conf names
 grep -E '^  mx +yes +Postfix hands mail to maiad' /tmp/upgrade.log >/dev/null \
     && ok "mx: Postfix hands mail to maiad (NetBSD's own, which mailer.conf names)" \
