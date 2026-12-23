@@ -167,6 +167,28 @@ An unattended install (--unattended, or MAIA_INSTALL_UNATTENDED=1) asks
 nothing: it takes installer.tmpl as it is.
 
 
+Long steps
+----------
+
+Some steps take minutes and say a great deal: building Perl modules from
+CPAN, fetching SpamAssassin's rules and ClamAV's signatures, loading the
+rules into Maia's database, and Composer. Run with ./install at a
+terminal, each shows one line instead:
+
+  Perl modules from CPAN: 3 of 9 (GeoIP2)  /  1:42
+
+what is done of what there is to do, where that can be counted, a mark
+that turns while the step runs, and the time it has taken. What the step
+said is in install.log, under a line that names the step; when a step
+fails, the last lines of it are shown as well. The package managers (apt,
+dnf, pacman, pkg, pkgin, pkg_add) are left as they are: they show their
+own progress.
+
+./install --verbose shows all that these steps say, as it comes. So does
+an unattended install, one whose output is not a terminal, and an
+installer in installers/ run by itself, which keeps no install.log.
+
+
 The options
 -----------
 
@@ -180,6 +202,8 @@ ones, but for -n.
   --menus=NAME    draws the menus with whiptail, dialog, bsddialog or cui
                   (MAIA_INSTALL_MENUS=NAME)
   --no-color      no colour in what the installer shows (NO_COLOR=1)
+  --verbose       shows all that the long steps say, as it comes, in
+                  place of their line of progress (MAIA_INSTALL_VERBOSE=1)
   --unattended    asks nothing: the answers are in installer.tmpl
                   (MAIA_INSTALL_UNATTENDED=1)
   --show-roles    shows the roles found on this host, and changes nothing

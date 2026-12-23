@@ -219,14 +219,14 @@ cp files/*.cf /usr/local/etc/mail/spamassassin/
 # FreeBSD's spamassassin package comes without rules. Until sa-update has
 # fetched them SpamAssassin scores every message 0, and no spam is found.
 stage "Fetching the SpamAssassin rules"
-sa-update
+quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
 if [ $status -gt 1 ]; then
   warn "sa-update failed (status $status): SpamAssassin has no rules"
   warn "run sa-update once the problem is solved, then restart maiad"
 fi
 
-/usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
+quietly "SpamAssassin's rules, into Maia's database (load-sa-rules.pl)" /usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
 fi
 
 # For a host with the web interface (has_part):

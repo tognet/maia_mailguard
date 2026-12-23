@@ -1915,6 +1915,146 @@ slow() {
   echo "(this can take several minutes)"
 }
 
+# Long steps that say a lot (building Perl modules from CPAN, fetching
+# SpamAssassin's rules and ClamAV's signatures, Composer) show one line in
+# place of what they say, when someone runs ./install at a terminal:
+#
+#   Perl modules from CPAN: 3 of 9 (GeoIP2)  /  1:42
+#
+# with what is done of what there is to do, where that can be counted, a
+# mark that turns, and the time the step has taken. What the step says goes
+# to install.log, under a line that names it; when it fails, its last lines
+# are shown too. A package manager is left as it is: it shows its own
+# progress.
+#
+# ./install sets this up: MAIA_INSTALL_TTY=1 when it shows the installer on
+# a terminal, and MAIA_INSTALL_LOG, the file it keeps for install.log. An
+# installer run by itself has no install.log, and shows every step whole,
+# as an unattended install does, and one run with --verbose
+# (MAIA_INSTALL_VERBOSE=1).
+#
+# progress_on: whether steps show that line
+progress_on() {
+  [ "${MAIA_INSTALL_TTY:-0}" = 1 ] && [ -n "${MAIA_INSTALL_LOG:-}" ] && [ -f "${MAIA_INSTALL_LOG:-}" ] \
+    && [ "$UNATTENDED" != 1 ] && [ "${MAIA_INSTALL_VERBOSE:-0}" != 1 ] \
+    && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] && ( : >/dev/tty ) 2>/dev/null
+}
+# step_time SECONDS: as 1:42
+step_time() {
+  printf '%d:%02d' $(($1 / 60)) $(($1 % 60))
+}
+# step_wait LABEL PID: waits for a step that runs behind this shell (started
+# with &, its output wherever its caller sent it), with that line while it
+# runs (progress_on). Its status is the step's; step_secs, how long it took.
+# Ctrl-C reaches this shell and not the step: the step is stopped with it.
+# (What the shell did on these signals before is kept in a file, and put
+# back after the step.)
+step_wait() {
+  _s_label=$1 _s_pid=$2
+  _s_start=$(date +%s)
+  _s_traps=$(mktemp /tmp/maia-step.XXXXXX) || _s_traps=
+  [ -n "$_s_traps" ] && trap >"$_s_traps"
+  trap 'kill "$_s_pid" 2>/dev/null; progress_on && printf "\r\033[K" >/dev/tty; rm -f "$_s_traps"; exit 130' INT TERM HUP
+  if progress_on; then
+    _s_n=0 _s_secs=0
+    while kill -0 "$_s_pid" 2>/dev/null; do
+      sleep 0.25 2>/dev/null || sleep 1
+      _s_n=$((_s_n + 1))
+      # (not in the first half second: a short step shows nothing, and what
+      # was said before it is on the terminal by then)
+      [ "$_s_n" -ge 2 ] || continue
+      case $((_s_n % 4)) in
+      0) _s_mark='|'; _s_secs=$(($(date +%s) - _s_start)) ;;
+      1) _s_mark='/' ;;
+      2) _s_mark='-' ;;
+      *) _s_mark='\' ;;
+      esac
+      printf '\r  %.60s  %s  %s \033[K' "$_s_label" "$_s_mark" "$(step_time "$_s_secs")" >/dev/tty
+    done
+    printf '\r\033[K' >/dev/tty
+  fi
+  wait "$_s_pid"
+  _s_status=$?
+  trap - INT TERM HUP
+  if [ -n "$_s_traps" ]; then
+    . "$_s_traps"
+    rm -f "$_s_traps"
+  fi
+  step_secs=$(($(date +%s) - _s_start))
+  return "$_s_status"
+}
+# quietly LABEL COMMAND [ARG...]: the command, as a step with that line, and
+# what it says kept for install.log; without the line (progress_on), the
+# command as it is, saying what it says. Its status is the command's.
+#
+# On success it says "ok: LABEL (time)"; on failure, the last of what the
+# command said. For the next quietly alone:
+#   quietly_ok=0      it says nothing on success (a step that is one of
+#                     several: its caller says how they went)
+#   quietly_fine=...  the statuses that are no failure, when 0 is not the
+#                     only one ("0 1": sa-update ends with 1 when it found
+#                     no newer rules)
+quietly_ok=1
+quietly_fine=0
+quietly() {
+  _q_label=$1
+  shift
+  _q_ok=$quietly_ok _q_fine=$quietly_fine
+  quietly_ok=1 quietly_fine=0
+  # (also when the command is not here: the upgrade reads the package
+  # lists with nothing but its own pkg in PATH, to see what they would do)
+  if ! progress_on || ! command -v "$1" >/dev/null 2>&1; then
+    "$@"
+    return
+  fi
+  _q_out=$(mktemp /tmp/maia-step.XXXXXX) || { "$@"; return; }
+  # (nothing to answer: a step that asks would wait unseen)
+  "$@" >"$_q_out" 2>&1 </dev/null &
+  step_wait "$_q_label" $!
+  _q_status=$?
+  {
+    echo "--- $_q_label: what it said ---"
+    cat "$_q_out"
+    echo "--- (status $_q_status, $(step_time "$step_secs")) ---"
+  } >>"$MAIA_INSTALL_LOG"
+  case " $_q_fine " in
+  *" $_q_status "*)
+    [ "$_q_ok" = 1 ] && ok "$_q_label ($(step_time "$step_secs"))"
+    ;;
+  *)
+    {
+      echo "  $_q_label: status $_q_status."
+      echo "  The last of what it said (all of it is in install.log):"
+      tail -n 15 "$_q_out" | sed 's/^/  | /'
+    } >/dev/tty
+    ;;
+  esac
+  rm -f "$_q_out"
+  return "$_q_status"
+}
+# cpan_modules NAME...: the Perl modules, built from CPAN with cpanm, one
+# after the other as the installers always did, and counted on that line.
+# One that cannot be built is said, and the others go on: configtest.pl
+# lists what is missing at the end of the install.
+cpan_modules() {
+  if ! progress_on || ! command -v cpanm >/dev/null 2>&1; then
+    for _c_m in "$@"; do cpanm "$_c_m"; done
+    return 0
+  fi
+  _c_n=$# _c_i=0 _c_failed= _c_start=$(date +%s)
+  for _c_m in "$@"; do
+    _c_i=$((_c_i + 1))
+    quietly_ok=0
+    quietly "Perl modules from CPAN: $_c_i of $_c_n ($_c_m)" cpanm "$_c_m" || _c_failed="$_c_failed $_c_m"
+  done
+  if [ -z "$_c_failed" ]; then
+    ok "Perl modules from CPAN: $_c_n of $_c_n ($(step_time $(($(date +%s) - _c_start))))"
+  else
+    warn "Perl modules from CPAN: cpanm could not build$_c_failed"
+  fi
+  return 0
+}
+
 # A database server or client package that the installer would have to
 # remove to install what it needs, unasked: pkg install -y and apt-get
 # install -y take the other package away, with what needs it.
@@ -2191,10 +2331,11 @@ composer_modules() {
   # an hour
   mkdir "$_work/home"
   echo '{"config": {"policy": false}}' >"$_work/home/config.json"
-  if ! ( cd "$_work/project" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 \
-           COMPOSER_NO_AUDIT=1 COMPOSER_HOME="$_work/home" COMPOSER_CACHE_DIR="$_work/cache" \
-           "$_php" ../composer.phar --no-plugins install --no-dev --prefer-source \
-             --no-scripts --no-progress ) >"$_work/log" 2>&1; then
+  ( cd "$_work/project" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 \
+      COMPOSER_NO_AUDIT=1 COMPOSER_HOME="$_work/home" COMPOSER_CACHE_DIR="$_work/cache" \
+      "$_php" ../composer.phar --no-plugins install --no-dev --prefer-source \
+        --no-scripts --no-progress ) >"$_work/log" 2>&1 </dev/null &
+  if ! step_wait "The PEAR modules, with Composer" $!; then
     tail -n 15 "$_work/log" >&2
     warn "Composer could not install the PEAR modules (above)"
     rm -rf "$_work"

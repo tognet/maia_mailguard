@@ -268,7 +268,7 @@ if has_part scan; then
 systemctl start maiad.service
 # run freshclam
 echo "running freshclam..."
-freshclam
+quietly "ClamAV's signatures (freshclam)" freshclam
 stage "Starting ClamAV and maiad"
 # start clamd
 systemctl start clamd@scan.service

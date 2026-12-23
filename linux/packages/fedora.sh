@@ -48,10 +48,11 @@ install_scanner_packages() {
   #
   yum install -y perl-App-cpanminus
 
-  cpanm IP::Country::Fast
-  cpanm IO::Socket::INET6
-  cpanm IP::Country::Fast
-  cpanm Crypt::Blowfish
+  cpan_modules \
+    IP::Country::Fast \
+    IO::Socket::INET6 \
+    IP::Country::Fast \
+    Crypt::Blowfish
 
   # DBD::mysql, built against MariaDB Connector/C. Fedora's perl-DBD-MySQL
   # (5.x) is built against MySQL's client library, which from MySQL 9
@@ -63,7 +64,8 @@ install_scanner_packages() {
   # /usr/local, which Perl reads before Fedora's own modules.
   stage "Building DBD::mysql against MariaDB Connector/C"
   yum install -y gcc make perl-devel mariadb-connector-c-devel
-  cpanm --notest --configure-args="--mysql_config=$(command -v mariadb_config)" \
+  quietly "DBD::mysql, built from CPAN" \
+    cpanm --notest --configure-args="--mysql_config=$(command -v mariadb_config)" \
     DVEEDEN/DBD-mysql-4.052.tar.gz || warn "DBD::mysql could not be built: maiad can not reach MariaDB"
 }
 

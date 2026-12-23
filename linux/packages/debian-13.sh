@@ -47,12 +47,13 @@ install_scanner_packages() {
 
   apt-get install -y cpanminus
 
-  cpanm Digest::SHA1
-  cpanm IP::Country::Fast
-  cpanm LWP
-  cpanm Net::LDAP::LDIF
-  cpanm Crypt::Blowfish
-  cpanm Crypt/CBC.pm 
+  cpan_modules \
+    Digest::SHA1 \
+    IP::Country::Fast \
+    LWP \
+    Net::LDAP::LDIF \
+    Crypt::Blowfish \
+    Crypt/CBC.pm
   #cpanm Razor2::Client::Agent
 }
 

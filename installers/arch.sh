@@ -102,7 +102,7 @@ CLAMD
 # (an install that runs again: freshclam's service, started below, would hold
 # its log, and this freshclam stop with "Failed to lock the log file")
 systemctl stop clamav-freshclam 2>/dev/null
-freshclam
+quietly "ClamAV's signatures (freshclam)" freshclam
 
 fi
 
@@ -253,7 +253,7 @@ if wants_scripts; then
 # sa-update has fetched them SpamAssassin scores every message 0, and no
 # spam is found.
 stage "Fetching the SpamAssassin rules"
-sa-update
+quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
 if [ $status -gt 1 ]; then
   warn "sa-update failed (status $status): SpamAssassin has no rules"

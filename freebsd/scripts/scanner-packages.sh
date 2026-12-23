@@ -24,7 +24,7 @@ install_scanner_packages() {
     p5-Text-CSV spamassassin razor-agents p5-App-cpanminus
 
   # needed for maiadbtool
-  cpanm Net/LDAP/LDIF.pm
+  cpan_modules Net/LDAP/LDIF.pm
 
   # (a host with the maintenance jobs and no scanner has Maia's scripts, and
   # needs no more than the above: has_part, installer-lib.sh)
@@ -40,7 +40,7 @@ install_scanner_packages() {
   pkg install -y clamav
   # the virus signatures, unless ClamAV has them already
   if ! ls /var/db/clamav/main.c[vl]d >/dev/null 2>&1; then
-    freshclam
+    quietly "ClamAV's signatures (freshclam)" freshclam
   fi
   sigtool -V
 }
