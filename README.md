@@ -30,7 +30,7 @@ To install Maia as superuser:
 
  ...and answer its questions. ./install finds the installer for your system in installers/ and runs it; what it shows is kept in install.log too. ./install -n only says which installer that is.
 
-The installer asks first, and installs nothing until its summary is answered with yes: whether this is a new Maia Mailguard or one more host for one that works already, what runs on this host, and what those parts need. On a host that has Maia Mailguard already, it shows what it found and asks whether to upgrade it, start over, or leave. The questions come as menus where the system has whiptail, bsddialog or dialog; where it has none, the installer offers to install one, or goes on as plain text (see [docs/installer-questions.txt](docs/installer-questions.txt)).
+The installer asks first, and installs nothing until its summary is answered with yes: whether this is a new Maia Mailguard or one more host for one that works already, what runs on this host, and what those parts need. On a host that has Maia Mailguard already, it shows what it found and asks whether to upgrade it, start over, or leave. The questions come as menus where the system has whiptail, bsddialog or dialog (on NetBSD, the Perl module Curses::UI); where it has none, the installer offers to install one, or goes on as plain text (see [docs/installer-questions.txt](docs/installer-questions.txt)).
 
 The installer can install a MariaDB server on the same host, or use a MariaDB, MySQL or PostgreSQL database on another server. With a database on another server, it checks that it can reach the database, and offers to load Maia's tables into it when it has none.
 

@@ -4,12 +4,18 @@
 # the source tree.
 #
 # It asks with menus where the system has a program for them: bsddialog
-# (FreeBSD's base system), whiptail or dialog; else as plain text.
+# (FreeBSD's base system), whiptail or dialog; else as plain text. On
+# NetBSD the first choice is the Perl module Curses::UI, which
+# frontend/cui.pl draws the same boxes with ("cui" here): NetBSD's dialog
+# draws its boxes with pieces missing.
 # MAIA_INSTALL_PLAIN=1 asks as plain text anyway; so does a terminal that is
 # not one (answers on standard input). MAIA_INSTALL_MENUS=whiptail (or
-# dialog, bsddialog) picks among the programs that are here. The boxes are
-# drawn on the terminal itself, and plain questions go to standard error,
-# so that what a script prints is its answer alone.
+# dialog, bsddialog, cui) picks among the programs that are here. The boxes
+# are drawn on the terminal itself, and plain questions go to standard
+# error, so that what a script prints is its answer alone.
+#
+# A password is shown as stars while it is typed, with menus and as plain
+# text.
 #
 # Where a terminal could show menus and no program for them is here,
 # menus_missing is 1, and menus_package says which package brings one:
@@ -32,8 +38,9 @@ say() { printf '%s\n' "$*" >&2; }
 # --------------------------------------------------------------------------
 mode=plain
 menu_prog=
+menu_perl=
 backtitle="Maia Mailguard: the installer"
-no_names= default_no= text_as_is=
+no_names= default_no= text_as_is= stars=
 
 # menus_package: no program for menus here: the package that brings one
 # on this system, as menus_pkg; how its install is written for someone to
@@ -51,8 +58,8 @@ menus_package() {
         menus_install() { . ./openbsd/scripts/packages-lib.sh && pkg_add_all dialog; }
         ;;
     netbsd)
-        menus_pkg=dialog; menus_how="pkgin install dialog"
-        menus_install() { . ./netbsd/scripts/packages-lib.sh && pkgin_all dialog; }
+        menus_pkg=p5-Curses-UI; menus_how="pkgin install p5-Curses-UI"
+        menus_install() { . ./netbsd/scripts/packages-lib.sh && pkgin_all p5-Curses-UI; }
         ;;
     *)
         _like=
@@ -74,17 +81,32 @@ menus_package() {
         ;;
     esac
 }
-# menus_program: the first program for menus that is here
-menus_program() {
-    for _p in "$@" bsddialog whiptail dialog; do
-        # (bsddialog is FreeBSD's own; a Linux that has one has another's)
-        case "$OS:$_p" in
-        linux:bsddialog) continue ;;
-        esac
-        if command -v "$_p" >/dev/null 2>&1; then
-            echo "$_p"
+# cui_perl: the Perl that has Curses::UI, which frontend/cui.pl needs
+# (pkgsrc's is in /usr/pkg/bin, where root's PATH may not look)
+cui_perl() {
+    for _perl in perl /usr/pkg/bin/perl; do
+        if "$_perl" -MCurses::UI -e 1 >/dev/null 2>&1; then
+            echo "$_perl"
             return 0
         fi
+    done
+    return 1
+}
+# menus_program: the first program for menus that is here. cui, which is
+# frontend/cui.pl with Curses::UI, comes first on NetBSD, and elsewhere
+# when it is asked for.
+menus_program() {
+    _first=
+    [ "$OS" = netbsd ] && _first=cui
+    for _p in "$@" $_first bsddialog whiptail dialog; do
+        case "$OS:$_p" in
+        # (bsddialog is FreeBSD's own; a Linux that has one has another's)
+        linux:bsddialog) continue ;;
+        *:cui) cui_perl >/dev/null || continue ;;
+        *) command -v "$_p" >/dev/null 2>&1 || continue ;;
+        esac
+        echo "$_p"
+        return 0
     done
     return 1
 }
@@ -99,9 +121,12 @@ else
         menu_prog=$(menus_program ${MAIA_INSTALL_MENUS:-}) || menu_prog=
     fi
     case "$menu_prog" in
-    bsddialog) mode=menus; no_names=--no-names; default_no=--default-no; text_as_is=--text-unchanged ;;
+    # (stars: the option that shows a password as stars; whiptail and cui
+    # do without being asked)
+    bsddialog) mode=menus; no_names=--no-names; default_no=--default-no; text_as_is=--text-unchanged; stars=--insecure ;;
     whiptail) mode=menus; no_names=--notags; default_no=--defaultno ;;
-    dialog) mode=menus; no_names=--no-tags; default_no=--defaultno; text_as_is="--no-collapse --cr-wrap" ;;
+    dialog) mode=menus; no_names=--no-tags; default_no=--defaultno; text_as_is="--no-collapse --cr-wrap"; stars=--insecure ;;
+    cui) mode=menus; menu_perl=$(cui_perl); default_no=--defaultno ;;
     *) mode=plain; menus_missing=1; menus_package ;;
     esac
 fi
@@ -149,10 +174,18 @@ scroll_if_tall() {
     return 0
 }
 # wt ARGS: one box, drawn by $menu_prog on the terminal; the answer is
-# printed. The three programs take the same boxes and arguments; the options
-# that differ are in no_names, default_no and text_as_is.
+# printed. The programs take the same boxes and arguments; the options that
+# differ are in no_names, default_no, text_as_is and stars. They write the
+# answer to standard error; cui.pl to file descriptor 3, which leaves
+# standard error for what Perl may have to say.
 # shellcheck disable=SC2086
-wt() { "$menu_prog" $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty; }
+wt() {
+    if [ "$menu_prog" = cui ]; then
+        "$menu_perl" ./frontend/cui.pl --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty </dev/tty
+    else
+        "$menu_prog" $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty
+    fi
+}
 
 # show_text TEXT: for plain text questions, wrapped and set in a little
 show_text() { printf '%s\n' "$1" | fold -s -w 74 | sed -e 's/[[:space:]]*$//' -e 's/^/  /' >&2; }
@@ -166,14 +199,91 @@ ui_note() {
     esac
 }
 
+# read_secret: a line typed at the keyboard, as _answer: shown as a star
+# for each character, which Backspace takes back one at a time and Ctrl-U
+# all at once. Status 1 when there is nothing more to read.
+read_secret() {
+    _answer=
+    _tty=$(stty -g 2>/dev/null) || _tty=
+    if [ -z "$_tty" ] || ! stty -echo -icanon min 1 time 0 2>/dev/null; then
+        IFS= read -r _answer
+        return
+    fi
+    # It is read a byte at a time, as numbers. _kinds has a letter for each
+    # byte of _answer: c for one that continues a character of several
+    # bytes (UTF-8), which has its star already, and l for any other.
+    _lc=${LC_ALL-}; _lc_set=${LC_ALL+1}
+    LC_ALL=C
+    # shellcheck disable=SC2064
+    trap "stty '$_tty' 2>/dev/null; exit 130" INT TERM HUP
+    _kinds=
+    _seq=
+    _ended=0
+    while :; do
+        _n=$(dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -c -d 0-9)
+        # An arrow or another such key sends Esc and more ("Esc [ A"): no
+        # part of a password. _seq says how far into one this is.
+        case "$_seq:$_n" in
+        *:) ;;
+        esc:91) _seq=csi; continue ;;
+        esc:79) _seq=one; continue ;;
+        esc:* | one:*) _seq=; continue ;;
+        csi:*)
+            if [ "$_n" -ge 64 ] && [ "$_n" -le 126 ]; then _seq=; fi
+            continue
+            ;;
+        esac
+        case "$_n" in
+        "") _ended=1; break ;;
+        # Enter
+        10 | 13) break ;;
+        # Ctrl-D on an empty line: no more answers
+        4) [ -n "$_answer" ] || { _ended=1; break; } ;;
+        # Backspace
+        8 | 127) secret_back || true ;;
+        # Ctrl-U
+        21) while secret_back; do :; done ;;
+        27) _seq=esc ;;
+        # Tab
+        0 | 9) ;;
+        *)
+            _answer=$_answer$(printf "\\$(printf '%o' "$_n")")
+            if [ "$_n" -ge 128 ] && [ "$_n" -lt 192 ] && [ -n "$_kinds" ]; then
+                _kinds=${_kinds}c
+            else
+                _kinds=${_kinds}l
+                printf '*' >&2
+            fi
+            ;;
+        esac
+    done
+    stty "$_tty" 2>/dev/null
+    trap - INT TERM HUP
+    if [ -n "$_lc_set" ]; then LC_ALL=$_lc; else unset LC_ALL; fi
+    say ""
+    return "$_ended"
+}
+# secret_back: takes the last character off _answer, and its star
+secret_back() {
+    [ -n "$_answer" ] || return 1
+    while :; do
+        _k=${_kinds#"${_kinds%?}"}
+        _answer=${_answer%?}
+        _kinds=${_kinds%?}
+        if [ "$_k" = l ] || [ -z "$_kinds" ]; then break; fi
+    done
+    printf '\b \b' >&2
+}
+
 # ui_input TITLE TEXT DEFAULT [secret]: prints the answer. As plain text,
 # Enter keeps what is offered.
+# shellcheck disable=SC2086
 ui_input() {
     case "$mode" in
     menus)
-        _box=--inputbox
-        [ "${4:-}" = secret ] && _box=--passwordbox
-        wt --title "$1" "$_box" "$2" "$(box_height "$2" 8)" 74 "$3" || return 1
+        _box=--inputbox _stars=
+        if [ "${4:-}" = secret ]; then _box=--passwordbox _stars=$stars; fi
+        wt --title "$1" $_stars "$_box" "$2" "$(box_height "$2" 8)" 74 "$3" || return 1
         ;;
     *)
         say ""
@@ -181,9 +291,11 @@ ui_input() {
         show_text "$2"
         if [ "${4:-}" = secret ]; then
             printf '  : ' >&2
-            if [ -t 0 ]; then stty -echo 2>/dev/null; fi
-            IFS= read -r _answer || { [ -t 0 ] && stty echo 2>/dev/null; return 1; }
-            if [ -t 0 ]; then stty echo 2>/dev/null; say ""; fi
+            if [ -t 0 ]; then
+                read_secret || return 1
+            else
+                IFS= read -r _answer || return 1
+            fi
         else
             if [ -z "$3" ]; then printf '  : ' >&2; else printf '  [%s]: ' "$3" >&2; fi
             IFS= read -r _answer || return 1
