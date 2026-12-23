@@ -1,15 +1,15 @@
-# upgrade/fresh.sh: starting over, for an installer run with --fresh (or
-# MAIA_INSTALL_FRESH=1). What Maia has on this host is moved aside and its
+# upgrade/rescue.sh: starting over, for an installer run with --rescue (or
+# MAIA_INSTALL_RESCUE=1). What Maia has on this host is moved aside and its
 # database cleared, so that the installer then installs as on a new host.
-# Read by upgrade/maia-upgrade.sh --fresh, once it has found what this host
+# Read by upgrade/maia-upgrade.sh --rescue, once it has found what this host
 # has (has_scanner, has_web, has_scripts, old_package, old_layout, legacy and
 # the paths); see "Starting over" in docs/upgrade.txt.
 #
 # It shows what is here, and nothing changes until it is confirmed by typing
 # a word, not y:
 #
-#   fresh                Maia's configuration, scripts, templates and web
-#                        interface move to /var/backups/maia-fresh-DATE
+#   rescue                Maia's configuration, scripts, templates and web
+#                        interface move to /var/backups/maia-rescue-DATE
 #                        (but for the TLS certificate and key in its
 #                        configuration folder's tls/, which Postfix and
 #                        Dovecot use: they stay where they are);
@@ -34,7 +34,7 @@
 #                        being restarted (mysqld_safe restarts one that
 #                        crashes): it is stopped whatever it takes, by the
 #                        system, then what restarts it, then by signal
-#                        (fresh_stop_server); a server in a jail or container
+#                        (rescue_stop_server); a server in a jail or container
 #                        is not touched. Its socket and lock files go. For the
 #                        same server again (no packages removed), its settings
 #                        (option files) move aside too, with the packages' own
@@ -44,47 +44,47 @@
 #
 # A database on another host, or a PostgreSQL one, is left as it is.
 #
-# Unattended (MAIA_INSTALL_UNATTENDED=1): --fresh or MAIA_INSTALL_FRESH=1
-# stands for the first word; MAIA_INSTALL_FRESH_DBSERVER=erase for the
+# Unattended (MAIA_INSTALL_UNATTENDED=1): --rescue or MAIA_INSTALL_RESCUE=1
+# stands for the first word; MAIA_INSTALL_RESCUE_DBSERVER=erase for the
 # second, and without it that case stops with nothing changed;
-# MAIA_INSTALL_FRESH_DUMP=1 dumps Maia's database first.
+# MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first.
 
-fresh_dir=/var/backups/maia-fresh-$(date +%Y%m%d-%H%M%S)
-fresh_policy_rc=0
+rescue_dir=/var/backups/maia-rescue-$(date +%Y%m%d-%H%M%S)
+rescue_policy_rc=0
 
-# fresh_word WORD TEXT: the TEXT, and the WORD typed to go on
-fresh_word() {
+# rescue_word WORD TEXT: the TEXT, and the WORD typed to go on
+rescue_word() {
     ask "$2 Type \"$1\" to go on, anything else stops:"
     read -r _answer || _answer=
     [ -t 0 ] || echo
     [ "$_answer" = "$1" ]
 }
-# fresh_sql SQL: SQL as the database server's root, on this host, the way the
+# rescue_sql SQL: SQL as the database server's root, on this host, the way the
 # installers reach it: without a password (the Unix socket, or root's
 # ~/.my.cnf), or with installer.tmpl's ROOTPASS, which the OpenBSD and
 # NetBSD installers use (given here in an option file, not on the command
 # line, where ps shows it)
-fresh_cnf=
+rescue_cnf=
 _rp=$(sed -n 's/^ROOTPASS=//p' installer.tmpl 2>/dev/null | tail -n 1)
 if [ -n "$_rp" ]; then
-    fresh_cnf=$tmp/fresh-root.cnf
+    rescue_cnf=$tmp/rescue-root.cnf
     ( umask 077
-      printf '[client]\nuser=root\npassword="%s"\n' "$(printf '%s' "$_rp" | sed 's/\\/\\\\/g; s/"/\\"/g')" >"$fresh_cnf" )
+      printf '[client]\nuser=root\npassword="%s"\n' "$(printf '%s' "$_rp" | sed 's/\\/\\\\/g; s/"/\\"/g')" >"$rescue_cnf" )
 fi
-# fresh_root PROGRAM ARG...: runs a client program as root, in the same way
-fresh_root() {
+# rescue_root PROGRAM ARG...: runs a client program as root, in the same way
+rescue_root() {
     _p=$1
     shift
-    if [ -n "$fresh_cnf" ]; then "$_p" --defaults-extra-file="$fresh_cnf" "$@"; else "$_p" -u root "$@"; fi
+    if [ -n "$rescue_cnf" ]; then "$_p" --defaults-extra-file="$rescue_cnf" "$@"; else "$_p" -u root "$@"; fi
 }
-fresh_sql() {
-    fresh_root db_client -N -B -e "$1" </dev/null 2>/dev/null
+rescue_sql() {
+    rescue_root db_client -N -B -e "$1" </dev/null 2>/dev/null
 }
-fresh_login() {
-    [ "$(fresh_sql 'SELECT 1')" = 1 ]
+rescue_login() {
+    [ "$(rescue_sql 'SELECT 1')" = 1 ]
 }
-# fresh_server ACTION: start or stop the database server on this host
-fresh_server() {
+# rescue_server ACTION: start or stop the database server on this host
+rescue_server() {
     case "$OS" in
     freebsd) service mysql-server "one$1" ;;
     openbsd)
@@ -107,13 +107,13 @@ fresh_server() {
         ;;
     esac
 }
-# fresh_server_running: by the processes' programs, as ps shows them (pgrep
+# rescue_server_running: by the processes' programs, as ps shows them (pgrep
 # -x mariadbd did not find NetBSD's, started by mariadbd-safe), this host's
 # own only
-# fresh_host_procs NAME...: this host's own processes (not a FreeBSD jail's,
+# rescue_host_procs NAME...: this host's own processes (not a FreeBSD jail's,
 # nor a Linux container's) that run one of the programs NAME, one
 # "PID COMMAND LINE" a line; a script (mysqld_safe) by its script's name
-fresh_host_procs() {
+rescue_host_procs() {
     _names=" $* "
     if [ "$OS" = freebsd ]; then
         ps -ax -o jid= -o pid= -o args= 2>/dev/null | awk '$1 == 0 { $1 = ""; sub(/^ +/, ""); print }'
@@ -130,16 +130,16 @@ fresh_host_procs() {
         echo "$_pid $_a1 ${_a2:-} ${_rest:-}"
     done
 }
-# fresh_this_datadir: of the processes read, those of the server whose data
+# rescue_this_datadir: of the processes read, those of the server whose data
 # folder this is: one started with another --datadir is another server (a
 # second one on this host, or a desktop program's own), and is left alone
-# fresh_real FOLDER: FOLDER without symbolic links, as the system shows a
+# rescue_real FOLDER: FOLDER without symbolic links, as the system shows a
 # process's files (FOLDER itself where it is not there)
-fresh_real() {
+rescue_real() {
     ( cd "$1" 2>/dev/null && pwd -P ) || echo "$1"
 }
-fresh_this_datadir() {
-    awk -v d="${datadir:-}" -v r="$(fresh_real "${datadir:-}")" '{
+rescue_this_datadir() {
+    awk -v d="${datadir:-}" -v r="$(rescue_real "${datadir:-}")" '{
         keep = 1
         if (d != "") for (i = 2; i <= NF; i++) if ($i ~ /^--datadir=/) {
             x = substr($i, 11); sub(/\/+$/, "", x)
@@ -148,11 +148,11 @@ fresh_this_datadir() {
         if (keep) print
     }'
 }
-fresh_server_procs() { fresh_host_procs mysqld mariadbd | fresh_this_datadir; }
-fresh_restarter_procs() { fresh_host_procs mysqld_safe mariadbd-safe mysqld_safe_helper | fresh_this_datadir; }
-# fresh_folder_procs FOLDER: this host's processes with a file open in FOLDER
+rescue_server_procs() { rescue_host_procs mysqld mariadbd | rescue_this_datadir; }
+rescue_restarter_procs() { rescue_host_procs mysqld_safe mariadbd-safe mysqld_safe_helper | rescue_this_datadir; }
+# rescue_folder_procs FOLDER: this host's processes with a file open in FOLDER
 # (or working in it), where the system shows it (Linux, FreeBSD)
-fresh_folder_procs() {
+rescue_folder_procs() {
     case "$OS" in
     linux)
         for _pd in /proc/[0-9]*; do
@@ -172,39 +172,39 @@ fresh_folder_procs() {
         ;;
     esac
 }
-fresh_server_running() {
-    [ -n "$(fresh_server_procs)" ]
+rescue_server_running() {
+    [ -n "$(rescue_server_procs)" ]
 }
-# fresh_unit: Linux's systemd unit for the database server, as fresh_server
+# rescue_unit: Linux's systemd unit for the database server, as rescue_server
 # finds it
-fresh_unit() {
+rescue_unit() {
     for _s in mariadb mysql mysqld; do
         systemctl cat "$_s.service" >/dev/null 2>&1 && { echo "$_s.service"; return 0; }
     done
     return 1
 }
-# fresh_stop_server: the database server on this host stopped, whatever it
+# rescue_stop_server: the database server on this host stopped, whatever it
 # takes: as the system stops it (for a minute and a half at most); then what
 # restarts it (mysqld_safe, which ignores SIGTERM, and mariadbd-safe: killed);
 # then the server, and any other MySQL or MariaDB program with a file open in
 # its data folder: SIGTERM, a clean shutdown, again every 15 seconds; after a
 # minute SIGKILL. A server in a jail or a container is not touched.
-fresh_stop_server() {
-    ( fresh_server stop >/dev/null 2>&1 ) &
+rescue_stop_server() {
+    ( rescue_server stop >/dev/null 2>&1 ) &
     _sp=$!
     _n=0
     while kill -0 "$_sp" 2>/dev/null && [ "$_n" -lt 90 ]; do sleep 1; _n=$((_n + 1)); done
     kill "$_sp" 2>/dev/null
     wait "$_sp" 2>/dev/null
-    [ "$OS" = linux ] && _u=$(fresh_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
-    _r=$(fresh_restarter_procs)
+    [ "$OS" = linux ] && _u=$(rescue_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
+    _r=$(rescue_restarter_procs)
     if [ -n "$_r" ]; then
         echo "$_r" | sed 's/^/  killed what restarts the server: /'
         kill -KILL $(echo "$_r" | awk '{ print $1 }') 2>/dev/null
     fi
     _kill_list() {
-        { fresh_server_procs
-          [ -d "$datadir" ] && fresh_folder_procs "$(fresh_real "$datadir")" | awk '{ p = $2; sub(/.*\//, "", p) } p ~ /^(mysql|mariadb)/'
+        { rescue_server_procs
+          [ -d "$datadir" ] && rescue_folder_procs "$(rescue_real "$datadir")" | awk '{ p = $2; sub(/.*\//, "", p) } p ~ /^(mysql|mariadb)/'
         } | awk '{ print $1 }' | sort -u
     }
     _n=0
@@ -224,8 +224,8 @@ fresh_stop_server() {
     fi
     [ -z "$_pids" ]
 }
-# fresh_server_user: the account the database server runs as
-fresh_server_user() {
+# rescue_server_user: the account the database server runs as
+rescue_server_user() {
     _us="mysql _mysql mariadb"
     [ "$OS" = netbsd ] && _us="mariadb mysql"   # (pkgsrc's MariaDB has its own)
     for _u in $_us; do
@@ -233,13 +233,13 @@ fresh_server_user() {
     done
     return 1
 }
-# fresh_sockets: the database server's socket files, and MySQL 8's lock
+# rescue_sockets: the database server's socket files, and MySQL 8's lock
 # files beside them: its settings', and the systems' usual places
 # The sockets the server's settings name, as its rc.d script or unit gives
 # them to it (FreeBSD's rc.conf can add an option file: mysql_optfile).
 # MariaDB's packages put the socket in a folder of its own, /var/run/mysql
 # on FreeBSD, which their rc.d script makes; MySQL's, /tmp/mysql.sock.
-fresh_socket_settings() {
+rescue_socket_settings() {
     _xf=
     [ "$OS" = freebsd ] && _xf=$(sysrc -n mysql_optfile 2>/dev/null)
     for _t in my_print_defaults mariadb-print-defaults; do
@@ -255,8 +255,8 @@ fresh_socket_settings() {
 # The folders those sockets go in, made for the server where missing: a
 # setting from MariaDB's time (socket = /var/run/mysql/mysql.sock), left for
 # MySQL 8.4, whose rc.d script does not make the folder, stops it starting.
-fresh_socket_dirs() {
-    fresh_socket_settings | while read -r _s; do
+rescue_socket_dirs() {
+    rescue_socket_settings | while read -r _s; do
         [ -n "$_s" ] || continue
         _d=$(dirname "$_s")
         [ -d "$_d" ] && continue
@@ -266,9 +266,9 @@ fresh_socket_dirs() {
     return 0
 }
 
-fresh_sockets() {
+rescue_sockets() {
     {
-        fresh_socket_settings
+        rescue_socket_settings
         echo /tmp/mysql.sock
         echo /tmp/mysqlx.sock
         echo /run/mysqld/mysqld.sock
@@ -292,8 +292,8 @@ fresh_sockets() {
     done
     return 0
 }
-# fresh_port_users: what listens on MySQL's port, 3306, on this host
-fresh_port_users() {
+# rescue_port_users: what listens on MySQL's port, 3306, on this host
+rescue_port_users() {
     case "$OS" in
     linux) command -v ss >/dev/null 2>&1 && ss -H -ltnp 'sport = :3306' 2>/dev/null ;;
     freebsd) sockstat -46 -l -j 0 -p 3306 2>/dev/null | sed 1d ;;
@@ -302,18 +302,18 @@ fresh_port_users() {
     esac
     return 0
 }
-# fresh_ping: whether the database server answers (even one that refuses
+# rescue_ping: whether the database server answers (even one that refuses
 # root's login)
-fresh_ping() {
-    db_admin ping >/dev/null 2>&1 || fresh_root db_admin ping >/dev/null 2>&1
+rescue_ping() {
+    db_admin ping >/dev/null 2>&1 || rescue_root db_admin ping >/dev/null 2>&1
 }
-# fresh_start_wait CHECK MAX AFTER LOG: starts the database server, its
+# rescue_start_wait CHECK MAX AFTER LOG: starts the database server, its
 # output in LOG, and waits until CHECK holds: for MAX seconds while the start
 # itself runs (an rc.d script makes the system tables first, and systemd
 # waits for a server that hangs: up to 15 minutes for MariaDB), and AFTER
 # seconds more once it has returned
-fresh_start_wait() {
-    ( fresh_server start >"$4" 2>&1 ) &
+rescue_start_wait() {
+    ( rescue_server start >"$4" 2>&1 ) &
     _sp=$!
     _n=0; _after=0
     while ! "$1"; do
@@ -330,12 +330,12 @@ fresh_start_wait() {
     wait "$_sp" 2>/dev/null
     "$1"
 }
-# fresh_up: the database server of this data folder runs, and answers
-fresh_up() { fresh_server_running && fresh_ping; }
-# fresh_server_log: the end of the database server's log, to see why it did
+# rescue_up: the database server of this data folder runs, and answers
+rescue_up() { rescue_server_running && rescue_ping; }
+# rescue_server_log: the end of the database server's log, to see why it did
 # not start
-fresh_server_log() {
-    if [ "$OS" = linux ] && _u=$(fresh_unit); then
+rescue_server_log() {
+    if [ "$OS" = linux ] && _u=$(rescue_unit); then
         journalctl -u "$_u" -n 25 --no-pager -q 2>/dev/null
     fi
     _log=
@@ -351,9 +351,9 @@ fresh_server_log() {
         tail -n 25 "$_log"
     fi
 }
-# fresh_default_datadir: the data folder the system's server uses without
+# rescue_default_datadir: the data folder the system's server uses without
 # settings of its own
-fresh_default_datadir() {
+rescue_default_datadir() {
     case "$OS" in
     freebsd) _dd=$(sysrc -n mysql_dbdir 2>/dev/null); echo "${_dd:-/var/db/mysql}" ;;
     openbsd) echo /var/mysql ;;
@@ -361,48 +361,48 @@ fresh_default_datadir() {
     *) echo /var/lib/mysql ;;
     esac
 }
-# fresh_quote TEXT: TEXT as an SQL string, fresh_ident TEXT as a name
-fresh_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
-fresh_ident() { printf '`%s`' "$(printf '%s' "$1" | sed 's/`/``/g')"; }
+# rescue_quote TEXT: TEXT as an SQL string, rescue_ident TEXT as a name
+rescue_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
+rescue_ident() { printf '`%s`' "$(printf '%s' "$1" | sed 's/`/``/g')"; }
 
 # ------------------------------------------------------- what Maia has here
 
-stage "Starting over (--fresh): what is here"
+stage "Starting over (--rescue): what is here"
 
 if [ "$legacy" = 1 ]; then
-    fail "Maia is installed here as before 1.05, laid out by hand: --fresh does not"
+    fail "Maia is installed here as before 1.05, laid out by hand: --rescue does not"
     fail "know all of its places. sh upgrade/maia-upgrade.sh --find shows them; move"
-    fail "them away yourself, or upgrade it (the installer without --fresh). Nothing changed."
+    fail "them away yourself, or upgrade it (the installer without --rescue). Nothing changed."
     exit 1
 fi
 
 # Maia's folders, each once (a folder inside one listed already goes with it)
-: >"$tmp/fresh-move"
+: >"$tmp/rescue-move"
 for _d in "$conf_dir" "$scripts_dir" "$templates_dir" "$web_dir"; do
     [ -e "$_d" ] || continue
     _in=0
     while read -r _m; do
         case "$_d/" in "$_m"/*) _in=1 ;; esac
-    done <"$tmp/fresh-move"
-    [ "$_in" = 1 ] || echo "$_d" >>"$tmp/fresh-move"
+    done <"$tmp/rescue-move"
+    [ "$_in" = 1 ] || echo "$_d" >>"$tmp/rescue-move"
 done
 if [ "$old_layout" = 1 ] && [ -d /usr/local/etc/maia ]; then
-    echo /usr/local/etc/maia >>"$tmp/fresh-move"
+    echo /usr/local/etc/maia >>"$tmp/rescue-move"
 fi
-if [ -s "$tmp/fresh-move" ]; then
+if [ -s "$tmp/rescue-move" ]; then
     echo "Maia's folders:"
-    sed 's/^/  /' "$tmp/fresh-move"
+    sed 's/^/  /' "$tmp/rescue-move"
 else
     echo "Maia's folders: none"
 fi
 # the TLS certificate and key that Postfix and Dovecot use (mailboxes on this
 # host), perhaps a real one put there: they stay where they are
-fresh_tls=0
-[ -d "$conf_dir/tls" ] && grep -q -x -F "$conf_dir" "$tmp/fresh-move" && fresh_tls=1 \
+rescue_tls=0
+[ -d "$conf_dir/tls" ] && grep -q -x -F "$conf_dir" "$tmp/rescue-move" && rescue_tls=1 \
     && echo "The TLS certificate and key in $conf_dir/tls stay where they are: Postfix and Dovecot use them."
 [ "$old_package" = 1 ] && echo "The maia package from before 1.05 ($(pkg query '%n-%v' maia 2>/dev/null))"
-fresh_maiad=0
-maiad_running && fresh_maiad=1 && echo "maiad runs"
+rescue_maiad=0
+maiad_running && rescue_maiad=1 && echo "maiad runs"
 if [ -n "$web_left" ] && [ "$web_left" != "$web_dir" ]; then
     echo "A web interface from before 1.05 in $web_left is left as it is."
 fi
@@ -424,7 +424,7 @@ for _c in "$conf_dir/maia.conf" /usr/local/etc/maia/maia.conf; do
         for (["driver", lc $driver], ["db", $a{database}], ["host", $a{host}], ["user", $username]) {
             (my $v = $_->[1] // "") =~ s/\x27/\x27\\\x27\x27/g;
             print "db_$_->[0]=\x27$v\x27\n";
-        }' "$_c" >"$tmp/fresh-db" 2>/dev/null && . "$tmp/fresh-db" && break
+        }' "$_c" >"$tmp/rescue-db" 2>/dev/null && . "$tmp/rescue-db" && break
 done
 if [ -z "$db_db" ] && [ -f "$web_dir/config.php" ]; then
     _dsn=$(sed -n "s/^[[:space:]]*\$maia_sql_dsn[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" "$web_dir/config.php" | tail -n 1)
@@ -462,12 +462,12 @@ for _d in /usr/sbin /usr/libexec /usr/local/libexec /usr/local/sbin /usr/local/b
 done
 server_login=0; server_started=0
 if [ -n "$server_bin" ]; then
-    if ! fresh_login && ! fresh_server_running; then
+    if ! rescue_login && ! rescue_server_running; then
         echo "Starting the database server, to see what it holds (3 minutes at most):"
         server_started=1
-        fresh_start_wait fresh_login 180 60 "$tmp/fresh-look.log" || sed 's/^/  /' "$tmp/fresh-look.log" | tail -n 5
+        rescue_start_wait rescue_login 180 60 "$tmp/rescue-look.log" || sed 's/^/  /' "$tmp/rescue-look.log" | tail -n 5
     fi
-    fresh_login && server_login=1
+    rescue_login && server_login=1
 fi
 # its data folder: the server's own answer; else the one its service starts
 # it with. FreeBSD's and NetBSD's rc.d scripts give it on the command line
@@ -477,10 +477,10 @@ fi
 # may be another server's.)
 datadir=
 if [ "$server_login" = 1 ]; then
-    datadir=$(fresh_sql 'SELECT @@datadir')
+    datadir=$(rescue_sql 'SELECT @@datadir')
 fi
 if [ -z "$datadir" ]; then
-    case "$OS" in freebsd|netbsd) datadir=$(fresh_default_datadir) ;; esac
+    case "$OS" in freebsd|netbsd) datadir=$(rescue_default_datadir) ;; esac
 fi
 if [ -z "$datadir" ]; then
     for _t in my_print_defaults mariadb-print-defaults; do
@@ -490,7 +490,7 @@ if [ -z "$datadir" ]; then
     done
 fi
 if [ -z "$datadir" ]; then
-    datadir=$(fresh_server_procs | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
+    datadir=$(rescue_server_procs | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | head -n 1)
 fi
 if [ -z "$datadir" ]; then
     case "$OS" in
@@ -546,11 +546,11 @@ if [ -n "$server_bin" ]; then
     done
     if [ "$server_login" = 1 ]; then
         echo "  its databases, with their size in MB:"
-        fresh_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1)
+        rescue_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1)
             FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
             WHERE s.SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
-            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s\n", $1, $2 }' >"$tmp/fresh-dbs"
-        [ -s "$tmp/fresh-dbs" ] && cat "$tmp/fresh-dbs" || echo "    (none)"
+            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s\n", $1, $2 }' >"$tmp/rescue-dbs"
+        [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
     else
         echo "  root does not log in to it as the installers do (without a password, or"
         echo "  with installer.tmpl's ROOTPASS),"
@@ -567,8 +567,8 @@ if [ "$server_login" != 1 ] && [ "$datadir_full" = 1 ]; then
         _n=$(basename "$_d")
         case "$_n" in mysql|performance_schema|sys|'#'*|'*') continue ;; esac
         printf '    %-30s %s\n' "$_n" "$(du -sk "$_d" 2>/dev/null | awk '{ printf "%.1f", $1 / 1024 }')"
-    done >"$tmp/fresh-dbs"
-    [ -s "$tmp/fresh-dbs" ] && cat "$tmp/fresh-dbs" || echo "    (none)"
+    done >"$tmp/rescue-dbs"
+    [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
 fi
 if [ -n "$conflict" ]; then
     if [ "$OS" = freebsd ]; then
@@ -591,10 +591,10 @@ maia_db=none; erase=0
 [ -n "$conflict" ] && erase=1
 if [ "$db_driver" != mysql ]; then
     maia_db=leave
-    db_why="Maia's database is a $db_driver one, which --fresh leaves as it is"
+    db_why="Maia's database is a $db_driver one, which --rescue leaves as it is"
 elif [ "$db_local" != 1 ]; then
     maia_db=leave
-    db_why="Maia's database is on $db_host, which --fresh leaves as it is"
+    db_why="Maia's database is on $db_host, which --rescue leaves as it is"
 elif [ -n "$server_bin" ] && [ "$server_login" = 1 ]; then
     maia_db=drop
 elif [ -n "$server_bin" ] || [ "$datadir_full" = 1 ]; then
@@ -603,19 +603,19 @@ fi
 [ "$erase" = 1 ] && [ "$maia_db" = drop ] && maia_db=none
 db_size=
 if [ "$server_login" = 1 ] && [ "$maia_db" != leave ]; then
-    db_size=$(fresh_sql "SELECT ROUND(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1)
-        FROM information_schema.TABLES WHERE TABLE_SCHEMA = $(fresh_quote "$db_db")")
-    [ "$(fresh_sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $(fresh_quote "$db_db")")" = 1 ] \
+    db_size=$(rescue_sql "SELECT ROUND(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1)
+        FROM information_schema.TABLES WHERE TABLE_SCHEMA = $(rescue_quote "$db_db")")
+    [ "$(rescue_sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $(rescue_quote "$db_db")")" = 1 ] \
         || db_size=
 fi
 
-stage "What --fresh does"
+stage "What --rescue does"
 nothing=1
-if [ -s "$tmp/fresh-move" ]; then
+if [ -s "$tmp/rescue-move" ]; then
     nothing=0
-    echo "- moves Maia's folders above to $fresh_dir"
+    echo "- moves Maia's folders above to $rescue_dir"
 fi
-[ "$fresh_maiad" = 1 ] && { nothing=0; echo "- stops maiad"; }
+[ "$rescue_maiad" = 1 ] && { nothing=0; echo "- stops maiad"; }
 [ "$old_package" = 1 ] && { nothing=0; echo "- removes the maia package (its configuration is moved first)"; }
 case "$maia_db" in
 leave) echo "- $db_why" ;;
@@ -639,14 +639,14 @@ if [ "$erase" = 1 ]; then
 fi
 if [ "$nothing" = 1 ]; then
     ok "there is nothing of Maia's here to move or drop: the install goes on as a new one"
-    [ "$server_started" = 1 ] && fresh_server stop >/dev/null 2>&1
+    [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
     exit 0
 fi
 
 # The first word
 if [ "$UNATTENDED" = 1 ]; then
-    ok "unattended, with --fresh: going on"
-elif ! fresh_word fresh "This is for starting over: the installer does not undo it."; then
+    ok "unattended, with --rescue: going on"
+elif ! rescue_word rescue "This is for starting over: the installer does not undo it."; then
     fail "nothing changed"
     exit 1
 fi
@@ -656,15 +656,15 @@ if [ "$erase" = 1 ]; then
     stage "Clearing the database server"
     if [ -d "$datadir" ]; then
         echo "The database server's data folder, $datadir, is renamed to"
-        echo "$datadir.maia-fresh-${fresh_dir##*-fresh-}, with every database in it:"
-        if [ -s "$tmp/fresh-dbs" ]; then cat "$tmp/fresh-dbs"; else echo "    (none but the server's own)"; fi
+        echo "$datadir.maia-rescue-${rescue_dir##*-rescue-}, with every database in it:"
+        if [ -s "$tmp/rescue-dbs" ]; then cat "$tmp/rescue-dbs"; else echo "    (none but the server's own)"; fi
     fi
     if [ -n "$conflict" ]; then
         echo "and these packages are removed, with what depends on them:"
         db_conflict_removal $conflict | sed 's/^/    /'
         echo "Then the installer installs $(db_conflict_wanted | sed 's/-client$/-server/') if a local server is asked for."
     else
-        if [ "$datadir" = "$(fresh_default_datadir)" ]; then
+        if [ "$datadir" = "$(rescue_default_datadir)" ]; then
             echo "Its settings (option files) move aside too, and its packages' own are put"
             echo "back. It is started once on the empty data folder, to see that it does."
         else
@@ -674,18 +674,18 @@ if [ "$erase" = 1 ]; then
         echo "is asked for."
     fi
     if [ "$UNATTENDED" = 1 ]; then
-        if [ "${MAIA_INSTALL_FRESH_DBSERVER:-}" != erase ]; then
-            fail "unattended: clearing the database server needs MAIA_INSTALL_FRESH_DBSERVER=erase."
+        if [ "${MAIA_INSTALL_RESCUE_DBSERVER:-}" != erase ]; then
+            fail "unattended: clearing the database server needs MAIA_INSTALL_RESCUE_DBSERVER=erase."
             fail "Nothing changed. (Where only root's password is missing, it can go in"
-            fail "/root/.my.cnf: then --fresh drops only Maia's database.)"
-            [ "$server_started" = 1 ] && fresh_server stop >/dev/null 2>&1
+            fail "/root/.my.cnf: then --rescue drops only Maia's database.)"
+            [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
             exit 1
         fi
-        ok "MAIA_INSTALL_FRESH_DBSERVER=erase: going on"
-    elif ! fresh_word "erase all databases" "Every database listed above goes offline."; then
+        ok "MAIA_INSTALL_RESCUE_DBSERVER=erase: going on"
+    elif ! rescue_word "erase all databases" "Every database listed above goes offline."; then
         fail "nothing changed. A dump of what you need (mysqldump), or root's password in"
-        fail "/root/.my.cnf, lets --fresh drop only Maia's database instead."
-        [ "$server_started" = 1 ] && fresh_server stop >/dev/null 2>&1
+        fail "/root/.my.cnf, lets --rescue drop only Maia's database instead."
+        [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
         exit 1
     fi
 fi
@@ -696,19 +696,19 @@ if [ "$server_login" = 1 ] && [ -n "$db_size" ]; then
     _free=$(df -k /var/backups 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
     [ -n "$_free" ] || _free=$(df -k /var 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
     if [ "$UNATTENDED" = 1 ]; then
-        [ "${MAIA_INSTALL_FRESH_DUMP:-0}" = 1 ] && dump=1
-    elif confirm "Dump the database $db_db ($db_size MB) to $fresh_dir first? ${_free:-?} MB are free there. (y/N)"; then
+        [ "${MAIA_INSTALL_RESCUE_DUMP:-0}" = 1 ] && dump=1
+    elif confirm "Dump the database $db_db ($db_size MB) to $rescue_dir first? ${_free:-?} MB are free there. (y/N)"; then
         dump=1
     fi
 fi
 
-# fresh_settings_aside: with the data folder, the server's own settings (its
+# rescue_settings_aside: with the data folder, the server's own settings (its
 # option files) move aside too, and its packages' own are put back: a
 # setting that stops the old server would stop the new one. Not where the
 # data folder is not the system's own, which only the settings may give.
 # FreeBSD: those of the files given that a package has. (A case stays out
 # of $( ... ): OpenBSD's ksh reads its pattern's ")" as the end of it.)
-fresh_pkg_files() {
+rescue_pkg_files() {
     for _x in "$@"; do
         _o=$(pkg which -q "$_x" 2>/dev/null) || continue
         case "$_o" in ""|*" "*) ;; *) echo "$_x" ;; esac
@@ -717,7 +717,7 @@ fresh_pkg_files() {
 
 # Those of the folders read, one a line, that are there and in or under
 # one of the folders given: each with its owner, group and mode.
-fresh_dirs_under() {
+rescue_dirs_under() {
     while read -r _d; do
         for _h in "$@"; do
             case "$_d" in "$_h"|"$_h"/*) [ -d "$_d" ] && echo "$_d $(stat -f '%Su %Sg %Lp' "$_d")" ;; esac
@@ -725,8 +725,8 @@ fresh_dirs_under() {
     done
 }
 
-fresh_settings_aside() {
-    if [ "$datadir" != "$(fresh_default_datadir)" ]; then
+rescue_settings_aside() {
+    if [ "$datadir" != "$(rescue_default_datadir)" ]; then
         ok "the server's settings stay as they are: its data folder, $datadir, is not the system's own"
         return 0
     fi
@@ -752,11 +752,11 @@ fresh_settings_aside() {
     _pfiles=
     _pdirs=
     if [ "$OS" = freebsd ]; then
-        _pfiles=$(fresh_pkg_files $(find $_have -type f 2>/dev/null))
+        _pfiles=$(rescue_pkg_files $(find $_have -type f 2>/dev/null))
         # (folders: those pkg has, where it still tracks them, and MySQL's
         # keyring folder, which its build puts in etc/mysql/keyring)
         _pdirs=$( { pkg query -a '%D' 2>/dev/null; for _h in $_have; do echo "$_h/keyring"; done; } \
-            | sort -u | fresh_dirs_under $_have)
+            | sort -u | rescue_dirs_under $_have)
     fi
     if [ "$OS" = linux ]; then
         if command -v dpkg-query >/dev/null 2>&1; then
@@ -772,10 +772,10 @@ fresh_settings_aside() {
         fi
     fi
     for _f in $_have; do
-        mkdir -p "$fresh_dir/moved$(dirname "$_f")"
-        mv "$_f" "$fresh_dir/moved$_f" || { fail "could not move $_f"; return 1; }
-        ok "moved the server's settings, $_f, to $fresh_dir/moved$_f"
-        fresh_note "moved$_f: was $_f, the database server's settings."
+        mkdir -p "$rescue_dir/moved$(dirname "$_f")"
+        mv "$_f" "$rescue_dir/moved$_f" || { fail "could not move $_f"; return 1; }
+        ok "moved the server's settings, $_f, to $rescue_dir/moved$_f"
+        rescue_note "moved$_f: was $_f, the database server's settings."
     done
     _back=0
     case "$OS" in
@@ -785,7 +785,7 @@ fresh_settings_aside() {
         done
         for _x in $_pfiles; do
             install -d -m 755 "$(dirname "$_x")"
-            cp -p "$fresh_dir/moved$_x" "$_x"
+            cp -p "$rescue_dir/moved$_x" "$_x"
         done
         _back=1
         ;;
@@ -805,58 +805,58 @@ fresh_settings_aside() {
         if command -v apt-get >/dev/null 2>&1; then
             # (without the packages' scripts restarting the server meanwhile,
             # on a data folder without its system tables yet: policy-rc.d)
-            # (fresh_policy_rc: maia-upgrade.sh's on_exit removes it too, if
+            # (rescue_policy_rc: maia-upgrade.sh's on_exit removes it too, if
             # this is interrupted: left there, it keeps every package's
             # service from starting)
             if [ ! -e /usr/sbin/policy-rc.d ]; then
-                fresh_policy_rc=1
+                rescue_policy_rc=1
                 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d
             fi
             DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y -q \
                 -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confnew $_owners \
-                >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
-            [ "$fresh_policy_rc" = 1 ] && rm -f /usr/sbin/policy-rc.d
-            fresh_policy_rc=0
+                >"$tmp/rescue-reinstall.log" 2>&1 && _back=1
+            [ "$rescue_policy_rc" = 1 ] && rm -f /usr/sbin/policy-rc.d
+            rescue_policy_rc=0
         elif command -v dnf >/dev/null 2>&1; then
-            dnf -y -q reinstall $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+            dnf -y -q reinstall $_owners >"$tmp/rescue-reinstall.log" 2>&1 && _back=1
         elif command -v yum >/dev/null 2>&1; then
-            yum -y -q reinstall $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+            yum -y -q reinstall $_owners >"$tmp/rescue-reinstall.log" 2>&1 && _back=1
         elif command -v pacman >/dev/null 2>&1; then
-            pacman -S --noconfirm $_owners >"$tmp/fresh-reinstall.log" 2>&1 && _back=1
+            pacman -S --noconfirm $_owners >"$tmp/rescue-reinstall.log" 2>&1 && _back=1
         fi
         ;;
     esac
     if [ "$_back" = 1 ] && [ "$OS" = netbsd ]; then
         ok "the server's package has no settings of its own (pkgsrc's MariaDB): it starts with none"
-        fresh_note "The server's package has no settings of its own: none were put back."
+        rescue_note "The server's package has no settings of its own: none were put back."
     elif [ "$_back" = 1 ]; then
         ok "the server's packages' own settings are back in their place"
-        fresh_note "The packages' own settings were put back in their place."
+        rescue_note "The packages' own settings were put back in their place."
     else
         # the old ones back, rather than none at all
         for _f in $_have; do
             rm -rf "$_f"
-            mv "$fresh_dir/moved$_f" "$_f"
+            mv "$rescue_dir/moved$_f" "$_f"
         done
         warn "the packages could not put their own settings back: the server's settings"
-        warn "are as they were. $(tail -n 2 "$tmp/fresh-reinstall.log" 2>/dev/null | tr '\n' ' ')"
-        fresh_note "(They were put back as they were: the packages could not put their own back.)"
+        warn "are as they were. $(tail -n 2 "$tmp/rescue-reinstall.log" 2>/dev/null | tr '\n' ' ')"
+        rescue_note "(They were put back as they were: the packages could not put their own back.)"
     fi
 }
-# fresh_prove_server: the database server started on its new, empty data
+# rescue_prove_server: the database server started on its new, empty data
 # folder, as the installer will start it, to see now that it does; then
 # stopped, and the folder emptied again for the installer
-fresh_prove_server() {
+rescue_prove_server() {
     [ -n "$server_bin" ] || return 0
-    if [ "$OS" = linux ]; then fresh_unit >/dev/null || return 0; fi
-    _pu=$(fresh_port_users)
+    if [ "$OS" = linux ]; then rescue_unit >/dev/null || return 0; fi
+    _pu=$(rescue_port_users)
     if [ -n "$_pu" ]; then
         warn "something else listens on MySQL's port, 3306, which the new server needs:"
         echo "$_pu" | sed 's/^/  /'
     fi
     echo "Starting the database server on its new, empty data folder, to see that it does:"
-    _su=$(fresh_server_user) || _su=mysql
-    fresh_socket_dirs "$_su"
+    _su=$(rescue_server_user) || _su=mysql
+    rescue_socket_dirs "$_su"
     _init=0
     # The system tables first, but on FreeBSD, whose rc.d script makes them
     # when the server first starts. mariadb-install-db is run from the
@@ -883,29 +883,29 @@ fresh_prove_server() {
             :   # (made already: Debian's package scripts make them when reinstalled)
         elif _idb=$(command -v mariadb-install-db 2>/dev/null) && [ -n "$_idb" ]; then
             ( cd "${_idb%/bin/*}/" 2>/dev/null
-              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/fresh-init.log" 2>&1 || _init=1
+              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/rescue-init.log" 2>&1 || _init=1
         elif _idb=$(command -v mysql_install_db 2>/dev/null) && [ -n "$_idb" ] && [ "${server_bin##*/}" = mariadbd ]; then
             ( cd "${_idb%/bin/*}/" 2>/dev/null
-              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/fresh-init.log" 2>&1 || _init=1
+              "$_idb" --force --user="$_su" --datadir="$datadir" --skip-test-db ) >"$tmp/rescue-init.log" 2>&1 || _init=1
         else
-            "$server_bin" --initialize-insecure --user="$_su" --datadir="$datadir" >"$tmp/fresh-init.log" 2>&1 || _init=1
+            "$server_bin" --initialize-insecure --user="$_su" --datadir="$datadir" >"$tmp/rescue-init.log" 2>&1 || _init=1
         fi
         ;;
     esac
     _up=0
-    : >"$tmp/fresh-start.log"
+    : >"$tmp/rescue-start.log"
     if [ "$_init" = 0 ]; then
-        fresh_start_wait fresh_up 300 90 "$tmp/fresh-start.log" && _up=1
+        rescue_start_wait rescue_up 300 90 "$tmp/rescue-start.log" && _up=1
     fi
-    if ! fresh_stop_server >/dev/null 2>&1; then
+    if ! rescue_stop_server >/dev/null 2>&1; then
         fail "the database server, started on its new data folder, did not stop again:"
-        { fresh_server_procs; fresh_restarter_procs; } | sed 's/^/  /'
-        fail "What --fresh moved is in $fresh_dir (README.txt)."
+        { rescue_server_procs; rescue_restarter_procs; } | sed 's/^/  /'
+        fail "What --rescue moved is in $rescue_dir (README.txt)."
         return 1
     fi
     # (its log first, which may be in the data folder: hostname.err)
-    [ "$_up" = 1 ] || fresh_server_log >"$tmp/fresh-server.log" 2>&1
-    for _s in $(fresh_sockets 2>/dev/null); do rm -f "$_s"; done
+    [ "$_up" = 1 ] || rescue_server_log >"$tmp/rescue-server.log" 2>&1
+    for _s in $(rescue_sockets 2>/dev/null); do rm -f "$_s"; done
     find "$datadir" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
     if [ "$_up" = 1 ]; then
         ok "the database server starts on the new data folder (stopped again, the folder emptied for the installer)"
@@ -913,69 +913,69 @@ fresh_prove_server() {
     fi
     if [ "$_init" = 1 ]; then
         fail "the database server's system tables could not be made in $datadir:"
-        grep -v '^[[:space:]]*$' "$tmp/fresh-init.log" | tail -n 20
+        grep -v '^[[:space:]]*$' "$tmp/rescue-init.log" | tail -n 20
     else
         fail "the database server does not start, even on an empty data folder: what stops"
         fail "it is not its data. Its log:"
         # (what starting it said: an rc.d script that makes the system
         # tables first says at the start why it could not)
-        grep -v '^[[:space:]]*$' "$tmp/fresh-start.log" | sed -n '1,12p; 13s/.*/  .../p'
-        grep -v '^[[:space:]]*$' "$tmp/fresh-start.log" | sed '1,13d' | tail -n 5
-        cat "$tmp/fresh-server.log" 2>/dev/null
+        grep -v '^[[:space:]]*$' "$tmp/rescue-start.log" | sed -n '1,12p; 13s/.*/  .../p'
+        grep -v '^[[:space:]]*$' "$tmp/rescue-start.log" | sed '1,13d' | tail -n 5
+        cat "$tmp/rescue-server.log" 2>/dev/null
         if [ "$OS" = freebsd ] && [ -n "$(sysrc -a 2>/dev/null | grep '^mysql_')" ]; then
             fail "What /etc/rc.conf gives its rc.d script:"
             sysrc -a 2>/dev/null | grep '^mysql_' | sed 's/^/  /'
         fi
     fi
-    fail "What --fresh moved is in $fresh_dir (README.txt). Once the server starts,"
-    fail "run the installer again (without --fresh: there is nothing of Maia's left here)."
-    fresh_note "The database server did not start on the new, empty data folder: the install stopped there."
+    fail "What --rescue moved is in $rescue_dir (README.txt). Once the server starts,"
+    fail "run the installer again (without --rescue: there is nothing of Maia's left here)."
+    rescue_note "The database server did not start on the new, empty data folder: the install stopped there."
     return 1
 }
 
 # ---------------------------------------------------------------- do it
 
 stage "Starting over"
-mkdir -p "$fresh_dir" && chmod 700 "$fresh_dir" || { fail "could not make $fresh_dir"; exit 1; }
+mkdir -p "$rescue_dir" && chmod 700 "$rescue_dir" || { fail "could not make $rescue_dir"; exit 1; }
 {
-    echo "What maia-upgrade.sh --fresh did on $(date), for a new install."
+    echo "What maia-upgrade.sh --rescue did on $(date), for a new install."
     echo
-} >"$fresh_dir/README.txt"
-fresh_note() { echo "$*" >>"$fresh_dir/README.txt"; }
+} >"$rescue_dir/README.txt"
+rescue_note() { echo "$*" >>"$rescue_dir/README.txt"; }
 
 if [ "$dump" = 1 ]; then
     _tool=
     for _t in mariadb-dump mysqldump; do command -v "$_t" >/dev/null 2>&1 && { _tool=$_t; break; }; done
-    if [ -n "$_tool" ] && fresh_root "$_tool" --single-transaction --routines "$db_db" >"$fresh_dir/database.sql"; then
-        chmod 600 "$fresh_dir/database.sql"
-        ok "dumped the database $db_db to $fresh_dir/database.sql"
-        fresh_note "database.sql: a dump of the database $db_db, before it was dropped."
+    if [ -n "$_tool" ] && rescue_root "$_tool" --single-transaction --routines "$db_db" >"$rescue_dir/database.sql"; then
+        chmod 600 "$rescue_dir/database.sql"
+        ok "dumped the database $db_db to $rescue_dir/database.sql"
+        rescue_note "database.sql: a dump of the database $db_db, before it was dropped."
     else
         fail "the dump failed: nothing else has changed"
-        rm -rf "$fresh_dir"
+        rm -rf "$rescue_dir"
         exit 1
     fi
 fi
 
-if [ "$fresh_maiad" = 1 ]; then
+if [ "$rescue_maiad" = 1 ]; then
     maiad_stop >/dev/null 2>&1 && ok "stopped maiad" || warn "maiad did not stop cleanly"
 fi
 while read -r _d; do
-    mkdir -p "$fresh_dir/moved$(dirname "$_d")"
-    if mv "$_d" "$fresh_dir/moved$_d"; then
-        ok "moved $_d to $fresh_dir/moved$_d"
-        fresh_note "moved$_d: was $_d"
+    mkdir -p "$rescue_dir/moved$(dirname "$_d")"
+    if mv "$_d" "$rescue_dir/moved$_d"; then
+        ok "moved $_d to $rescue_dir/moved$_d"
+        rescue_note "moved$_d: was $_d"
     else
         fail "could not move $_d"
         exit 1
     fi
-done <"$tmp/fresh-move"
-if [ "$fresh_tls" = 1 ]; then
-    if install -d -m 755 "$conf_dir" && mv "$fresh_dir/moved$conf_dir/tls" "$conf_dir/tls"; then
+done <"$tmp/rescue-move"
+if [ "$rescue_tls" = 1 ]; then
+    if install -d -m 755 "$conf_dir" && mv "$rescue_dir/moved$conf_dir/tls" "$conf_dir/tls"; then
         ok "kept the TLS certificate and key in $conf_dir/tls"
-        fresh_note "$conf_dir/tls, the TLS certificate and key, stayed where it was."
+        rescue_note "$conf_dir/tls, the TLS certificate and key, stayed where it was."
     else
-        fail "could not put the TLS certificate and key back in $conf_dir/tls: they are in $fresh_dir/moved$conf_dir/tls"
+        fail "could not put the TLS certificate and key back in $conf_dir/tls: they are in $rescue_dir/moved$conf_dir/tls"
         exit 1
     fi
 fi
@@ -983,7 +983,7 @@ if [ "$old_package" = 1 ]; then
     pkg unlock -y maia >/dev/null 2>&1
     if pkg delete -y maia >/dev/null; then
         ok "removed the maia package"
-        fresh_note "The maia package (before 1.05) was removed; its configuration is in moved/."
+        rescue_note "The maia package (before 1.05) was removed; its configuration is in moved/."
     else
         warn "the maia package could not be removed"
     fi
@@ -991,9 +991,9 @@ fi
 
 if [ "$maia_db" = drop ]; then
     if [ -n "$db_size" ]; then
-        if fresh_sql "DROP DATABASE IF EXISTS $(fresh_ident "$db_db")" >/dev/null || [ "$(fresh_sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $(fresh_quote "$db_db")")" = 0 ]; then
+        if rescue_sql "DROP DATABASE IF EXISTS $(rescue_ident "$db_db")" >/dev/null || [ "$(rescue_sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $(rescue_quote "$db_db")")" = 0 ]; then
             ok "dropped the database $db_db"
-            fresh_note "The database $db_db was dropped$( [ "$dump" = 1 ] && echo ' (database.sql has it)')."
+            rescue_note "The database $db_db was dropped$( [ "$dump" = 1 ] && echo ' (database.sql has it)')."
         else
             fail "could not drop the database $db_db"
             exit 1
@@ -1002,21 +1002,21 @@ if [ "$maia_db" = drop ]; then
     # its account, from every host, unless it has rights beyond Maia's
     # database: on another database that is there, or on all of them (another
     # application's account, or root's)
-    _u=$(fresh_quote "$db_user")
-    _other=$(fresh_sql "SELECT COUNT(*) FROM mysql.db WHERE User = $_u AND Db <> $(fresh_quote "$db_db")
+    _u=$(rescue_quote "$db_user")
+    _other=$(rescue_sql "SELECT COUNT(*) FROM mysql.db WHERE User = $_u AND Db <> $(rescue_quote "$db_db")
         AND Db IN (SELECT SCHEMA_NAME FROM information_schema.SCHEMATA)")
-    _global=$(fresh_sql "SELECT COUNT(*) FROM mysql.user WHERE User = $_u AND (Select_priv = 'Y' OR Insert_priv = 'Y' OR Super_priv = 'Y')")
+    _global=$(rescue_sql "SELECT COUNT(*) FROM mysql.user WHERE User = $_u AND (Select_priv = 'Y' OR Insert_priv = 'Y' OR Super_priv = 'Y')")
     if [ "$db_user" = root ] || [ "${_other:-1}" != 0 ] || [ "${_global:-1}" != 0 ]; then
         warn "the account $db_user has rights on other databases here: it stays, and"
         warn "the installer cannot make it again with the new password. Drop it yourself"
         warn "if it is Maia's alone: DROP USER '$db_user'@'%'; (and @'localhost')"
     else
-        for _h in $(fresh_sql "SELECT Host FROM mysql.user WHERE User = $_u"); do
-            fresh_sql "DROP USER $_u@$(fresh_quote "$_h")" >/dev/null
+        for _h in $(rescue_sql "SELECT Host FROM mysql.user WHERE User = $_u"); do
+            rescue_sql "DROP USER $_u@$(rescue_quote "$_h")" >/dev/null
         done
-        if [ "$(fresh_sql "SELECT COUNT(*) FROM mysql.user WHERE User = $_u")" = 0 ]; then
+        if [ "$(rescue_sql "SELECT COUNT(*) FROM mysql.user WHERE User = $_u")" = 0 ]; then
             ok "dropped the account $db_user"
-            fresh_note "The database account $db_user was dropped."
+            rescue_note "The database account $db_user was dropped."
         else
             fail "could not drop the account $db_user"
             exit 1
@@ -1024,38 +1024,38 @@ if [ "$maia_db" = drop ]; then
     fi
 fi
 if [ "$erase" = 1 ]; then
-    _old=$datadir.maia-fresh-${fresh_dir##*-fresh-}
+    _old=$datadir.maia-rescue-${rescue_dir##*-rescue-}
     # a server that does not work may still run, or keep being restarted
     # (mysqld_safe restarts one that crashes): stopped for good, whatever it
-    # takes (fresh_stop_server)
+    # takes (rescue_stop_server)
     # (always, seen running or not: a service that keeps restarting it is
     # between two starts at times, and a server whose package is gone may
     # still run)
     _was=0
-    { fresh_server_running || [ -n "$(fresh_restarter_procs)" ]; } && _was=1
+    { rescue_server_running || [ -n "$(rescue_restarter_procs)" ]; } && _was=1
     [ "$_was" = 1 ] && echo "Stopping the database server (a few minutes at most, for one that does not answer):"
-    if fresh_stop_server; then
+    if rescue_stop_server; then
         [ "$_was" = 1 ] && ok "stopped the database server"
     else
         fail "the database server did not stop: its data folder is left as it is. Still running:"
-        { fresh_server_procs; fresh_restarter_procs; [ -d "$datadir" ] && fresh_folder_procs "$(fresh_real "$datadir")"; } \
+        { rescue_server_procs; rescue_restarter_procs; [ -d "$datadir" ] && rescue_folder_procs "$(rescue_real "$datadir")"; } \
             | sort -u | sed 's/^/  /'
-        fail "What --fresh moved so far is in $fresh_dir (README.txt)."
+        fail "What --rescue moved so far is in $rescue_dir (README.txt)."
         exit 1
     fi
-    [ "$OS" = linux ] && _u=$(fresh_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
+    [ "$OS" = linux ] && _u=$(rescue_unit) && systemctl reset-failed "$_u" >/dev/null 2>&1
     # what a server that stopped badly leaves, which would stop the next one:
     # its socket files, and MySQL 8's lock files beside them
-    for _s in $(fresh_sockets); do
+    for _s in $(rescue_sockets); do
         rm -f "$_s" && ok "removed $_s, which the old server left"
     done
     if [ -d "$datadir" ]; then
         _owner=$(owner_of "$datadir"); _mode=$(mode_of "$datadir")
         if mv "$datadir" "$_old"; then
             ok "renamed the database server's data folder to $_old"
-            fresh_note "The database server's data folder $datadir was renamed to $_old,"
-            fresh_note "every database in it with it. To have it back: stop the server, move"
-            fresh_note "the new $datadir away and rename $_old to $datadir."
+            rescue_note "The database server's data folder $datadir was renamed to $_old,"
+            rescue_note "every database in it with it. To have it back: stop the server, move"
+            rescue_note "the new $datadir away and rename $_old to $datadir."
         else
             fail "could not rename $datadir"
             exit 1
@@ -1063,7 +1063,7 @@ if [ "$erase" = 1 ]; then
         # an empty one in its place, the server's own account's (not as the
         # old one was, which may be why it did not start); the server (or the
         # installer) makes its system tables there when it starts
-        if _su=$(fresh_server_user); then
+        if _su=$(rescue_server_user); then
             _owner=$_su:$(id -gn "$_su")
             _mode=750
         fi
@@ -1075,7 +1075,7 @@ if [ "$erase" = 1 ]; then
         # shellcheck disable=SC2086
         if db_conflict_remove $conflict; then
             ok "removed $(echo $_rm)"
-            fresh_note "These packages were removed, for $(db_conflict_wanted): $(echo $_rm)"
+            rescue_note "These packages were removed, for $(db_conflict_wanted): $(echo $_rm)"
         else
             fail "could not remove $(echo $conflict)"
             exit 1
@@ -1083,21 +1083,21 @@ if [ "$erase" = 1 ]; then
         # their settings that pkg left, as changed here: the server that
         # comes next has its own, and may not know their options
         if [ "$OS" = freebsd ] && [ -d /usr/local/etc/mysql ]; then
-            mkdir -p "$fresh_dir/moved/usr/local/etc"
-            mv /usr/local/etc/mysql "$fresh_dir/moved/usr/local/etc/mysql" \
-                && ok "moved their settings left in /usr/local/etc/mysql to $fresh_dir/moved" \
-                && fresh_note "moved/usr/local/etc/mysql: was /usr/local/etc/mysql, the removed server's settings"
+            mkdir -p "$rescue_dir/moved/usr/local/etc"
+            mv /usr/local/etc/mysql "$rescue_dir/moved/usr/local/etc/mysql" \
+                && ok "moved their settings left in /usr/local/etc/mysql to $rescue_dir/moved" \
+                && rescue_note "moved/usr/local/etc/mysql: was /usr/local/etc/mysql, the removed server's settings"
         fi
     else
         # the same server again: without its settings, and seen to start
-        fresh_settings_aside || exit 1
-        fresh_prove_server || exit 1
+        rescue_settings_aside || exit 1
+        rescue_prove_server || exit 1
     fi
 fi
-[ "$server_started" = 1 ] && [ "$erase" = 0 ] && fresh_server stop >/dev/null 2>&1
+[ "$server_started" = 1 ] && [ "$erase" = 0 ] && rescue_server stop >/dev/null 2>&1
 
 stage "Ready for a new install"
-echo "What was moved or dropped is described in $fresh_dir/README.txt."
+echo "What was moved or dropped is described in $rescue_dir/README.txt."
 if { [ "$maia_db" = drop ] && [ -n "$db_size" ]; } || { [ "$erase" = 1 ] && [ "$db_local" = 1 ] && [ "$maia_db" != leave ]; }; then
     echo "For Maia's database to be made again here, answer y to \"install a local maia"
     echo "db server?\" next (DB_INSTALL in installer.tmpl, unattended): the installer"

@@ -155,7 +155,7 @@ ssl_server_cert_file and ssl_server_key_file). Restart Postfix and Dovecot
 afterwards. The certificate file holds the host's certificate followed by
 the intermediate certificates. The key is root's, mode 600.
 
-A certificate that is there already is kept, also by --fresh, which moves
+A certificate that is there already is kept, also by --rescue, which moves
 the rest of Maia's configuration folder aside (docs/upgrade.txt). TLS_CERT
 and TLS_KEY in installer.tmpl name a certificate and key elsewhere, both or
 neither, which then have to be there before the install.

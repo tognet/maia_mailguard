@@ -122,6 +122,9 @@ How
 
      MAIA_INSTALL_UNATTENDED=1 bash installers/debian-12.sh
 
+   The option --unattended does the same: ./install --unattended, or
+   bash installers/debian-12.sh --unattended.
+
 What is different
 -----------------
 
@@ -142,10 +145,10 @@ web, cron, mx), unless a line ROLES= gives them, and leaves an unused web
 interface from before 1.05 where it is, unless there is a line OLD_WEB=move or
 OLD_WEB=upgrade. What this version needs that is missing is installed.
 
-To install as on a new host instead, the installer takes --fresh (or
-MAIA_INSTALL_FRESH=1): what Maia has here is moved aside and its database
+To install as on a new host instead, the installer takes --rescue (or
+MAIA_INSTALL_RESCUE=1): what Maia has here is moved aside and its database
 dropped. Clearing the database server itself, when it cannot be used as it
-is, needs MAIA_INSTALL_FRESH_DBSERVER=erase too, and MAIA_INSTALL_FRESH_DUMP=1
+is, needs MAIA_INSTALL_RESCUE_DBSERVER=erase too, and MAIA_INSTALL_RESCUE_DUMP=1
 dumps Maia's database first. See "Starting over" in upgrade.txt.
 
 The same mode exists for FreeBSD: see freebsd-unattended-install.txt.

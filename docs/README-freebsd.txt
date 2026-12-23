@@ -9,7 +9,7 @@ How Maia is installed on FreeBSD, and what is particular to it.
   Unattended   docs/freebsd-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt. That also upgrades
                Maia 1.0.4 from the old FreeBSD package (see below).
-  Starting     ./install --fresh: what Maia has here moves aside and its
+  Starting     ./install --rescue: what Maia has here moves aside and its
   over         database is dropped ("Starting over" in docs/upgrade.txt).
 
   ./install
@@ -190,7 +190,7 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   mysql84-server installed already is kept. Maia's Perl driver from the
   packages (p5-DBD-mysql) needs MySQL 8.4's client, which pkg cannot
   install beside MariaDB's or another MySQL's: on a host with one of those,
-  the installer stops before it changes anything, and --fresh can replace
+  the installer stops before it changes anything, and --rescue can replace
   that server with MySQL 8.4, once you type "erase all databases".
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /usr/local/etc/postfix/main.cf, where main.cf sets none of its own),
@@ -299,6 +299,6 @@ sets them up: Maia's scripts in the crontab of the vscan account
 each night, which restarts maiad when it fetched new rules. The weekly
 reminder mail is there too, commented out. A crontab that runs Maia's
 scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
-move the jobs to another host later, run sh upgrade/maia-upgrade.sh --cron
+move the jobs to another host later, run ./install --cron
 there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
 each does.

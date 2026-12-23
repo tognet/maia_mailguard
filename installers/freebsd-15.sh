@@ -13,11 +13,15 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 DBG=0
 
 stage "Maia Mailguard: the installer for FreeBSD 15"
 
-# Maia installed here already: upgraded instead, or with --fresh started over
+# Maia installed here already: upgraded instead, or with --rescue started over
 # (see docs/upgrade.txt)
 upgrade_if_installed "$@"
 

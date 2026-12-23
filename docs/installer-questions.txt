@@ -115,12 +115,12 @@ On a host that has Maia Mailguard already
 
 The installer shows which of the five parts it found here, and asks what
 it is here for: to upgrade what is here (upgrade.txt), to start over
-("Starting over" in upgrade.txt, the installer's --fresh), or to leave,
+("Starting over" in upgrade.txt, the installer's --rescue), or to leave,
 which changes nothing.
 
-  sh upgrade/maia-upgrade.sh --what
+  ./install --show-roles
 
-shows the same list by itself.
+shows the same list by itself, and changes nothing.
 
 
 Menus, or plain text
@@ -163,5 +163,32 @@ and no menus are offered: a menu's answer is its number, and Enter alone
 keeps what is offered in brackets. The summary's question takes yes or no,
 and nothing else.
 
-An unattended install (MAIA_INSTALL_UNATTENDED=1) asks nothing: it takes
-installer.tmpl as it is.
+An unattended install (--unattended, or MAIA_INSTALL_UNATTENDED=1) asks
+nothing: it takes installer.tmpl as it is.
+
+
+The options
+-----------
+
+./install --help lists them. The installers in installers/ take the same
+ones, but for -n.
+
+  -h, --help      the help
+  -n              only says which installer in installers/ this system
+                  gets
+  --text          asks as plain text, without menus (MAIA_INSTALL_PLAIN=1)
+  --menus=NAME    draws the menus with whiptail, dialog, bsddialog or cui
+                  (MAIA_INSTALL_MENUS=NAME)
+  --no-color      no colour in what the installer shows (NO_COLOR=1)
+  --unattended    asks nothing: the answers are in installer.tmpl
+                  (MAIA_INSTALL_UNATTENDED=1)
+  --show-roles    shows the roles found on this host, and changes nothing
+  --cron          sets Maia's maintenance jobs up on this host, and does
+                  no more: it shows them and asks first, as one host only
+                  may run them (cronjob.txt)
+  --rescue        starts over, on a host whose Maia Mailguard is past
+                  upgrading ("Starting over" in upgrade.txt;
+                  MAIA_INSTALL_RESCUE=1)
+
+Each setting in brackets is the environment variable that does the same.
+An option that cannot be used stops the installer before it does anything.

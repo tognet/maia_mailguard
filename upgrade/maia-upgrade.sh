@@ -9,17 +9,20 @@
 #   sh upgrade/maia-upgrade.sh              upgrade, after asking
 #   sh upgrade/maia-upgrade.sh --installed  only say whether Maia is installed
 #                                           here: exit 0 if it is, 1 if not
-#   sh upgrade/maia-upgrade.sh --what       only show what this host does for
-#                                           Maia: its parts, as found (for
+#   sh upgrade/maia-upgrade.sh --show-roles only show the roles found on this
+#                                           host: mail server, scanner, web
+#                                           interface, database, maintenance
+#                                           jobs (./install --show-roles, and
 #                                           the installer's first screen)
 #   sh upgrade/maia-upgrade.sh --find       only show where the files of a Linux
 #                                           install from before 1.05 seem to be
-#   sh upgrade/maia-upgrade.sh --fresh      start over instead, for an installer
-#                                           run with --fresh (upgrade/fresh.sh)
+#   sh upgrade/maia-upgrade.sh --rescue      start over instead, for an installer
+#                                           run with --rescue (upgrade/rescue.sh)
 #   sh upgrade/maia-upgrade.sh --cron       only set Maia's maintenance jobs up,
 #                                           as the installers do, on the one
-#                                           host that is to run them
-#                                           (cron_jobs_setup)
+#                                           host that is to run them: they
+#                                           are shown, and it asks first
+#                                           (./install --cron)
 #
 # What it does, in this order:
 #
@@ -736,9 +739,9 @@ on_exit() {
             fi
         fi
     fi
-    # --fresh, stopped while it reinstalled the database server's packages:
-    # what kept them from starting it goes (upgrade/fresh.sh)
-    [ "${fresh_policy_rc:-0}" = 1 ] && rm -f /usr/sbin/policy-rc.d
+    # --rescue, stopped while it reinstalled the database server's packages:
+    # what kept them from starting it goes (upgrade/rescue.sh)
+    [ "${rescue_policy_rc:-0}" = 1 ] && rm -f /usr/sbin/policy-rc.d
     rm -rf "$tmp"
 }
 trap on_exit EXIT
@@ -761,18 +764,58 @@ fi
 # no cron job that runs them, as every install from before 1.0.6 is, or to
 # move them here from another host. The account is the one maiad runs as
 # here, or this system's for Maia; the scripts are where they are here.
+#
+# One host only may run them, so it shows which jobs they are, says what
+# two hosts with them do, and asks, with no for Enter. Not when they are
+# here already, which it says; and not unattended, where --cron is the
+# answer.
 if [ "${1:-}" = --cron ]; then
     [ "$(id -u)" = 0 ] || { fail "this has to run as root"; exit 1; }
     if [ "$has_scripts" != 1 ]; then
         fail "Maia's scripts are not on this host ($scripts_dir): there is nothing for cron to run"
         exit 1
     fi
-    stage "Setting up the maintenance jobs"
+    stage "Maia's maintenance jobs"
     _du=$(setting "$conf_dir/maiad.conf" daemon_user 2>/dev/null) || _du=
     id "$_du" >/dev/null 2>&1 || _du=
-    echo "Maia's maintenance jobs run on one host only: set them up here if this is that"
-    echo "host, and take them out of the crontab of any other that ran them."
-    cron_jobs_setup "$_du" "$scripts_dir" || exit 1
+    cron_values
+    [ -n "$_du" ] && cron_account=$_du
+    cron_scripts=$scripts_dir
+    if cron_lines "$cron_account" | grep -q -e "^[^#]*$cron_scripts/" -e '^# begin_maia_cron'; then
+        echo "This host runs them already, from the crontab of $cron_account."
+    else
+        echo "These go in the crontab of the account $cron_account on this host:"
+        echo
+        echo "  process-quarantine.pl         every hour    trains Bayes with what users confirmed"
+        echo "  stats-snapshot.pl             every hour    the statistics, for the web interface"
+        echo "  expire-quarantine-cache.pl    every night   removes old unconfirmed spam"
+        echo "  load-sa-rules.pl              every night   SpamAssassin's rules, into the database"
+        echo "  send-quarantine-digests.pl    twice a day   mails each user their quarantine's digest"
+        echo "  send-quarantine-reminders.pl  once a week   the reminder mail: commented out, and"
+        echo "                                              off until its # is taken away"
+        echo
+        echo "and sa-update, each night, in root's crontab."
+        echo
+        echo "${c_warn}ONE host of a Maia Mailguard runs these jobs, and no other.${c_off} With them on"
+        echo "two hosts, every user gets each digest and each reminder twice, and the"
+        echo "quarantine is worked through twice. If another host runs them now, take"
+        echo "them out of its crontab first: the lines between '# begin_maia_cron' and"
+        echo "'# end_maia_cron' (docs/cronjob.txt)."
+        echo
+        if [ "$UNATTENDED" != 1 ]; then
+            ask "Set them up on this host? (y/N)"
+            read -r answer || answer=
+            [ -t 0 ] || echo
+            case "$answer" in
+            y | Y | yes | Yes | YES) ;;
+            *)
+                echo "Nothing was changed: the maintenance jobs are not set up on this host."
+                exit 1
+                ;;
+            esac
+        fi
+    fi
+    cron_jobs_setup "$cron_account" "$scripts_dir" || exit 1
     # (sa-update, for the rules load-sa-rules.pl reads; maiad restarted when
     # it fetched new ones, where this host scans)
     if [ "$has_scanner" = 1 ]; then cron_rules_setup restart; else cron_rules_setup; fi
@@ -791,25 +834,25 @@ if [ "${1:-}" = --find ]; then
     exit 0
 fi
 
-# --fresh: starting over, for an installer run with --fresh: what Maia has
+# --rescue: starting over, for an installer run with --rescue: what Maia has
 # here is moved aside and its database cleared, once confirmed, and the
-# installer goes on as on a new host (upgrade/fresh.sh)
-if [ "${1:-}" = --fresh ]; then
-    . ./upgrade/fresh.sh
+# installer goes on as on a new host (upgrade/rescue.sh)
+if [ "${1:-}" = --rescue ]; then
+    . ./upgrade/rescue.sh
     # (it ends with exit, always: here, it did not run. OpenBSD's ksh goes
     # on after a syntax error in a file read with ".", and the installer
     # would then install as on a new host, with nothing moved)
-    fail "upgrade/fresh.sh did not run to its end: the installer stops here"
+    fail "upgrade/rescue.sh did not run to its end: the installer stops here"
     exit 1
 fi
 
 # ------------------------------------------------------------ 1. what is here
 
-# (--what: only the parts are shown, once they are found below; what is
-# said on the way there goes nowhere, and nothing is asked)
-what=0
-if [ "${1:-}" = --what ]; then
-    what=1
+# (--show-roles: only the roles are shown, once they are found below; what
+# is said on the way there goes nowhere, and nothing is asked)
+show_roles=0
+if [ "${1:-}" = --show-roles ] || [ "${1:-}" = --showroles ]; then
+    show_roles=1
     exec 3>&1 >/dev/null
 fi
 stage "Maia Mailguard is installed on this host already"
@@ -890,9 +933,9 @@ for f in "$db_file" "$scan_conf" "${web_here:+$web_here/config.php}"; do
     [ -n "$f" ] && [ -f "$f" ] && { db_file=$f; break; }
 done
 roles_find
-# --what: the five parts, as found here, and no more (why each is taken to
-# be so is in the upgrade's own list, roles_confirm's)
-if [ "$what" = 1 ]; then
+# --show-roles: the five roles, as found here, and no more (why each is
+# taken to be so is in the upgrade's own list, roles_confirm's)
+if [ "$show_roles" = 1 ]; then
     exec 1>&3
     _row() { printf '  %-20s %s\n' "$1" "$2"; }
     _row "mail server (mx)" "$( [ "$role_mx" = 1 ] && echo yes || echo no)"
@@ -1811,7 +1854,7 @@ cron_left() {
     echo "rules and the statistics are kept up to date by them (docs/cronjob.txt)."
     echo "They run on one host only. If no other host runs them, the installer's cron"
     echo "jobs are set up here with:"
-    echo "  sh upgrade/maia-upgrade.sh --cron"
+    echo "  ./install --cron"
 }
 # netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's
 # since 1.0.6), root's PATH finds NetBSD's own postconf, postqueue and

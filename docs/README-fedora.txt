@@ -252,7 +252,7 @@ sets them up: Maia's scripts in the crontab of the maia account
 each night, which restarts maiad when it fetched new rules. The weekly
 reminder mail is there too, commented out. A crontab that runs Maia's
 scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
-move the jobs to another host later, run sh upgrade/maia-upgrade.sh --cron
+move the jobs to another host later, run ./install --cron
 there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
 each does.
 Where the system has no cron (a container image), the installer installs
