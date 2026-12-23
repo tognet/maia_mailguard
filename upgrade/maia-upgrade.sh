@@ -94,6 +94,14 @@ linux)
     # maiad's place before it moved to /usr/local/sbin; now a link there
     maiad_old=/var/lib/maia/maiad
     cfg_tpl=linux/cfg_tpl
+    # Arch puts the programs of Perl packages (cpanm, sa-update, sa-learn)
+    # in /usr/bin/vendor_perl and the like, where only a login shell's PATH
+    # looks: without them here, a Perl module that is missing cannot be
+    # installed ("cpanm: command not found")
+    if [ -d /usr/bin/vendor_perl ]; then
+        PATH=$PATH:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl
+        export PATH
+    fi
     ;;
 freebsd)
     conf_dir=/usr/local/etc/maia-mailguard
