@@ -16,7 +16,7 @@ or, from the top of the source tree, as root:
   sh installers/netbsd.sh
 
 The installer asks its questions, as menus when the dialog package is
-installed (see installer-questions.txt). It can put everything on one machine,
+installed, which it offers to install first (see installer-questions.txt). It can put everything on one machine,
 or the mail server and scanner, or the web interface, of a Maia Mailguard
 on several hosts. Everything on one machine is:
 ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface with

@@ -1821,6 +1821,23 @@ db_details_again() {
   process-changes.sh >/dev/null 2>&1 || warn "process-changes.sh could not make the configuration again"
 }
 
+# menus_offer: before an installer asks anything: on a terminal that could
+# show menus, with no program for them here, frontend/menus.sh says so and
+# offers to install the package that brings one. What it answers holds for
+# the questions that follow: menus, with the package's name kept for the
+# word about it if the installer is left; or plain text, with nothing more
+# said about menus.
+menus_offer() {
+  [ "$UNATTENDED" = 1 ] && return 0
+  _added=$(sh ./frontend/menus.sh)
+  case $? in
+  0) ;;
+  4) MAIA_INSTALL_MENUS_ADDED=$_added; export MAIA_INSTALL_MENUS_ADDED ;;
+  3) MAIA_INSTALL_PLAIN=1; export MAIA_INSTALL_PLAIN ;;
+  *) exit 1 ;;
+  esac
+}
+
 # upgrade_if_installed "$@": when Maia is installed on this host already, it
 # is upgraded instead of installed over (upgrade/maia-upgrade.sh, see
 # docs/upgrade.txt), and the installer ends there. The upgrade installs what
@@ -1841,6 +1858,7 @@ upgrade_if_installed() {
       ;;
     esac
   done
+  menus_offer
   if [ "$_fresh" = 1 ]; then
     sh ./upgrade/maia-upgrade.sh --fresh || exit 1
     return 0

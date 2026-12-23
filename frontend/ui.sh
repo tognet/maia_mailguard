@@ -4,13 +4,17 @@
 # the source tree.
 #
 # It asks with menus where the system has a program for them: bsddialog
-# (FreeBSD's base system), whiptail or dialog; else as plain text, and says
-# which package brings menus. MAIA_INSTALL_PLAIN=1 asks as plain text
-# anyway; so does a terminal that is not one (answers on standard input).
-# MAIA_INSTALL_MENUS=whiptail (or dialog, bsddialog) picks among the
-# programs that are here. The boxes are drawn on the terminal itself, and
-# plain questions go to standard error, so that what a script prints is its
-# answer alone.
+# (FreeBSD's base system), whiptail or dialog; else as plain text.
+# MAIA_INSTALL_PLAIN=1 asks as plain text anyway; so does a terminal that is
+# not one (answers on standard input). MAIA_INSTALL_MENUS=whiptail (or
+# dialog, bsddialog) picks among the programs that are here. The boxes are
+# drawn on the terminal itself, and plain questions go to standard error,
+# so that what a script prints is its answer alone.
+#
+# Where a terminal could show menus and no program for them is here,
+# menus_missing is 1, and menus_package says which package brings one:
+# frontend/menus.sh, which an installer runs first, says so and offers to
+# install it.
 
 case "$(uname -s)" in
 FreeBSD) OS=freebsd ;;
@@ -31,48 +35,74 @@ menu_prog=
 backtitle="Maia Mailguard: the installer"
 no_names= default_no= text_as_is=
 
-# menus_hint: no program for menus here: which package brings one
-menus_hint() {
+# menus_package: no program for menus here: the package that brings one
+# on this system, as menus_pkg; how its install is written for someone to
+# read, as menus_how; and menus_install, which installs it. No menus_pkg
+# where this cannot say (FreeBSD has bsddialog in its base system; a Linux
+# it does not know).
+menus_missing=0
+menus_pkg=
+menus_how=
+menus_package() {
     case "$OS" in
-    freebsd) _how="bsddialog is in FreeBSD's base system from 13.2; or: pkg install dialog" ;;
-    openbsd) _how="pkg_add dialog" ;;
-    netbsd) _how="pkgin install dialog" ;;
+    freebsd) ;;
+    openbsd)
+        menus_pkg=dialog; menus_how="pkg_add dialog"
+        menus_install() { . ./openbsd/scripts/packages-lib.sh && pkg_add_all dialog; }
+        ;;
+    netbsd)
+        menus_pkg=dialog; menus_how="pkgin install dialog"
+        menus_install() { . ./netbsd/scripts/packages-lib.sh && pkgin_all dialog; }
+        ;;
     *)
-        _how="install whiptail (often packaged as newt) or dialog"
-        if [ -r /etc/os-release ]; then
-            _like=$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-}" "${ID_LIKE:-}")
-            case " $_like " in
-            *" debian "* | *" ubuntu "*) _how="apt install whiptail" ;;
-            *" arch "*) _how="pacman -S libnewt" ;;
-            *" fedora "* | *" rhel "* | *" centos "*) _how="dnf install newt" ;;
-            esac
-        fi
+        _like=
+        [ -r /etc/os-release ] && _like=$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-}" "${ID_LIKE:-}")
+        case " $_like " in
+        *" debian "* | *" ubuntu "*)
+            menus_pkg=whiptail; menus_how="apt install whiptail"
+            menus_install() { DEBIAN_FRONTEND=noninteractive apt-get install -y whiptail; }
+            ;;
+        *" arch "*)
+            menus_pkg=libnewt; menus_how="pacman -S libnewt"
+            menus_install() { pacman -S --noconfirm --needed libnewt; }
+            ;;
+        *" fedora "* | *" rhel "* | *" centos "*)
+            menus_pkg=newt; menus_how="dnf install newt"
+            menus_install() { if command -v dnf >/dev/null 2>&1; then dnf install -y newt; else yum install -y newt; fi; }
+            ;;
+        esac
         ;;
     esac
-    say "No program for menus was found here, so the questions come as plain text."
-    say "For menus instead: $_how, and run the installer again."
+}
+# menus_program: the first program for menus that is here
+menus_program() {
+    for _p in "$@" bsddialog whiptail dialog; do
+        # (bsddialog is FreeBSD's own; a Linux that has one has another's)
+        case "$OS:$_p" in
+        linux:bsddialog) continue ;;
+        esac
+        if command -v "$_p" >/dev/null 2>&1; then
+            echo "$_p"
+            return 0
+        fi
+    done
+    return 1
 }
 if [ "${MAIA_INSTALL_PLAIN:-0}" = 1 ] || [ ! -t 0 ] || [ "${TERM:-dumb}" = dumb ] \
     || ! (: >/dev/tty) 2>/dev/null; then
     mode=plain
 else
-    # (MAIA_INSTALL_MENUS names the one to use, of those that are here)
-    for _p in ${MAIA_INSTALL_MENUS:-} bsddialog whiptail dialog; do
-        # (bsddialog first on FreeBSD, where it is the system's own; dialog
-        # first on OpenBSD and NetBSD, whose packages have it)
-        case "$OS:$_p" in
-        linux:bsddialog) continue ;;
-        esac
-        if command -v "$_p" >/dev/null 2>&1; then
-            menu_prog=$_p
-            break
-        fi
-    done
+    # (MAIA_INSTALL_MENUS names the one to use, of those that are here; none
+    # is as if there were none, for the tests)
+    if [ "${MAIA_INSTALL_MENUS:-}" != none ]; then
+        # shellcheck disable=SC2086
+        menu_prog=$(menus_program ${MAIA_INSTALL_MENUS:-}) || menu_prog=
+    fi
     case "$menu_prog" in
     bsddialog) mode=menus; no_names=--no-names; default_no=--default-no; text_as_is=--text-unchanged ;;
     whiptail) mode=menus; no_names=--notags; default_no=--defaultno ;;
     dialog) mode=menus; no_names=--no-tags; default_no=--defaultno; text_as_is="--no-collapse --cr-wrap" ;;
-    *) mode=plain; menus_hint ;;
+    *) mode=plain; menus_missing=1; menus_package ;;
     esac
 fi
 
@@ -82,7 +112,12 @@ leave() {
         clear >/dev/tty 2>/dev/null || true
     fi
     say ""
-    say "The installer was left: nothing was installed, and nothing changed."
+    if [ -n "${MAIA_INSTALL_MENUS_ADDED:-}" ]; then
+        say "The installer was left: nothing of Maia was installed, and nothing changed."
+        say "(The package $MAIA_INSTALL_MENUS_ADDED, installed for the menus, stays.)"
+    else
+        say "The installer was left: nothing was installed, and nothing changed."
+    fi
     exit 1
 }
 
