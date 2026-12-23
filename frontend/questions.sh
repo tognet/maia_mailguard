@@ -45,7 +45,7 @@ ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on 
 
 $MAIA_INSTALL_NOTE}
 
-The questions that follow settle what goes on this host; then a summary is shown. Nothing is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
+The questions that follow settle what goes on this host; then a summary is shown. Nothing${MAIA_INSTALL_MENUS_ADDED:+ more} is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
 
 # How this host begins
 begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db

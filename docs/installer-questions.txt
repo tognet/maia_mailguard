@@ -128,24 +128,32 @@ Menus, or plain text
 
 The questions come as menus when the system has a program for them:
 bsddialog, which FreeBSD has in its base system, whiptail, or dialog.
-Without one they come as plain text, and the installer says which package
-brings menus:
+
+Without one, on a terminal, the installer says so first, between lines of
+stars (and in colour, unless NO_COLOR is set), names the package that
+brings menus, and offers three answers: install that package now and go
+on with menus, go on as plain text, or leave. The package is the one
+thing an installer installs before the summary's yes, and only on that
+answer; an installer that is left afterwards says that it stays.
 
   Debian, Ubuntu           apt install whiptail
-  Fedora, RHEL and alike   dnf install newt
-  Arch                     pacman -S libnewt
-  FreeBSD                  bsddialog is in the base system from 13.2;
-                           or: pkg install dialog
+  Fedora, RHEL and alike   dnf install newt       (whiptail is in it)
+  Arch                     pacman -S libnewt      (whiptail is in it)
   OpenBSD                  pkg_add dialog
   NetBSD                   pkgin install dialog
+  FreeBSD                  bsddialog is in the base system: nothing to
+                           install
 
   MAIA_INSTALL_PLAIN=1      asks as plain text, also where there are menus
   MAIA_INSTALL_MENUS=NAME   uses that program (whiptail, dialog, bsddialog),
                             of those that are here
+  MAIA_INSTALL_MENUS=none   shows the offer above on a system that has a
+                            program for menus, as if it had none
 
-The answers on standard input, with no terminal, are taken as plain text:
-a menu's answer is its number, and Enter alone keeps what is offered in
-brackets. The summary's question takes yes or no, and nothing else.
+The answers on standard input, with no terminal, are taken as plain text,
+and no menus are offered: a menu's answer is its number, and Enter alone
+keeps what is offered in brackets. The summary's question takes yes or no,
+and nothing else.
 
 An unattended install (MAIA_INSTALL_UNATTENDED=1) asks nothing: it takes
 installer.tmpl as it is.

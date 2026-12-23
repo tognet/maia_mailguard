@@ -29,6 +29,7 @@ on:
       - 'tests/db-reachable.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   push:
     branches: [maiad-hardening]
@@ -49,6 +50,7 @@ on:
       - 'tests/db-reachable.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
 
