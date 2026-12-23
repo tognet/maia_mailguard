@@ -63,24 +63,50 @@ if [ "$begin" = new ]; then
         own "Everything but the database: I have a database server" \
         mxscan "Mail server and scanner; the web interface is another host's" \
         web "Web interface; the mail servers are other hosts") || leave
-    # (a database that is empty gets Maia's tables from the first host)
-    [ "$layout" = all ] || load_tables=1
 else
     layout=$(ui_menu "What runs on this host" "This host joins a Maia Mailguard that works already, and uses the database the other hosts use: nothing is made or changed there. It can take mail as one more mail server with its scanner, serve the web interface, or both. $one_db" mxscan \
         mxscan "Mail server and scanner: one more mail server" \
         web "Web interface" \
         mxscanweb "Mail server, scanner and web interface") || leave
 fi
-# the maintenance jobs: with everything on this host, or with a new Maia
-# Mailguard's web interface; a host that joins leaves them where they are
+case "$layout" in
+all) parts="database mx scan web"; db_local=1 ;;
+own | mxscanweb) parts="mx scan web" ;;
+mxscan) parts="mx scan" ;;
+*) parts="web" ;;
+esac
+
+# The maintenance jobs: on one host only. Where everything is on this host,
+# it is this one; a new Maia Mailguard on several hosts has them with its
+# web interface, as a rule; one that works already has them somewhere.
+jobs="The maintenance jobs keep the quarantine, the rules and the statistics up to date, and mail users the digest of their quarantine, from cron. One host only of a Maia Mailguard runs them: on two, everything is done twice, and every digest is mailed twice."
+cron=0
 case "$begin:$layout" in
-new:all) parts="database mx scan web cron"; db_local=1 ;;
-new:own) parts="mx scan web cron" ;;
-new:mxscan) parts="mx scan" ;;
-new:web) parts="web cron" ;;
-*:mxscan) parts="mx scan" ;;
-*:web) parts="web" ;;
-*) parts="mx scan web" ;;
+new:all | new:own) cron=1 ;;
+new:*)
+    if [ "$layout" = web ]; then _cron=yes; else _cron=no; fi
+    ui_yesno "The maintenance jobs" "$jobs
+
+As a rule it is the host with the web interface. (A host with the web interface alone gets Maia's scripts, and the Perl modules they need, to run them.)
+
+Does this host run the maintenance jobs?" "$_cron"
+    case $? in 0) cron=1 ;; 1) ;; *) leave ;; esac
+    ;;
+*)
+    ui_yesno "The maintenance jobs" "$jobs
+
+A Maia Mailguard that works already has that host. Answer yes only to move them here: then take them out of the crontab of the host that ran them, between its lines '# begin_maia_cron' and '# end_maia_cron' (docs/cronjob.txt).
+
+Does this host run the maintenance jobs from now on?" no
+    case $? in 0) cron=1 ;; 1) ;; *) leave ;; esac
+    ;;
+esac
+[ "$cron" = 1 ] && parts="$parts cron"
+# (Maia's tables are loaded by a host that has Maia's scripts: one with the
+# scanner, or with the maintenance jobs)
+case "$begin: $parts " in
+new:*" scan "* | new:*" cron "*) [ "$db_local" = 1 ] || load_tables=1 ;;
+*) load_tables=0 ;;
 esac
 case " $parts " in *" web "*) has_web=1 ;; *) has_web=0 ;; esac
 
@@ -215,6 +241,7 @@ if [ "$db_local" = 1 ]; then
 else
     _dbline="$dbname on $dbserver${dbport:+, port $dbport} ($_kind), account $dbuser"
     [ "$load_tables" = 1 ] && _dbline="$_dbline; Maia's tables are loaded if it is empty"
+    [ "$begin" = new ] && [ "$load_tables" = 0 ] && _dbline="$_dbline; Maia's tables are loaded by the first host with the mail server or the maintenance jobs"
 fi
 case "$delivery" in
 local) _mailline="to mailboxes on this host" ;;
@@ -225,10 +252,9 @@ case "$mail_setup" in
 keep) _mailline="$_mailline; this host's own mail setup is kept" ;;
 replace) _mailline="$_mailline; this host's own mail setup is moved aside" ;;
 esac
-_cronline=
 case " $parts " in
 *" cron "*) _cronline="
-Maintenance jobs: this host runs them. Their cron jobs are yours to set up, from docs/cronjob.txt: the installer does not, yet." ;;
+Maintenance jobs: this host runs them, from cron" ;;
 *) _cronline="
 Maintenance jobs: not on this host. One host only runs them." ;;
 esac
