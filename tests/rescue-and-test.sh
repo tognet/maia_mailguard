@@ -1,31 +1,31 @@
 #!/bin/sh
-# Tests an installer's --fresh (upgrade/fresh.sh, "Starting over" in
+# Tests an installer's --rescue (upgrade/rescue.sh, "Starting over" in
 # docs/upgrade.txt) on Linux, OpenBSD and NetBSD; FreeBSD has its own,
-# tests/freebsd/fresh-and-test.sh. Run as root, from the top of the source
+# tests/freebsd/rescue-and-test.sh. Run as root, from the top of the source
 # tree, on a fresh system that is thrown away afterwards, such as the
-# container or virtual machine of the "fresh" workflow:
+# container or virtual machine of the "rescue" workflow:
 #
-#   sh tests/fresh-and-test.sh [INSTALLER]       (Linux: debian-12, rocky-9...;
+#   sh tests/rescue-and-test.sh [INSTALLER]       (Linux: debian-12, rocky-9...;
 #                                                 OpenBSD and NetBSD: none)
-#   sh tests/fresh-and-test.sh --from-mysql ubuntu-24
+#   sh tests/rescue-and-test.sh --from-mysql ubuntu-24
 #
 # It installs Maia, puts a marker in its database and maia.conf and another
 # application's database beside it, and then:
 #
-#   1. the installer without --fresh upgrades, as before, and says how to
+#   1. the installer without --rescue upgrades, as before, and says how to
 #      start over instead;
-#   2. --fresh answered with another word than "fresh" changes nothing;
-#   3. --fresh, unattended, with the database server usable: Maia's folders
+#   2. --rescue answered with another word than "rescue" changes nothing;
+#   3. --rescue, unattended, with the database server usable: Maia's folders
 #      are moved aside, its database dumped and dropped with its account, the
 #      other database stays, and the new install passes install-and-test.sh;
 #   4. with the server's root needing a password, which the installers do
-#      not use: --fresh stops with nothing changed, unless
-#      MAIA_INSTALL_FRESH_DBSERVER=erase is set; with it the server's data
+#      not use: --rescue stops with nothing changed, unless
+#      MAIA_INSTALL_RESCUE_DBSERVER=erase is set; with it the server's data
 #      folder is renamed, every database in it, and the new install, on a
 #      new empty server (which each system makes in its own way), passes
 #      install-and-test.sh. Its settings have a setting it does not know,
 #      which would stop it starting again, and a stale MySQL 8 lock file
-#      lies beside the socket: --fresh moves the settings aside (the
+#      lies beside the socket: --rescue moves the settings aside (the
 #      packages' own put back), removes the lock, and sees the server start
 #      on its new, empty data folder.
 #
@@ -34,7 +34,7 @@
 #
 #   1. the installer, asked for a local database, stops before it changes
 #      anything: apt-get would remove MySQL's server to install MariaDB's;
-#   2. --fresh, unattended, without MAIA_INSTALL_FRESH_DBSERVER=erase, stops
+#   2. --rescue, unattended, without MAIA_INSTALL_RESCUE_DBSERVER=erase, stops
 #      with nothing changed;
 #   3. with it, MySQL's server is removed, its data folder renamed with every
 #      database in it, and MariaDB and Maia installed; the new install passes
@@ -47,7 +47,7 @@ fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
-[ -f upgrade/fresh.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
+[ -f upgrade/rescue.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
 export MAIA_COMPOSER_REQUIRED=1
 from_mysql=0
 if [ "${1:-}" = --from-mysql ]; then
@@ -99,7 +99,7 @@ DB_INSTALL
 TMPL
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
-backups() { ls -d /var/backups/maia-fresh-* 2>/dev/null | wc -l | tr -d ' '; }
+backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
 # installed_check LOG: install-and-test.sh's checks of the install that is
 # here, and the warnings in the installer's output LOG
 installed_check() {
@@ -115,16 +115,16 @@ installed_check() {
 finish() {
     echo
     if [ "$failures" -gt 0 ]; then
-        echo "$failures check(s) failed starting over with installers/$installer.sh --fresh"
+        echo "$failures check(s) failed starting over with installers/$installer.sh --rescue"
         exit 1
     fi
-    echo "all checks passed starting over with installers/$installer.sh --fresh"
+    echo "all checks passed starting over with installers/$installer.sh --rescue"
     exit 0
 }
 # erased DATADIR: the server was cleared: the old data folder is beside,
 # with its databases, and the new server has none but Maia's
 erased() {
-    old_data=$(ls -d "$1".maia-fresh-* 2>/dev/null | tail -n 1)
+    old_data=$(ls -d "$1".maia-rescue-* 2>/dev/null | tail -n 1)
     [ -n "$old_data" ] && [ -d "$old_data/other_app" ] \
         && ok "the old data folder is $old_data, with its databases" || fail "the old data folder is not kept beside"
     [ ! -d "$1/other_app" ] && [ -d "$1/maia" ] \
@@ -156,28 +156,28 @@ if [ "$from_mysql" = 1 ]; then
         ok "the installer stopped"
     fi
     grep -A 14 'cannot be installed beside' /tmp/install-stopped.log | head -n 16
-    grep -q 'cannot be installed beside mariadb-server' /tmp/install-stopped.log && grep -q -- '--fresh' /tmp/install-stopped.log \
-        && ok "it said why, and named --fresh" || fail "it did not say why"
+    grep -q 'cannot be installed beside mariadb-server' /tmp/install-stopped.log && grep -q -- '--rescue' /tmp/install-stopped.log \
+        && ok "it said why, and named --rescue" || fail "it did not say why"
     [ -n "$(mysql_pkgs)" ] && [ ! -d "$conf" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
         && ok "nothing changed: MySQL is there, and nothing of Maia's" || fail "something changed"
 
-    note "2. --fresh, unattended, without MAIA_INSTALL_FRESH_DBSERVER=erase"
-    if MAIA_INSTALL_UNATTENDED=1 run_installer --fresh </dev/null >/tmp/fresh-refused.log 2>&1; then
+    note "2. --rescue, unattended, without MAIA_INSTALL_RESCUE_DBSERVER=erase"
+    if MAIA_INSTALL_UNATTENDED=1 run_installer --rescue </dev/null >/tmp/rescue-refused.log 2>&1; then
         fail "the installer went on"
     else
         ok "the installer stopped"
     fi
-    sed -n '/Starting over (--fresh): what is here/,$p' /tmp/fresh-refused.log | head -n 40
-    grep -q 'other_app' /tmp/fresh-refused.log && grep -q 'needs MAIA_INSTALL_FRESH_DBSERVER=erase' /tmp/fresh-refused.log \
-        && ok "it listed the databases, and asked for MAIA_INSTALL_FRESH_DBSERVER=erase" \
+    sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
+    grep -q 'other_app' /tmp/rescue-refused.log && grep -q 'needs MAIA_INSTALL_RESCUE_DBSERVER=erase' /tmp/rescue-refused.log \
+        && ok "it listed the databases, and asked for MAIA_INSTALL_RESCUE_DBSERVER=erase" \
         || fail "it did not list the databases, or did not ask for the setting"
     [ -n "$(mysql_pkgs)" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
         && ok "nothing changed" || fail "something changed"
 
-    note "3. --fresh with MAIA_INSTALL_FRESH_DBSERVER=erase: MySQL goes, MariaDB and Maia come"
+    note "3. --rescue with MAIA_INSTALL_RESCUE_DBSERVER=erase: MySQL goes, MariaDB and Maia come"
     pass3=$(newpass)
     tmpl "$pass3"
-    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase run_installer --fresh \
+    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase run_installer --rescue \
             </dev/null >/tmp/install.log 2>&1; then
         ok "the installer ran to its end"
     else
@@ -206,18 +206,18 @@ else
 fi
 client=$(command -v mariadb || command -v mysql)
 datadir=$(sql 'SELECT @@datadir'); datadir=${datadir%/}
-sql "CREATE TABLE maia.fresh_marker (id INT); INSERT INTO maia.fresh_marker VALUES (1);
+sql "CREATE TABLE maia.rescue_marker (id INT); INSERT INTO maia.rescue_marker VALUES (1);
      CREATE DATABASE other_app; CREATE TABLE other_app.t (id INT); INSERT INTO other_app.t VALUES (7);"
-echo "# fresh-test marker" >>"$conf/maia.conf"
-[ "$(sql 'SELECT COUNT(*) FROM maia.fresh_marker')" = 1 ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
+echo "# rescue-test marker" >>"$conf/maia.conf"
+[ "$(sql 'SELECT COUNT(*) FROM maia.rescue_marker')" = 1 ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] \
     && ok "a marker in Maia's database and maia.conf, and another database beside it, in $datadir" \
     || fail "the markers could not be made"
 markers_there() {
-    grep -q 'fresh-test marker' "$conf/maia.conf" 2>/dev/null \
-        && [ "$(sql 'SELECT COUNT(*) FROM maia.fresh_marker')" = 1 ]
+    grep -q 'rescue-test marker' "$conf/maia.conf" 2>/dev/null \
+        && [ "$(sql 'SELECT COUNT(*) FROM maia.rescue_marker')" = 1 ]
 }
 
-note "1. without --fresh, the installer upgrades"
+note "1. without --rescue, the installer upgrades"
 # Arch: a Perl module the installer builds from CPAN, gone missing. The
 # upgrade builds it again with cpanm, which Arch keeps in
 # /usr/bin/vendor_perl, where only a login shell's PATH looks, and this
@@ -242,107 +242,107 @@ if [ -n "$forks_pm" ]; then
         && ok "Arch: the upgrade built the Perl module that was missing (forks), with cpanm from /usr/bin/vendor_perl" \
         || { fail "Arch: the upgrade did not build the missing Perl module forks:"; grep -n -i -e cpanm -e forks /tmp/upgrade.log | head -n 20; }
 fi
-grep -q 'run this installer with --fresh' /tmp/upgrade.log && grep -q 'The upgrade is done' /tmp/upgrade.log \
-    && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --fresh"
+grep -q 'run this installer with --rescue' /tmp/upgrade.log && grep -q 'The upgrade is done' /tmp/upgrade.log \
+    && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --rescue"
 markers_there && [ "$(backups)" = 0 ] && ok "the markers stay" || fail "the markers are gone after the upgrade"
 
-note "2. --fresh, answered with another word than \"fresh\""
+note "2. --rescue, answered with another word than \"rescue\""
 tmpl "$(newpass)"
-if printf 'yes\n' | run_installer --fresh >/tmp/fresh-no.log 2>&1; then
+if printf 'yes\n' | run_installer --rescue >/tmp/rescue-no.log 2>&1; then
     fail "the installer went on"
 else
     ok "the installer stopped"
 fi
-grep -q 'Type "fresh" to go on' /tmp/fresh-no.log && grep -q 'nothing changed' /tmp/fresh-no.log \
+grep -q 'Type "rescue" to go on' /tmp/rescue-no.log && grep -q 'nothing changed' /tmp/rescue-no.log \
     && ok "it asked for the word, and said nothing changed" || fail "it did not ask, or did not say so"
-sed -n '/Starting over (--fresh): what is here/,/What --fresh does/p' /tmp/fresh-no.log
-grep -q 'drops the database maia' /tmp/fresh-no.log \
+sed -n '/Starting over (--rescue): what is here/,/What --rescue does/p' /tmp/rescue-no.log
+grep -q 'drops the database maia' /tmp/rescue-no.log \
     && ok "it said it would drop Maia's database" || fail "it did not say what it would do with Maia's database"
 markers_there && [ "$(backups)" = 0 ] && ok "nothing changed" || fail "something changed"
 
 # a certificate in Maia's tls/ (mailboxes on this host), which may be a real
-# one put there: --fresh leaves it where it is
+# one put there: --rescue leaves it where it is
 install -d -m 755 "$conf/tls"
-echo "fresh-test certificate" >"$conf/tls/mail.crt"
-echo "fresh-test key" >"$conf/tls/mail.key"
+echo "rescue-test certificate" >"$conf/tls/mail.crt"
+echo "rescue-test key" >"$conf/tls/mail.key"
 chmod 600 "$conf/tls/mail.key"
 
-note "3. --fresh, unattended, with a dump"
+note "3. --rescue, unattended, with a dump"
 pass3=$(newpass)
 tmpl "$pass3"
-if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DUMP=1 run_installer --fresh \
-        </dev/null >/tmp/fresh-install.log 2>&1; then
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DUMP=1 run_installer --rescue \
+        </dev/null >/tmp/rescue-install.log 2>&1; then
     ok "the installer ran to its end"
 else
     fail "the installer stopped with status $?"
 fi
-sed -n '/Starting over (--fresh)/,/Ready for a new install/p' /tmp/fresh-install.log
-backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
-! grep -q 'installed on this host already' /tmp/fresh-install.log \
+sed -n '/Starting over (--rescue)/,/Ready for a new install/p' /tmp/rescue-install.log
+backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
+! grep -q 'installed on this host already' /tmp/rescue-install.log \
     && ok "it did not upgrade" || fail "it upgraded"
-[ -n "$backup" ] && grep -q 'fresh-test marker' "$backup/moved$conf/maia.conf" \
+[ -n "$backup" ] && grep -q 'rescue-test marker' "$backup/moved$conf/maia.conf" \
     && ok "the old configuration is in $backup/moved" || fail "the old configuration is not in the backup folder"
-[ -n "$backup" ] && grep -q fresh_marker "$backup/database.sql" 2>/dev/null \
+[ -n "$backup" ] && grep -q rescue_marker "$backup/database.sql" 2>/dev/null \
     && ok "the old database is dumped to $backup/database.sql" || fail "there is no dump of the old database"
-[ -z "$(sql "SHOW TABLES FROM maia LIKE 'fresh_marker'")" ] && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
+[ -z "$(sql "SHOW TABLES FROM maia LIKE 'rescue_marker'")" ] && ! grep -q 'rescue-test marker' "$conf/maia.conf" \
     && ok "the new install has neither marker" || fail "a marker is still there"
 grep -q "$pass3" "$conf/maia.conf" && ok "maia.conf has the new password" || fail "maia.conf has not the new password"
 [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && ok "the other database stays" || fail "the other database is gone"
-grep -q 'fresh-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'fresh-test key' "$conf/tls/mail.key" 2>/dev/null \
-    && [ ! -e "$(ls -d /var/backups/maia-fresh-* | tail -n 1)/moved$conf/tls" ] \
+grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'rescue-test key' "$conf/tls/mail.key" 2>/dev/null \
+    && [ ! -e "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/tls" ] \
     && ok "the TLS certificate and key in $conf/tls stayed where they were" \
     || fail "the TLS certificate and key in $conf/tls did not stay where they were"
-installed_check /tmp/fresh-install.log
+installed_check /tmp/rescue-install.log
 
-note "4. the server's root needs a password: --fresh clears the server only with MAIA_INSTALL_FRESH_DBSERVER=erase"
-echo "# fresh-test marker" >>"$conf/maia.conf"
+note "4. the server's root needs a password: --rescue clears the server only with MAIA_INSTALL_RESCUE_DBSERVER=erase"
+echo "# rescue-test marker" >>"$conf/maia.conf"
 sql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('$(newpass)')"
 sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
 n=$(backups)
 tmpl "$(newpass)"
-if MAIA_INSTALL_UNATTENDED=1 run_installer --fresh </dev/null >/tmp/fresh-refused.log 2>&1; then
+if MAIA_INSTALL_UNATTENDED=1 run_installer --rescue </dev/null >/tmp/rescue-refused.log 2>&1; then
     fail "the installer went on"
 else
     ok "the installer stopped"
 fi
-sed -n '/The database server here/,$p' /tmp/fresh-refused.log | head -n 30
-grep -q 'needs MAIA_INSTALL_FRESH_DBSERVER=erase' /tmp/fresh-refused.log && grep -q 'other_app' /tmp/fresh-refused.log \
-    && ok "it listed the databases, and asked for MAIA_INSTALL_FRESH_DBSERVER=erase" \
+sed -n '/The database server here/,$p' /tmp/rescue-refused.log | head -n 30
+grep -q 'needs MAIA_INSTALL_RESCUE_DBSERVER=erase' /tmp/rescue-refused.log && grep -q 'other_app' /tmp/rescue-refused.log \
+    && ok "it listed the databases, and asked for MAIA_INSTALL_RESCUE_DBSERVER=erase" \
     || fail "it did not list the databases, or did not ask for the setting"
-grep -q 'fresh-test marker' "$conf/maia.conf" && [ -d "$datadir/other_app" ] && [ "$(backups)" = "$n" ] \
+grep -q 'rescue-test marker' "$conf/maia.conf" && [ -d "$datadir/other_app" ] && [ "$(backups)" = "$n" ] \
     && ok "nothing changed" || fail "something changed"
 
 # a setting the server does not know, which would stop it starting again,
 # and a stale lock file beside the socket
 if [ -d /etc/mysql/mariadb.conf.d ]; then
-    bad_cnf=/etc/mysql/mariadb.conf.d/99-fresh-test.cnf
+    bad_cnf=/etc/mysql/mariadb.conf.d/99-rescue-test.cnf
 elif [ -d /etc/my.cnf.d ]; then
-    bad_cnf=/etc/my.cnf.d/fresh-test.cnf
+    bad_cnf=/etc/my.cnf.d/rescue-test.cnf
 elif [ -f /usr/pkg/etc/my.cnf ]; then
     bad_cnf=/usr/pkg/etc/my.cnf
 else
     bad_cnf=/etc/my.cnf
 fi
-printf '\n[mysqld]\nfresh_test_unknown_setting = 1\n' >>"$bad_cnf"
+printf '\n[mysqld]\nrescue_test_unknown_setting = 1\n' >>"$bad_cnf"
 : >/tmp/mysql.sock.lock
 
 pass4=$(newpass)
 tmpl "$pass4"
-if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_FRESH_DBSERVER=erase run_installer --fresh \
-        </dev/null >/tmp/fresh-erase.log 2>&1; then
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase run_installer --rescue \
+        </dev/null >/tmp/rescue-erase.log 2>&1; then
     ok "with it, the installer ran to its end"
 else
     fail "with it, the installer stopped with status $?"
-    tail -n 40 /tmp/fresh-erase.log
+    tail -n 40 /tmp/rescue-erase.log
 fi
-sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/fresh-erase.log
+sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/rescue-erase.log
 erased "$datadir"
-backup=$(ls -d /var/backups/maia-fresh-* 2>/dev/null | tail -n 1)
-grep -q "moved the server's settings" /tmp/fresh-erase.log && grep -r -q fresh_test_unknown_setting "$backup/moved" \
-    && ! grep -q -s fresh_test_unknown_setting "$bad_cnf" \
+backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
+grep -q "moved the server's settings" /tmp/rescue-erase.log && grep -r -q rescue_test_unknown_setting "$backup/moved" \
+    && ! grep -q -s rescue_test_unknown_setting "$bad_cnf" \
     && ok "the server's settings, with the setting it does not know, are in $backup/moved" \
     || fail "the server's settings were not moved aside, or the setting it does not know is still in $bad_cnf"
-grep -q -e "the server's packages' own settings are back" -e "has no settings of its own" /tmp/fresh-erase.log \
+grep -q -e "the server's packages' own settings are back" -e "has no settings of its own" /tmp/rescue-erase.log \
     && ok "its packages' own settings were put back (none where the package has none: pkgsrc's MariaDB)" \
     || fail "its packages' own settings were not put back"
 [ ! -e /tmp/mysql.sock.lock ] && ok "the stale lock file /tmp/mysql.sock.lock is gone" \
@@ -350,16 +350,16 @@ grep -q -e "the server's packages' own settings are back" -e "has no settings of
 # (NetBSD: pkgsrc has my_print_defaults, which making the system tables
 # needs, in MariaDB 11.8's client and in 11.4's server; the installer's
 # Postfix brings 11.4's client beside 11.8's server, so it is not there,
-# and --fresh says that it leaves the check out)
-if grep -q 'the database server starts on the new data folder' /tmp/fresh-erase.log; then
-    ok "--fresh saw the server start on its new, empty data folder"
+# and --rescue says that it leaves the check out)
+if grep -q 'the database server starts on the new data folder' /tmp/rescue-erase.log; then
+    ok "--rescue saw the server start on its new, empty data folder"
 elif [ "$(uname -s)" = NetBSD ] && ! command -v my_print_defaults >/dev/null 2>&1 \
-        && grep -q 'the start check is left out' /tmp/fresh-erase.log; then
-    ok "--fresh left the start check out, and said so: there is no my_print_defaults here to make the system tables with"
+        && grep -q 'the start check is left out' /tmp/rescue-erase.log; then
+    ok "--rescue left the start check out, and said so: there is no my_print_defaults here to make the system tables with"
 else
-    fail "--fresh did not see the server start on its new, empty data folder"
+    fail "--rescue did not see the server start on its new, empty data folder"
 fi
-grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'fresh-test marker' "$conf/maia.conf" \
+grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'rescue-test marker' "$conf/maia.conf" \
     && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
-installed_check /tmp/fresh-erase.log
+installed_check /tmp/rescue-erase.log
 finish
