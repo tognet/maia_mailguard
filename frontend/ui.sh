@@ -220,7 +220,11 @@ read_secret() {
     _seq=
     _ended=0
     while :; do
+        # (od sets the number among spaces on NetBSD, and writes it with
+        # zeros in front on OpenBSD: 097)
         _n=$(dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -c -d 0-9)
+        case "$_n" in 0?*) _n=${_n#0} ;; esac
+        case "$_n" in 0?*) _n=${_n#0} ;; esac
         # An arrow or another such key sends Esc and more ("Esc [ A"): no
         # part of a password. _seq says how far into one this is.
         case "$_seq:$_n" in
