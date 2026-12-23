@@ -14,13 +14,16 @@
 #   How this host begins     a new Maia Mailguard, or one more host for a
 #                            Maia Mailguard that already works (its database
 #                            is on another host)
-#   What runs on this host   new: everything; or everything but the
-#                            database, on a server there is already.
-#                            Joining: the mail server, scanner and web
-#                            interface, with the database that is there.
-#                            (A host with the mail server and scanner alone,
-#                            or the web interface alone, is not something
-#                            the installers set up yet.)
+#   What runs on this host   new: everything; everything but the database,
+#                            on a server there is already; or, for a Maia
+#                            Mailguard on several hosts, the mail server and
+#                            scanner, or the web interface.
+#                            Joining: the mail server and scanner, the web
+#                            interface, or both, with the database that is
+#                            there.
+#
+# The database is made on a host that has everything, and is a database
+# server's own otherwise.
 #
 # How it asks (menus, or plain text) is in frontend/ui.sh.
 #
@@ -35,25 +38,17 @@
 # --------------------------------------------------------------------------
 one_db="There is one database, wherever it is, and one host only runs the maintenance jobs."
 
-# (installers/debian-13-web-only.sh, which installs the web interface alone,
-# says so with MAIA_INSTALL_ONLY=web: how the host begins and what runs on
-# it are settled then. MAIA_INSTALL_NOTE: what an installer has to say
-# before anything is answered, such as what it does to SELinux)
-only=${MAIA_INSTALL_ONLY:-}
-if [ "$only" = web ]; then
-    _does="It installs Postfix too, set up only to send the web interface's mail."
-else
-    _does="It sets up Postfix as this host's mail server."
-fi
+# (MAIA_INSTALL_NOTE: what an installer has to say before anything is
+# answered, such as what it does to SELinux)
 if [ "$mode" = menus ]; then _out="Cancel or Esc"; else _out="Ctrl-C"; fi
-ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on this host: this is a new install. $_does Have the system's packages up to date first.${MAIA_INSTALL_NOTE:+
+ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on this host: this is a new install. It sets up Postfix on this host. Have the system's packages up to date first.${MAIA_INSTALL_NOTE:+
 
 $MAIA_INSTALL_NOTE}
 
 The questions that follow settle what goes on this host; then a summary is shown. Nothing is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
 
 # How this host begins
-[ "$only" = web ] && begin="join" || begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db
+begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db
 
 Is this a new Maia Mailguard, or one more host for one that works already, whose database is on another host?" new \
     new "A new Maia Mailguard" \
@@ -62,32 +57,32 @@ Is this a new Maia Mailguard, or one more host for one that works already, whose
 # What runs on this host
 db_local=0
 load_tables=0
-if [ "$only" = web ]; then
-    layout=web
-    parts="web"
-    ui_note "What runs on this host" "This installer sets up Maia's web interface alone. This host joins a Maia Mailguard whose database is on another host, and uses that database: nothing is made or changed there.
-
-The maintenance jobs stay with the host that runs them now. $one_db" || leave
-elif [ "$begin" = new ]; then
-    layout=$(ui_menu "What runs on this host" "A new Maia Mailguard: the mail server and scanner, the web interface and the maintenance jobs go on this host. The database can be made here too, or be on a database server you already have. $one_db" all \
+if [ "$begin" = new ]; then
+    layout=$(ui_menu "What runs on this host" "A new Maia Mailguard. On one host, the database can be made here too, or be on a database server you already have. On several hosts, each gets its parts from this installer, and the database is on a database server you already have. $one_db" all \
         all "Everything, on this one host" \
-        own "Everything but the database: I have a database server") || leave
-    if [ "$layout" = all ]; then
-        parts="database mx scan web cron"
-        db_local=1
-    else
-        parts="mx scan web cron"
-        load_tables=1
-    fi
+        own "Everything but the database: I have a database server" \
+        mxscan "Mail server and scanner; the web interface is another host's" \
+        web "Web interface; the mail servers are other hosts") || leave
+    # (a database that is empty gets Maia's tables from the first host)
+    [ "$layout" = all ] || load_tables=1
 else
-    layout="join"
-    parts="mx scan web"
-    ui_note "What runs on this host" "This host joins a Maia Mailguard that works already. It gets the mail server with its scanner, and the web interface, and uses the database the other hosts use: nothing is made or changed there.
-
-The maintenance jobs stay with the host that runs them now. $one_db
-
-(A host with the mail server and scanner alone, or the web interface alone, is not something this installer sets up yet.)" || leave
+    layout=$(ui_menu "What runs on this host" "This host joins a Maia Mailguard that works already, and uses the database the other hosts use: nothing is made or changed there. It can take mail as one more mail server with its scanner, serve the web interface, or both. $one_db" mxscan \
+        mxscan "Mail server and scanner: one more mail server" \
+        web "Web interface" \
+        mxscanweb "Mail server, scanner and web interface") || leave
 fi
+# the maintenance jobs: with everything on this host, or with a new Maia
+# Mailguard's web interface; a host that joins leaves them where they are
+case "$begin:$layout" in
+new:all) parts="database mx scan web cron"; db_local=1 ;;
+new:own) parts="mx scan web cron" ;;
+new:mxscan) parts="mx scan" ;;
+new:web) parts="web cron" ;;
+*:mxscan) parts="mx scan" ;;
+*:web) parts="web" ;;
+*) parts="mx scan web" ;;
+esac
+case " $parts " in *" web "*) has_web=1 ;; *) has_web=0 ;; esac
 
 # The database
 dbtype=mysql
@@ -131,18 +126,18 @@ _fqdn=$(hostname -f 2>/dev/null) || _fqdn=
 fqdn=$(ask_checked ok_fqdn "This host's full name" "The name other mail servers and browsers reach this host by, with its domain." "$_fqdn") || leave
 shost=${fqdn%%.*}
 domain=${fqdn#*.}
-websrv=$fqdn
-case " $parts " in *" web "*)
+if [ "$has_web" = 1 ]; then
     websrv=$(ask_checked ok_fqdn "The web interface's name" "The name Maia's web interface is reached at, as in http://NAME/maia/. It is this host's own, unless it goes by another name for the web." "$fqdn") || leave
-    ;;
-esac
+else
+    websrv=$(ask_checked ok_fqdn "The web interface's name" "The web interface is on another host. The name it is reached at, as in http://NAME/maia/: the links in the mail Maia sends point there." "") || leave
+fi
 
 # FreeBSD: something named maia in Apache's document root already, which is
 # no longer served once /maia is Maia's web interface, and could be taken
 # for its current files (WEB_MAIA; see docs/README-freebsd.txt)
 web_maia=
 _wd=/usr/local/www/apache24/data/maia
-if [ "$OS" = freebsd ] && { [ -e "$_wd" ] || [ -L "$_wd" ]; } \
+if [ "$OS" = freebsd ] && [ "$has_web" = 1 ] && { [ -e "$_wd" ] || [ -L "$_wd" ]; } \
     && ! { [ -L "$_wd" ] && [ "$(readlink "$_wd" | sed 's|/*$||')" = /usr/local/www/maia-mailguard ]; }; then
     web_maia=$(ui_menu "Something named maia is in Apache's document root" "$_wd is there already, and is not this installer's. Maia's web interface goes at http://HOST/maia/, from its own directory, /usr/local/www/maia-mailguard: what is in $_wd is no longer served then, and could be taken for Maia's current files.
 
@@ -234,6 +229,8 @@ _cronline=
 case " $parts " in
 *" cron "*) _cronline="
 Maintenance jobs: this host runs them. Their cron jobs are yours to set up, from docs/cronjob.txt: the installer does not, yet." ;;
+*) _cronline="
+Maintenance jobs: not on this host. One host only runs them." ;;
 esac
 _maillines=
 [ "$_has_mx" = 1 ] && _maillines="
@@ -250,7 +247,7 @@ summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more
 On this host: $(part_words)
 Database: $_dbline
 This host: $fqdn
-Web interface: http://$websrv/maia/$_maillines$_cronline
+Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline
 
 The install takes a while (packages, ClamAV's signatures, SpamAssassin's rules), and says what it is doing at each step.
 

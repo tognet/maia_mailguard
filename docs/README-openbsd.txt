@@ -15,7 +15,9 @@ or, from the top of the source tree, as root:
   sh installers/openbsd.sh
 
 The installer asks its questions, as menus when the dialog package is
-installed (see installer-questions.txt), then puts everything on one machine:
+installed (see installer-questions.txt). It can put everything on one machine,
+or the mail server and scanner, or the web interface, of a Maia Mailguard
+on several hosts. Everything on one machine is:
 Postfix, ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface
 with OpenBSD's httpd and PHP 8.3, and, when asked to, MariaDB with Maia's
 database.
@@ -233,7 +235,9 @@ itself after asking its questions:
 DB_INSTALL, a line by itself, installs MariaDB here and creates the
 database. Leave it out when the database is on another server.
 PARTS, which the installer's questions write, names the parts on this
-host (see installer-questions.txt); it can be left out.
+host: PARTS=mx scan installs the mail server and its scanner without the
+web interface, PARTS=web the web interface alone (see
+installer-questions.txt). It can be left out, for a host with all three.
 ROOTPASS, if MariaDB's root account has a password, gives it.
 
 DELIVERY says where filtered mail goes: local, to mailboxes on this host,

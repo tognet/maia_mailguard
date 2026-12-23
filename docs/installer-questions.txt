@@ -25,16 +25,24 @@ On a host that has no Maia Mailguard
 1. How this host begins: a new Maia Mailguard, or one more host for a Maia
    Mailguard that works already, whose database is on another host.
 
-2. What runs on this host. For a new Maia Mailguard: everything; or
-   everything but the database, which is on a database server there is
-   already (an empty database there gets Maia's tables). A host that joins
-   gets the mail server, the scanner and the web interface, and uses the
-   database the other hosts use: nothing is made or changed there, and the
-   maintenance jobs stay with the host that runs them.
+2. What runs on this host.
 
-   A host with the mail server and scanner alone is not something the
-   installers set up yet; one with the web interface alone has an installer
-   of its own, installers/debian-13-web-only.sh.
+   For a new Maia Mailguard on one host: everything; or everything but the
+   database, which is on a database server there is already. For a new
+   Maia Mailguard on several hosts: the mail server and scanner, or the web
+   interface, here; this installer, run on the other hosts, sets up theirs.
+   The database is then on a database server there is already, and the
+   first host installed loads Maia's tables into it when it is empty.
+
+   A host that joins gets the mail server and scanner (one more mail
+   server), the web interface, or both, and uses the database the other
+   hosts use: nothing is made or changed there, and the maintenance jobs
+   stay with the host that runs them.
+
+   The database is made by the installer only on a host that has
+   everything. Where hosts share it, it is a database server's own: Maia's
+   database and its account are made there by hand, reachable from each
+   host.
 
 3. What those parts need: the database server and its kind and port (when
    it is on another server), the database's name, its account and
@@ -54,12 +62,34 @@ the OpenBSD and NetBSD READMEs). Its line PARTS names the parts on this
 host:
 
   PARTS=database mx scan web cron    everything on this host
-  PARTS=mx scan web cron             the database on another server
-  PARTS=mx scan web                  a host that joins
+  PARTS=mx scan web cron             the same, the database on another server
+  PARTS=mx scan web                  a host that joins, with both
+  PARTS=mx scan                      the mail server and its scanner
   PARTS=web                          the web interface alone
+  PARTS=web cron                     the web interface, and the maintenance jobs
 
-An installer.tmpl written by hand needs no PARTS line. With one, it has to
-agree with DB_INSTALL (database), and name a mix the installers can set up.
+An installer.tmpl written by hand needs no PARTS line: without one, the
+host gets the mail server, the scanner and the web interface, and the
+database with DB_INSTALL. With one: mx and scan go together; a host has
+them, web, or both; and database, which goes with DB_INSTALL, is for a
+host that has every part.
+
+What a host with some of the parts gets:
+
+- The mail server and its scanner, without web: Postfix, ClamAV,
+  SpamAssassin, maiad and Maia's scripts; no web server, no PHP and none of
+  the web interface's files. The web interface's name is still asked for:
+  the links in the mail Maia sends point there.
+- The web interface alone: the web server, PHP and the web interface; no
+  maiad, no ClamAV, no SpamAssassin, and no account for Maia (the themes'
+  compiled folders and the cache are the web server's own). Postfix there
+  takes mail only from the host itself (inet_interfaces = loopback-only)
+  and has no content_filter, as there is no maiad to hand mail to: the web
+  interface sends its mail through 127.0.0.1:10025, as on a host with
+  everything, and the host's own mail (cron's, the system's) is delivered
+  as it would be without Maia.
+
+An upgrade keeps the parts a host has: see upgrade.txt.
 
 
 On a host that has Maia Mailguard already

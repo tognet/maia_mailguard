@@ -8,9 +8,8 @@ its own notes, docs/README-ubuntu.txt.
                reached the end of its long-term support in August 2026:
                its mirrors no longer serve all of its packages, and the
                installer warns that it may fail.
-  Installers   installers/debian-12.sh, debian-13.sh (and debian-11.sh);
-               installers/debian-13-web-only.sh for a host that only has
-               the web interface. ./install runs the one for the release.
+  Installers   installers/debian-12.sh, debian-13.sh (and debian-11.sh).
+               ./install runs the one for the release.
   Unattended   docs/linux-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt
 
@@ -177,20 +176,13 @@ The installer does not load SpamAssassin's rules into Maia's database: run
 load-sa-rules.pl once, and from cron afterwards (docs/cronjob.txt).
 
 
-The web-only installer
-----------------------
+A host with the web interface alone
+-----------------------------------
 
-installers/debian-13-web-only.sh installs Apache, PHP and the web
-interface, and no maiad, ClamAV or SpamAssassin, for a web server apart
-from the mail scanner. The themes' compiled folders and the cache folder
-are www-data's there, as the host has no maia account.
-
-Postfix there takes mail only from the host itself (inet_interfaces =
-loopback-only) and has no content_filter, as there is no maiad to hand
-mail to. The web interface sends its mail through 127.0.0.1:10025, as on
-a full install, and the host's own mail (cron's, the system's) is
-delivered as it would be without Maia. Mail for the domains Maia guards
-goes to the mail scanner, not here.
+The installer's questions offer the web interface alone, and the mail
+server and scanner alone, for a Maia Mailguard on several hosts: see
+installer-questions.txt. (Before 1.0.6, installers/debian-13-web-only.sh
+installed the web interface alone, on Debian 13 only.)
 
 A web-only host installed earlier has the full installer's Postfix
 settings: content_filter hands mail to maiad on 127.0.0.1:10024, where

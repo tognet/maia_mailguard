@@ -56,17 +56,28 @@ cp ${OS}/extras/locale.gen /etc
 locale-gen
 
 # basic requirements 
-pacman -S --noconfirm --needed git perl postfix make gcc patch curl wget file vi less
+# (diffutils: cmp and diff, which the upgrade compares files with; a host
+# without the web interface does not get them with its packages)
+pacman -S --noconfirm --needed git perl postfix make gcc patch curl wget file vi less diffutils
 
 # find out what we need to change
 process-changes.sh
 
 #
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# The Perl modules and SpamAssassin
+if has_part scan; then
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
+fi
 
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV, Maia's account, maiad, its scripts and helper programs
+if has_part scan; then
 stage "Installing ClamAV"
 slow
 #
@@ -139,10 +150,14 @@ pacman -S  --noconfirm --needed 7zip || warn "7-Zip not found"
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
+fi
 
 # configtest.pl should work now unless installing a local DB server
 
 
+# For a host with the web interface (has_part):
+# The web server and the web interface
+if has_part web; then
 stage "Installing the web server and the web interface"
 slow
 #
@@ -152,10 +167,13 @@ slow
 pacman -S --noconfirm --needed apache
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
+fi
 
 # enable services
+if has_part scan; then
 cp ${OS}/extras/maiad.service /etc/systemd/system
 systemctl enable maiad
+fi
 
 DBINST=`grep -x DB_INSTALL installer.tmpl | wc -l`
 DB_INST=`expr $DBINST`
@@ -201,6 +219,10 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# The SpamAssassin rules, ClamAV and maiad
+if has_part scan; then
 # Arch's spamassassin package comes without rules, as FreeBSD's does. Until
 # sa-update has fetched them SpamAssassin scores every message 0, and no
 # spam is found.
@@ -226,7 +248,11 @@ cp files/*.cf /etc/mail/spamassassin/
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
 systemctl disable --now spamassassin
+fi
 
+# For a host with the web interface (has_part):
+# The web interface's packages and folders
+if has_part web; then
 install_web_packages
 
 stage "Preparing the web interface's folders"
@@ -278,6 +304,7 @@ stage "Restarting the web server"
 killall httpd
 systemctl enable --now httpd
 systemctl enable --now php-fpm
+fi
 
 
 ok "stage 2 complete"
@@ -289,13 +316,22 @@ stage "Setting up Postfix"
 newaliases
 systemctl enable postfix
 systemctl start postfix
+# (the web interface alone: Postfix only sends its mail, with no
+# content_filter, and listens on this host alone)
+if has_part scan; then
 postfix-setup.sh
+else
+postfix-setup.sh --web-only
+fi
 systemctl restart postfix
 
 host=$(tmpl HOST)
 
 stage "The install is done. What to do next:"
 
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
 maia_routing_summary
 
@@ -337,4 +373,7 @@ echo
 echo    "You will also need to set up cron jobs to maintain your system"
 echo    "See docs/cronjob.txt for more info"
 echo
+else
+next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
+fi
 

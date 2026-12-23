@@ -5,9 +5,9 @@ Each Linux installer in installers/ asks its questions, shows a summary,
 and starts once that is answered with yes (see installer-questions.txt):
 
   almalinux-9.sh   almalinux-10.sh  arch.sh          centos-10.sh
-  debian-11.sh     debian-12.sh     debian-13.sh     debian-13-web-only.sh
-  fedora.sh        rhel-9.sh        rhel-10.sh       rocky-9.sh
-  rocky-10.sh      ubuntu-24.sh
+  debian-11.sh     debian-12.sh     debian-13.sh     fedora.sh
+  rhel-9.sh        rhel-10.sh       rocky-9.sh       rocky-10.sh
+  ubuntu-24.sh
 
 They can also run without anyone at the terminal: for a scripted install,
 for building a container or virtual machine image, or for an automated
@@ -47,8 +47,11 @@ How
    database is on another server.
 
    PARTS, which the installer's questions write, names the parts on this
-   host: database, mx, scan, web, cron (see installer-questions.txt). It
-   can be left out; when it is there, it has to agree with DB_INSTALL.
+   host: database, mx, scan, web, cron. PARTS=mx scan installs the mail
+   server and its scanner without the web interface, PARTS=web the web
+   interface alone (see installer-questions.txt). It can be left out, for
+   a host with the mail server, the scanner and the web interface; when it
+   is there, it has to agree with DB_INSTALL.
 
    For a database on another server, two more lines can be given:
 

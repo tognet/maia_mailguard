@@ -293,15 +293,36 @@ db_schema() {
   fi
 }
 
+# has_part NAME: whether this host gets that part of Maia: database, mx,
+# scan, web or cron (PARTS in installer.tmpl, which the installer's
+# questions write: frontend/questions.sh, docs/installer-questions.txt). An
+# installer.tmpl without the line, written by hand, is for the host the
+# installers always set up: the mail server, the scanner and the web
+# interface, with the database when it has DB_INSTALL.
+has_part() {
+  if grep -q '^PARTS=' installer.tmpl 2>/dev/null; then
+    case " $(tmpl PARTS) " in
+    *" $1 "*) return 0 ;;
+    esac
+    return 1
+  fi
+  case "$1" in
+  mx|scan|web) return 0 ;;
+  database) grep -q -x DB_INSTALL installer.tmpl 2>/dev/null ;;
+  *) return 1 ;;
+  esac
+}
+
 # tmpl_check: the settings in installer.tmpl that take one of a few values
 # have one, and go together (with delivery_check, for where mail goes). What
 # is wrong is said, and it returns 1.
 tmpl_check() {
   _bad=0
   # PARTS: the parts on this host, as the installer's questions write them:
-  # database, mx, scan, web, cron. The installers set up the mail server,
-  # the scanner and the web interface together, with the database here
-  # (DB_INSTALL) or elsewhere: other mixes are not something they can do yet.
+  # database, mx, scan, web, cron. The mail server and the scanner go
+  # together; a host has them, the web interface, or both. The database is
+  # made here (DB_INSTALL) only on a host that has all the parts: one made
+  # for other hosts to reach is a database server's own business.
   if grep -q '^PARTS=' installer.tmpl 2>/dev/null; then
     _pt=" $(tmpl PARTS) "
     for _w in $_pt; do
@@ -310,21 +331,33 @@ tmpl_check() {
       *) fail "installer.tmpl: PARTS has $_w, which is not a part: database, mx, scan, web, cron"; _bad=1 ;;
       esac
     done
-    # (web alone: installers/debian-13-web-only.sh's)
-    [ "$_pt" = " web " ] || for _w in mx scan web; do
-      case "$_pt" in
-      *" $_w "*) ;;
-      *)
-        fail "installer.tmpl: PARTS=$(tmpl PARTS) leaves out $_w: the installers set up the mail"
-        fail "server (mx), the scanner (scan) and the web interface (web) together"
-        _bad=1
-        ;;
-      esac
-    done
+    _pm=0; _ps=0; _pw=0
+    case "$_pt" in *" mx "*) _pm=1 ;; esac
+    case "$_pt" in *" scan "*) _ps=1 ;; esac
+    case "$_pt" in *" web "*) _pw=1 ;; esac
+    if [ "$_pm" != "$_ps" ]; then
+      fail "installer.tmpl: PARTS=$(tmpl PARTS) has mx or scan without the other: the installers"
+      fail "set up the mail server (mx) and the scanner (scan) together"
+      _bad=1
+    elif [ "$_ps$_pw" = 00 ]; then
+      fail "installer.tmpl: PARTS=$(tmpl PARTS) names neither the mail server with its scanner (mx scan)"
+      fail "nor the web interface (web): the installers set up one of them, or both"
+      _bad=1
+    fi
     case "$_pt" in
     *" database "*)
       grep -q -x DB_INSTALL installer.tmpl || {
         fail "installer.tmpl: PARTS has database, and there is no line DB_INSTALL"; _bad=1; }
+      for _w in mx scan web; do
+        case "$_pt" in
+        *" $_w "*) ;;
+        *)
+          fail "installer.tmpl: PARTS has database without $_w: the installers make the database"
+          fail "on a host that has every part, and use a database server otherwise"
+          _bad=1
+          ;;
+        esac
+      done
       ;;
     *)
       grep -q -x DB_INSTALL installer.tmpl && {
@@ -858,6 +891,49 @@ maia_routing_summary() {
   echo "on its page in the web interface (Administration, Domains), with nothing to"
   echo "change in Postfix. A transport of local: delivers to this host's mailboxes;"
   echo "smtp:[mail.example.com]:25 sends the mail on to that server."
+  echo
+}
+
+# acct_or ACCOUNT OTHER: ACCOUNT where this host has it, OTHER where it has
+# not. The web interface's compiled templates and its cache are shared with
+# Maia's own account (maia, vscan, _maia) on a host that has the scanner or
+# the scripts, and are the web server's alone on one that has neither.
+acct_or() {
+  if id "$1" >/dev/null 2>&1; then echo "$1"; else echo "$2"; fi
+}
+
+# next_steps_subset CONFIGTEST: what to do next on a host that has the mail
+# server and its scanner without the web interface, or the web interface
+# alone; the installers' own closing text is for a host with both.
+# CONFIGTEST: how configtest.pl is run on this system.
+next_steps_subset() {
+  _web=$(tmpl WEBSRV)
+  if has_part scan; then
+    maia_routing_summary
+    echo "This host has the mail server and its scanner. The web interface is another"
+    echo "host's, at http://$_web/maia/: this installer, run there, sets it up."
+    echo
+    echo "A good check now:"
+    echo "  $1"
+    echo
+    echo "You may need to open the firewall for mail (port 25)."
+  else
+    echo "This host has the web interface alone. The mail servers and their scanners"
+    echo "are other hosts, which use the same database."
+    echo
+    echo "Check its configuration at"
+    echo "  http://$_web/maia/admin/configtest.php"
+    echo
+    echo "Postfix here only sends the web interface's mail, and listens on this host"
+    echo "alone. You may need to open the firewall for http."
+    echo
+    echo "In a database that has no Maia user yet, make the first one at"
+    echo "  http://$_web/maia/internal-init.php"
+    echo "then log in, with what it mails you, at"
+    echo "  http://$_web/maia/login.php?super=register"
+  fi
+  echo
+  echo "The maintenance jobs run on one host only: docs/cronjob.txt has them."
   echo
 }
 
