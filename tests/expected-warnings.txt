@@ -46,3 +46,4 @@ debian-13,freebsd-*	maillog	^postfix/[a-z-]+: warning: (connect to (mysql|pgsql)
 
 # An upgraded install
 *-upgraded	configtest.pl	^GeoIP2::Database::Reader +: +N/A : NOT INSTALLED 	new in 1.0.6, for SpamAssassin's optional RelayCountry plugin: the installers install it, the upgrade, which installs only what is required, says it is missing
+*	install	^warning: the database maia_mxscan on localhost has none of Maia's tables$	tests/parts-and-test.sh starts the mail server and scanner from an empty database, as a new one on a database server is; with DB_LOAD_TABLES=yes the installer loads Maia's tables into it

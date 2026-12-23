@@ -93,12 +93,21 @@ if [ $DBG != "0" ]; then
   read junk
 fi
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# The Perl modules, SpamAssassin, the helper programs and ClamAV
+if has_part scan; then
 # the Perl modules, SpamAssassin, maiad's helper programs and ClamAV
 . "./${OS}/scripts/scanner-packages.sh"
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
+fi
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# Maia's account, maiad and its scripts
+if has_part scan; then
 stage "Setting up the vscan account, maiad and its scripts"
 # create vscan account 
 pw user add vscan -c "Scanning Virus Account" -d /var/maiad -m -s /bin/sh
@@ -135,6 +144,7 @@ mkdir -p /usr/local/etc/maia-mailguard/
 # they hold the database password: root's, readable by the vscan account
 install -o root -g vscan -m 640 maia.conf maiad.conf /usr/local/etc/maia-mailguard/
 cp ${OS}/etc/maiad.rc /usr/local/etc/rc.d/maiad
+fi
 
 # install mysql server if called for -
 DBINST=`grep -x DB_INSTALL installer.tmpl | wc -l`
@@ -185,6 +195,10 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# The SpamAssassin rules
+if has_part scan; then
 cp files/*.cf /usr/local/etc/mail/spamassassin/
 
 # FreeBSD's spamassassin package comes without rules. Until sa-update has
@@ -198,7 +212,11 @@ if [ $status -gt 1 ]; then
 fi
 
 /usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
+fi
 
+# For a host with the web interface (has_part):
+# The web server, the web interface, its packages and folders
+if has_part web; then
 stage "Installing the web server and the web interface"
 slow
 #
@@ -221,7 +239,7 @@ do
 done
 
 chmod 775 /usr/local/www/maia-mailguard/themes/*/compiled
-chown -R vscan:www /usr/local/www/maia-mailguard/themes/*/compiled
+chown -R "$(acct_or vscan www)":www /usr/local/www/maia-mailguard/themes/*/compiled
 # it holds the database password: root's, readable by PHP-FPM (www)
 install -o root -g www -m 640 config.php /usr/local/www/maia-mailguard/config.php
 mkdir -p /var/www/cache
@@ -264,6 +282,7 @@ if [ -f /usr/local/etc/php.ini ]; then
 else
   cp -a /usr/local/etc/php.ini-production /usr/local/etc/php.ini
 fi
+fi
 
 
 # enable the maia related services in /etc/rc.conf
@@ -274,12 +293,19 @@ echo "Enabling automatic startup of maia services..."
 TGT=/etc/rc.conf
 cp -a $TGT ${TGT}-save-$$
 
-ITEMS="apache24_enable
-php_fpm_enable
+# (Postfix on every host; the others by the parts this host has)
+ITEMS="postfix_enable"
+if has_part web; then
+  ITEMS="$ITEMS
+apache24_enable
+php_fpm_enable"
+fi
+if has_part scan; then
+  ITEMS="$ITEMS
 maiad_enable
 clamav_clamd_enable
-clamav_freshclam_enable
-postfix_enable"
+clamav_freshclam_enable"
+fi
 # the database server, when it was installed here
 [ "$DB_INST" -eq 1 ] && ITEMS="$ITEMS
 mysql_enable"
@@ -332,12 +358,14 @@ maia    unix    -       -       n       -       2       lmtp
 fi
 
 stage "Starting the services"
+if has_part scan; then
 # each that is set to start: restarted if it runs already, else started (a
 # restart would first try to stop it, and say it is not running; Postfix
 # then says "fatal: the Postfix mail system is not running"). The database
 # server's service is mysql-server, its setting mysql_enable.
 # clamd's folder for its socket, its own again where it is not (installer-lib.sh)
 clamd_socket_folder /usr/local/etc/clamd.conf
+fi
 for i in apache24 php_fpm postfix maiad clamav_clamd clamav_freshclam mysql-server
 do
     case "$i" in
@@ -362,8 +390,10 @@ if grep -q -i '^clamav_clamd_enable="*yes' /etc/rc.conf && ! service clamav_clam
         warn "ClamAV has no signatures yet: run freshclam, then service clamav_clamd start"
     fi
 fi
+if has_part web; then
 # the web interface, fetched once from here (web-packages.sh)
 apache_answers
+fi
 
 ok "stage 2 complete"
 
@@ -372,6 +402,9 @@ host=$(tmpl HOST)
 
 stage "The install is done. What to do next:"
 
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
 # where filtered mail goes, and how a domain is added (installer-lib.sh)
 maia_routing_summary
 
@@ -407,4 +440,7 @@ echo
 echo    "You will also need to set up cron jobs to maintain your system"
 echo    "See docs/cronjob.txt for more info"
 echo
+else
+next_steps_subset "/usr/local/share/maia-mailguard/scripts/configtest.pl"
+fi
 
