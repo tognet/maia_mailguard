@@ -14,8 +14,9 @@ name: linux-installers
 # installers/debian-13.sh with its database on a PostgreSQL server
 # (MAIA_TEST_DB=pgsql); and some of Maia's parts on a host, with
 # tests/parts-and-test.sh: debian-13-web and rocky-10-web install the web
-# interface alone, debian-13-mx-scan and rocky-10-mx-scan the mail server
-# with its scanner, and any other system does when its installer changed.
+# interface alone, -web-cron the web interface with the maintenance jobs,
+# -mx-scan the mail server with its scanner, and any other system does
+# when its installer changed.
 # Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
 # sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
 # leaves Postfix's routing as it was, with an installer.tmpl that has none of
@@ -92,8 +93,8 @@ on:
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
           centos-10 debian-12 debian-13 debian-13-pgsql fedora-44
           fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras; any
-          of them with -web or -mx-scan for some of Maia's parts, such as
-          rocky-10-web), and upgrade for the upgrade test; or all
+          of them with -web, -web-cron or -mx-scan for some of Maia's parts,
+          such as rocky-10-web), and upgrade for the upgrade test; or all
         type: string
         default: 'all'
 
@@ -129,13 +130,13 @@ jobs:
           # alone, and the mail server with its scanner, on Debian 13 and
           # Rocky Linux 10; on another system when its own installer changed,
           # or when asked for by name (rocky-9-web, arch-mx-scan...)
-          parts="debian-13-web debian-13-mx-scan rocky-10-web rocky-10-mx-scan"
+          parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
           all="$systems debian-13-pgsql $parts"
           # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
           # debian-13-pgsql debian-13.sh (against PostgreSQL), rocky-10-web
           # rocky-10.sh
           installer_of() {
-            _i=${1%-pgsql}; _i=${_i%-web}; _i=${_i%-mx-scan}
+            _i=${1%-pgsql}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
             case "$_i" in fedora-*) echo fedora ;; *) echo "$_i" ;; esac
           }
           upgrade=false
@@ -154,7 +155,7 @@ jobs:
                   list="$list fedora-44 fedora-45"
                   continue
                 fi
-                _system=${installer%-web}; _system=${_system%-mx-scan}
+                _system=${installer%-web-cron}; _system=${_system%-web}; _system=${_system%-mx-scan}
                 case " $all " in
                   *" $installer "*) list="$list $installer" ;;
                   *)
@@ -190,7 +191,7 @@ jobs:
               [ "$system" = fedora-44 ] && continue
               file=$(installer_of "$system")
               if echo "$changed" | grep -q -x -e "installers/$file.sh" -e "linux/packages/$file.sh"; then
-                for target in "$system-web" "$system-mx-scan"; do
+                for target in "$system-web" "$system-web-cron" "$system-mx-scan"; do
                   case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
                 done
               fi
@@ -235,7 +236,7 @@ jobs:
       - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
           system="${{ matrix.installer }}"
-          system=${system%-web}; system=${system%-mx-scan}
+          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}
           case "$system" in
             almalinux-9)  image=almalinux:9 ;;
             almalinux-10) image=almalinux:10 ;;
@@ -275,9 +276,9 @@ jobs:
           echo "installers/$installer.sh, database: $db, filtered mail: $delivery"
           case "${{ matrix.installer }}" in
             # some of Maia's parts: tests/parts-and-test.sh
-            *-web|*-mx-scan)
+            *-web|*-web-cron|*-mx-scan)
               target="${{ matrix.installer }}"
-              case "$target" in *-web) what=web ;; *) what=mx-scan ;; esac
+              case "$target" in *-web-cron) what=web-cron ;; *-web) what=web ;; *) what=mx-scan ;; esac
               installer=${target%-$what}
               case "$installer" in fedora-*) installer=fedora ;; esac
               docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"

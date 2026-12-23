@@ -3,15 +3,21 @@
 # (PARTS in installer.tmpl; docs/installer-questions.txt), and checks the
 # result:
 #
-#   sh tests/parts-and-test.sh INSTALLER mx-scan|web
+#   sh tests/parts-and-test.sh INSTALLER mx-scan|web|web-cron
 #
 #   mx-scan  the mail server and its scanner, with no web interface: maiad
 #            runs, Postfix hands it mail, a GTUBE message sent through port
 #            25 ends in the spam quarantine, and nothing of the web
 #            interface is here
+#            interface is here; cron runs sa-update, and restarts maiad
+#            after it, and none of the maintenance jobs
 #   web      the web interface alone: the login page and configtest.php
 #            work, there is no maiad, and Postfix sends mail without a
 #            content_filter, listening on this host only
+#   web-cron the web interface with the maintenance jobs: the same, with
+#            Maia's account, its scripts and what they need, and no maiad;
+#            the five jobs are in the account's crontab, sa-update in
+#            root's, and each job runs as cron runs it
 #
 # Then it runs the installer again, which upgrades what is here: nothing
 # changes, and the part that is not here is shown as not here.
@@ -21,9 +27,10 @@
 #
 # A host with some of the parts has its database on another server. The
 # test installs a database server here first, as that server would be, with
-# a database for Maia: empty for the mail server and scanner, whose install
-# loads Maia's tables (DB_LOAD_TABLES=yes); with Maia's tables for the web
-# interface, as on a database server that mail servers use already.
+# a database for Maia: empty for a host that has Maia's scripts (the mail
+# server and scanner, or the maintenance jobs), whose install loads Maia's
+# tables (DB_LOAD_TABLES=yes); with Maia's tables for the web interface
+# alone, as on a database server that mail servers use already.
 #
 # For a fresh system that is thrown away afterwards: the containers of the
 # "linux-installers" workflow, the virtual machines of the BSDs'.
@@ -45,13 +52,14 @@ wait_until() {
     return 1
 }
 
-installer=${1:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web}
-what=${2:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web}
+installer=${1:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web|web-cron}
+what=${2:?usage: sh tests/parts-and-test.sh installers/NAME.sh mx-scan|web|web-cron}
 [ -f "$installer" ] || { echo "there is no $installer: run this from the top of the source tree" >&2; exit 2; }
 case "$what" in
 mx-scan) parts="mx scan" ;;
 web) parts="web" ;;
-*) echo "the parts are mx-scan or web, not $what" >&2; exit 2 ;;
+web-cron) parts="web cron" ;;
+*) echo "the parts are mx-scan, web or web-cron, not $what" >&2; exit 2 ;;
 esac
 case "$(head -n 1 "$installer")" in *bash*) run=bash ;; *) run=sh ;; esac
 export MAIA_COMPOSER_REQUIRED=1
@@ -73,11 +81,13 @@ FreeBSD)
     scripts=/usr/local/share/maia-mailguard/scripts; acct=vscan; www=www
     pf_master=/usr/local/etc/postfix/master.cf
     add_tester() { pw useradd tester -m -s /usr/sbin/nologin; }
+    as_acct() { su -m "$acct" -c "$1"; }
     ;;
 OpenBSD)
     platform="openbsd-$(uname -r)"
     web=/var/www/maia; acct=_maia; www=www; nologin=/sbin/nologin
     add_tester() { useradd -m -s /sbin/nologin tester; }
+    as_acct() { su -s /bin/sh "$acct" -c "$1"; }
     ;;
 NetBSD)
     PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH; export PATH
@@ -86,6 +96,7 @@ NetBSD)
     pc="/usr/pkg/sbin/postconf -c /usr/pkg/etc/postfix"
     pf_master=/usr/pkg/etc/postfix/master.cf
     add_tester() { useradd -m -s /sbin/nologin tester; }
+    as_acct() { su -m "$acct" -c "$1"; }
     ;;
 *)
     platform=$(basename "$installer" .sh)
@@ -93,6 +104,7 @@ NetBSD)
     elif command -v pacman >/dev/null 2>&1; then www=http
     else www=apache; fi
     add_tester() { useradd -m -s "$nologin" tester; }
+    as_acct() { su -s /bin/sh "$acct" -c "$1"; }
     ;;
 esac
 
@@ -205,15 +217,56 @@ sed -n '/The install is done/,$p' /tmp/parts-install.log | cut -c1-200
     || fail "the database $dbname has not got Maia's tables"
 
 # --------------------------------------------------------------- what is here
+# the crontabs: Maia's five jobs in its account's, on the host that has the
+# maintenance jobs; sa-update in root's where SpamAssassin's rules are
+jobs_in() {
+    crontab -u "$1" -l 2>/dev/null | grep -c -E "^[0-9][0-9,* ]*[[:space:]]$scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$"
+}
 note "what is here"
-if [ "$what" = web ]; then
+if [ "$what" != mx-scan ]; then
     got=$(ls -l "$web/config.php" 2>&1 | awk '{print $1, $3 ":" $4}')
     [ "$got" = "-rw-r----- root:$www" ] && ok "config.php is root:$www, mode 640" \
         || fail "config.php is '$got', not '-rw-r----- root:$www'"
     listens 10024 && fail "something answers on maiad's port, 10024" || ok "no maiad answers on port 10024"
-    [ ! -e /usr/local/sbin/maiad ] && [ ! -e "$conf/maiad.conf" ] && ! id "$acct" >/dev/null 2>&1 \
-        && ok "there is no maiad, no maiad.conf and no $acct account" \
-        || fail "maiad, maiad.conf or the $acct account is here"
+    if [ "$what" = web ]; then
+        [ ! -e /usr/local/sbin/maiad ] && [ ! -e "$conf/maiad.conf" ] && ! id "$acct" >/dev/null 2>&1 \
+            && ok "there is no maiad, no maiad.conf and no $acct account" \
+            || fail "maiad, maiad.conf or the $acct account is here"
+        [ "$(jobs_in root)" = 0 ] && ! crontab -u root -l 2>/dev/null | grep -q sa-update \
+            && ok "cron runs nothing of Maia's here" || fail "root's crontab has jobs of Maia's"
+    else
+        [ ! -e /usr/local/sbin/maiad ] && [ ! -e "$conf/maiad.conf" ] \
+            && ok "there is no maiad and no maiad.conf" || fail "maiad or maiad.conf is here"
+        id "$acct" >/dev/null 2>&1 && [ -x "$scripts/process-quarantine.pl" ] && [ -f "$conf/maia.conf" ] \
+            && ok "the $acct account, Maia's scripts and maia.conf are here" \
+            || fail "the $acct account, Maia's scripts or maia.conf is not here"
+        ct=$(crontab -u "$acct" -l 2>/dev/null)
+        if [ "$(jobs_in "$acct")" = 5 ] && printf '%s\n' "$ct" | grep -q '^# begin_maia_cron$' \
+                && printf '%s\n' "$ct" | grep -q "^#9 21 \* \* 1[[:space:]]$scripts/send-quarantine-reminders.pl"; then
+            ok "the crontab of $acct has Maia's five jobs, and the weekly reminder commented out"
+        else
+            fail "the crontab of $acct does not have Maia's jobs as the installer sets them up:"
+            printf '%s\n' "$ct" | sed 's/^/  /'
+        fi
+        rt=$(crontab -u root -l 2>/dev/null)
+        printf '%s\n' "$rt" | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null$' \
+            && ok "root's crontab runs sa-update each night, with no maiad to restart" \
+            || { fail "root's crontab does not run sa-update so:"; printf '%s\n' "$rt" | sed 's/^/  /'; }
+        grep -q "cron runs Maia's maintenance jobs, from the crontab of" /tmp/parts-install.log \
+            && grep -q 'This host runs them: the' /tmp/parts-install.log \
+            && ok "the installer says so, where it sets them up and at its end" \
+            || fail "the installer does not say that it set the maintenance jobs up"
+        # each job once, as cron runs it: as the account, with the crontab's PATH
+        cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+        for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
+            if as_acct "PATH=$cron_path $scripts/$job.pl" >"/tmp/parts-cron-$job.log" 2>&1; then
+                ok "$job.pl runs as $acct, as cron runs it"
+            else
+                fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/parts-cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+            fi
+            grep -v '^[[:space:]]*$' "/tmp/parts-cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+        done
+    fi
     [ -z "$($pc -h content_filter)" ] && ok "Postfix has no content_filter" \
         || fail "Postfix hands mail to $($pc -h content_filter)"
     [ "$($pc -h inet_interfaces)" = loopback-only ] && ok "Postfix listens on this host only" \
@@ -268,6 +321,13 @@ else
     got=$($pc -h content_filter)
     [ "$got" = "maia:[127.0.0.1]:10024" ] && ok "Postfix hands mail to maiad" \
         || fail "Postfix's content_filter is '$got'"
+    [ "$(jobs_in "$acct")" = 0 ] && ! crontab -u "$acct" -l 2>/dev/null | grep -q begin_maia_cron \
+        && grep -q 'no maintenance jobs are set up here' /tmp/parts-install.log \
+        && ok "none of the maintenance jobs are set up here, and the installer says so" \
+        || fail "the maintenance jobs are in the crontab of $acct, or the installer does not say they are not"
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null && .*maiad' \
+        && ok "root's crontab runs sa-update each night, and restarts maiad when it fetched new rules" \
+        || { fail "root's crontab does not run sa-update so:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
     # (what it finds that is not OK is checked with the warnings, below)
     "$scripts/configtest.pl" >/tmp/parts-configtest.log 2>&1
     echo "configtest.pl: status $?, $(grep -c -e ': OK' -e 'PASSED' /tmp/parts-configtest.log) rows OK or PASSED"
@@ -309,7 +369,11 @@ MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade.log
 status=$?
 sed -n '/What this host does/,/^$/p;/The upgrade is done/,$p' /tmp/parts-upgrade.log | cut -c1-200
 [ "$status" = 0 ] && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $status"; tail -n 30 /tmp/parts-upgrade.log; }
-if [ "$what" = web ]; then
+if [ "$what" != mx-scan ]; then
+    if [ "$what" = web-cron ]; then
+        grep -q -E '^  cron +in use' /tmp/parts-upgrade.log && ok "the maintenance jobs are shown as in use" \
+            || fail "the upgrade does not show the maintenance jobs as in use"
+    fi
     grep -q -E '^  scan +not here' /tmp/parts-upgrade.log && grep -q -E '^  web +in use' /tmp/parts-upgrade.log \
         && ok "the scanner is shown as not here, the web interface as in use" \
         || fail "the upgrade does not show the scanner as not here and the web interface as in use"
@@ -334,7 +398,7 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
-if [ "$what" = web ]; then
+if [ "$what" != mx-scan ]; then
     note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
     $pc -e 'content_filter=maia:[127.0.0.1]:10024'
     MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade-filter.log 2>&1

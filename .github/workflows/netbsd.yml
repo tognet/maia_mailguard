@@ -172,7 +172,8 @@ jobs:
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   # A host with some of Maia's parts (PARTS in installer.tmpl): the web
-  # interface alone, and the mail server with its scanner, each on a fresh
+  # interface with the maintenance jobs, and the mail server with its
+  # scanner, each on a fresh
   # NetBSD 11.1 with its database on a server of the test's:
   # tests/parts-and-test.sh
   parts:
@@ -184,7 +185,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [web, mx-scan]
+        # (the web interface alone is the web-cron host's, without Maia's
+        # account and scripts: Linux and FreeBSD test that)
+        what: [web-cron, mx-scan]
     steps:
       - uses: actions/checkout@v5
 
