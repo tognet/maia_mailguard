@@ -218,12 +218,29 @@ markers_there() {
 }
 
 note "1. without --fresh, the installer upgrades"
+# Arch: a Perl module the installer builds from CPAN, gone missing. The
+# upgrade builds it again with cpanm, which Arch keeps in
+# /usr/bin/vendor_perl, where only a login shell's PATH looks, and this
+# shell's does not.
+forks_pm=
+if [ "$installer" = arch ]; then
+    forks_pm=$(perl -e 'for (@INC) { if (-f "$_/forks.pm") { print "$_/forks.pm"; last } }')
+    case ":$PATH:" in
+    *:/usr/bin/vendor_perl:*) echo "skip - the upgrade's own PATH for cpanm: this shell has /usr/bin/vendor_perl in its PATH"; forks_pm= ;;
+    esac
+    [ -z "$forks_pm" ] || rm -f "$forks_pm"
+fi
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
     fail "the upgrade stopped with status $?"
     tail -n 30 /tmp/upgrade.log
+fi
+if [ -n "$forks_pm" ]; then
+    [ -f "$forks_pm" ] && ! grep -q 'cpanm: command not found' /tmp/upgrade.log \
+        && ok "Arch: the upgrade built the Perl module that was missing (forks), with cpanm from /usr/bin/vendor_perl" \
+        || { fail "Arch: the upgrade did not build the missing Perl module forks:"; grep -n -i -e cpanm -e forks /tmp/upgrade.log | head -n 20; }
 fi
 grep -q 'run this installer with --fresh' /tmp/upgrade.log && grep -q 'The upgrade is done' /tmp/upgrade.log \
     && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --fresh"
