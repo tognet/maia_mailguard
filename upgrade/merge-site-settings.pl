@@ -13,8 +13,9 @@
 # placeholder in it (__DBHOST__ and the like, or example.com in the web
 # interface's address). It is replaced by the line in CURRENT that assigns
 # the same variable, when CURRENT has exactly one such line that is not a
-# comment; otherwise it is left as it is. So is $pid_dir, which the
-# installer sets on a host that has Maia's scripts and no maiad.
+# comment; otherwise it is left as it is. So are $pid_dir, which the
+# installer sets on a host that has Maia's scripts and no maiad, and
+# $sa_learn, which Arch's sets.
 use strict;
 use warnings;
 
@@ -41,8 +42,9 @@ sub assigned {
 
 # Settings without a placeholder that the installer sets for a host all the
 # same: $pid_dir, the scripts' lock folder, on a host that has Maia's
-# scripts and no maiad (scripts_lock_folder, in installer-lib.sh).
-my %installer_sets = ('$pid_dir' => 1);
+# scripts and no maiad (scripts_lock_folder, in installer-lib.sh); and
+# $sa_learn, where sa-learn is, which Arch's installer sets.
+my %installer_sets = ('$pid_dir' => 1, '$sa_learn' => 1);
 
 my %site;
 foreach my $line (read_lines($current)) {
