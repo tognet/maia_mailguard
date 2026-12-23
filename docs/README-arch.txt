@@ -212,8 +212,9 @@ made in httpd.conf and php.ini themselves, by patches; the upgrade does
 not move them. After a pacman upgrade, look there for httpd.conf.pacnew
 and php.ini.pacnew, and merge what changed.
 
-The installer does not load SpamAssassin's rules into Maia's database: run
-load-sa-rules.pl once, and from cron afterwards (docs/cronjob.txt).
+The installer does not load SpamAssassin's rules into Maia's database
+itself: its cron job runs load-sa-rules.pl each night (docs/cronjob.txt).
+Run it once by hand, as the maia account, to have them there at once.
 
 
 Afterwards
@@ -231,7 +232,16 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab for the maia account (crontab -u maia -e).
-Arch has no cron by default: install cronie and enable it
-(systemctl enable --now cronie), or use systemd timers.
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. They run on one host only.
+On the host that has the maintenance jobs (the one with everything, or
+the one the installer's questions were told runs them), the installer
+sets them up: Maia's scripts in the crontab of the maia account
+(crontab -u maia -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
+move the jobs to another host later, run sh upgrade/maia-upgrade.sh --cron
+there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
+each does.
+Arch has no cron by default: the installer installs cronie and enables it.

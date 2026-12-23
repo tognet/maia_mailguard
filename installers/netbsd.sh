@@ -99,15 +99,21 @@ pkgin_all perl || { fail "Perl could not be installed"; exit 1; }
 stage "Writing the configuration"
 process-changes.sh || exit 1
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
-# The scanner's packages, ClamAV, Maia's account, maiad and its scripts
-if has_part scan; then
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin; the scanner's other packages (scanner-packages.sh)
+if wants_scripts; then
 . ./netbsd/scripts/scanner-packages.sh
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 
+fi
+
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV
+if has_part scan; then
 stage "Setting up ClamAV"
 # clamd's socket is in its own folder, /var/clamav, readable by the clamav
 # group; the _maia account is in that group to reach it.
@@ -135,34 +141,56 @@ fi
 rc_script clamd
 rc_script freshclamd
 
+fi
+
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the _maia account, maiad and its scripts"
 install -d -m 755 /var/lib/maia
 grep -q '^_maia:' /etc/group || groupadd _maia
 if ! id _maia >/dev/null 2>&1; then
-  useradd -g _maia -G clamav -d /var/lib/maia -s /sbin/nologin \
+  useradd -g _maia -d /var/lib/maia -s /sbin/nologin \
     -c "Maia Mailguard" _maia
 fi
+# (in ClamAV's group, on a host with the scanner: clamd reads what maiad
+# unpacks)
+if has_part scan; then
 id -Gn _maia | tr ' ' '\n' | grep -q -x clamav || usermod -G clamav _maia
+fi
 install -d -o _maia -g _maia -m 755 /var/lib/maia \
   /var/lib/maia/scripts /var/lib/maia/templates /var/log/maia
 # what maiad unpacks is scanned there by clamd, in the clamav group
+if has_part scan; then
 install -d -o _maia -g clamav -m 2775 /var/lib/maia/tmp
+fi
+if has_part scan; then
 # maiad is started as root: root's, in a folder only root can change
 # (docs/maiad-install-path.txt), with a link at its old Linux place
 install -d -o root -g wheel -m 755 /usr/local /usr/local/sbin
 install -o root -g wheel -m 755 linux/maiad /usr/local/sbin/maiad
 pkgsrc-perl.sh /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
+fi
 cp -R linux/maia_scripts/. /var/lib/maia/scripts/
 pkgsrc-perl.sh /var/lib/maia/scripts/*
 cp -R maia_templates/. /var/lib/maia/templates/
 chown -R _maia:_maia /var/lib/maia/scripts /var/lib/maia/templates
 install -d -o root -g wheel -m 755 /etc/maia
 # they hold the database password: root's, readable by _maia
-install -o root -g _maia -m 640 maia.conf maiad.conf /etc/maia/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/lib/maia/run _maia
+install -o root -g _maia -m 640 maia.conf /etc/maia/
+if has_part scan; then
+install -o root -g _maia -m 640 maiad.conf /etc/maia/
 install -o root -g wheel -m 555 netbsd/etc/maiad.rc /etc/rc.d/maiad
 rc_conf maiad YES
 ok "maiad is in /usr/local/sbin, its scripts and templates in /var/lib/maia"
+else
+ok "Maia's scripts and templates are in /var/lib/maia"
+fi
 fi
 
 # mysql_root: the MariaDB client, as root
@@ -215,10 +243,10 @@ SQL
   db_packet_check mysql_root
 fi
 
-# For a host with the mail server and its scanner (PARTS in installer.tmpl;
-# has_part, installer-lib.sh):
-# The SpamAssassin rules
-if has_part scan; then
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
+if wants_scripts; then
 stage "Fetching the SpamAssassin rules"
 cp files/*.cf /usr/pkg/etc/spamassassin/
 # sa-update: 0 updated, 1 nothing newer, anything else failed
@@ -419,6 +447,12 @@ if has_part web; then
 /etc/rc.d/apache restart || fail "Apache did not start: httpd -t checks its configuration"
 fi
 
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
+
 stage "The install is done. What to do next:"
 
 # (for a host with the mail server, its scanner and the web interface: one
@@ -445,8 +479,8 @@ echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
 fi
 echo
-echo "Cron jobs keep the quarantine and the statistics up to date: see"
-echo "docs/cronjob.txt (on NetBSD, crontab -u _maia -e)."
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
 else
 next_steps_subset "su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 fi

@@ -298,7 +298,8 @@ db_schema() {
 # questions write: frontend/questions.sh, docs/installer-questions.txt). An
 # installer.tmpl without the line, written by hand, is for the host the
 # installers always set up: the mail server, the scanner and the web
-# interface, with the database when it has DB_INSTALL.
+# interface, with the database, and the maintenance jobs, when it has
+# DB_INSTALL.
 has_part() {
   if grep -q '^PARTS=' installer.tmpl 2>/dev/null; then
     case " $(tmpl PARTS) " in
@@ -308,7 +309,9 @@ has_part() {
   fi
   case "$1" in
   mx|scan|web) return 0 ;;
-  database) grep -q -x DB_INSTALL installer.tmpl 2>/dev/null ;;
+  # (the maintenance jobs: where everything is on this host, the database
+  # too; one that shares a database server may be one of several)
+  database|cron) grep -q -x DB_INSTALL installer.tmpl 2>/dev/null ;;
   *) return 1 ;;
   esac
 }
@@ -869,6 +872,259 @@ mailboxes_summary() {
   echo
 }
 
+# The cron jobs that keep Maia up to date, which the installers set up
+# (docs/cronjob.txt), by the parts a host has (has_part):
+#
+# - The maintenance jobs, on the one host that has the part cron, in the
+#   crontab of Maia's own account: each hour process-quarantine.pl (what
+#   users have confirmed: Bayes training, spam reports) and
+#   stats-snapshot.pl; each night expire-quarantine-cache.pl and
+#   load-sa-rules.pl; twice a day send-quarantine-digests.pl; and the weekly
+#   send-quarantine-reminders.pl, commented out. They work on the database,
+#   which every host shares: on two hosts they would do everything twice,
+#   and mail every digest twice.
+# - sa-update, each night, in root's crontab, on every host that has
+#   SpamAssassin's rules: one that scans, where maiad is restarted when it
+#   fetched new rules (maiad reads them when it starts), and the one with
+#   the maintenance jobs, whose load-sa-rules.pl reads them.
+#
+# They go between two marker lines at the crontab's end, with the lines
+# that are there kept. A crontab that runs Maia's scripts already (root's:
+# sa-update) is left as it is.
+
+# wants_scripts: whether this host gets Maia's account, its scripts and what
+# they need (Perl's modules, SpamAssassin): one with the scanner, or with
+# the maintenance jobs
+wants_scripts() {
+  has_part scan || has_part cron
+}
+# scripts_lock_folder DIR ACCOUNT: on a host that has Maia's scripts and no
+# maiad, the scripts' lock files go in DIR, a folder of ACCOUNT's own, set
+# as $pid_dir in the maia.conf the installer is about to install. Their
+# usual place, /var/run/maia, is made by maiad's start, each time: with no
+# maiad nothing makes it, /var/run is emptied at boot, and every job would
+# stop with "Can't write lock file". (A lock left by a job that died is
+# found stale and removed by the next.)
+scripts_lock_folder() {
+  has_part scan && return 0
+  mkdir -p "$1" && chown "$2" "$1" && chmod 755 "$1" || return 1
+  perl -e '
+    my ($dir) = @ARGV;
+    local $/;
+    open(my $in, "<", "maia.conf") or die "maia.conf: $!\n";
+    my $text = <$in>;
+    close $in;
+    my $line = "\$pid_dir = \x27$dir/\x27;";
+    $text =~ s/^\$pid_dir\s*=.*$/$line/m
+      or $text =~ s/^(1;\s*)\z/$line\n$1/m
+      or $text .= "$line\n";
+    open(my $out, ">", "maia.conf") or die "maia.conf: $!\n";
+    print $out $text;
+    close $out or die "maia.conf: $!\n";' "$1"
+}
+
+# cron_install: for the installers: the jobs this host's parts call for
+cron_install() {
+  cron_values
+  cron_state=elsewhere
+  if has_part cron; then
+    cron_jobs_setup
+  else
+    ok "no maintenance jobs are set up here: one host only runs them, and it is not this one"
+  fi
+  if has_part scan; then
+    cron_rules_setup restart
+  elif has_part cron; then
+    cron_rules_setup
+  fi
+  return 0
+}
+
+# cron_values: Maia's account, its scripts and the PATH its jobs need on this
+# system, and what restarts a maiad that runs: cron_account, cron_scripts,
+# cron_path, cron_restart
+cron_values() {
+  cron_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  case "$(uname -s)" in
+  FreeBSD)
+    cron_account=vscan; cron_scripts=/usr/local/share/maia-mailguard/scripts
+    cron_restart="/usr/sbin/service maiad status > /dev/null 2>&1 && /usr/sbin/service maiad restart > /dev/null"
+    ;;
+  OpenBSD)
+    cron_account=_maia; cron_scripts=/var/lib/maia/scripts
+    cron_restart="/usr/sbin/rcctl check maiad > /dev/null 2>&1 && /usr/sbin/rcctl restart maiad > /dev/null"
+    ;;
+  NetBSD)
+    cron_account=_maia; cron_scripts=/var/lib/maia/scripts
+    cron_path=/usr/pkg/sbin:/usr/pkg/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    cron_restart="/etc/rc.d/maiad status > /dev/null 2>&1 && /etc/rc.d/maiad restart > /dev/null"
+    ;;
+  *)
+    cron_account=maia; cron_scripts=/var/lib/maia/scripts
+    # (Arch keeps the programs of its Perl packages there)
+    [ -d /usr/bin/vendor_perl ] && cron_path=$cron_path:/usr/bin/site_perl:/usr/bin/vendor_perl
+    cron_restart="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl) try-restart maiad"
+    ;;
+  esac
+}
+# cron_program: cron is here, installed where a Linux system comes without
+# it (a container image, Arch), and set to run
+cron_program() {
+  if ! command -v crontab >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -q cron >/tmp/maia-cron-install.log 2>&1
+    elif command -v dnf >/dev/null 2>&1; then
+      dnf install -y -q cronie >/tmp/maia-cron-install.log 2>&1
+    elif command -v yum >/dev/null 2>&1; then
+      yum install -y -q cronie >/tmp/maia-cron-install.log 2>&1
+    elif command -v pacman >/dev/null 2>&1; then
+      pacman -S --noconfirm --needed cronie >/tmp/maia-cron-install.log 2>&1
+    fi
+  fi
+  command -v crontab >/dev/null 2>&1 || return 1
+  if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
+    for _s in cron crond cronie; do
+      if systemctl cat "$_s.service" >/dev/null 2>&1; then
+        systemctl enable --now "$_s.service" >/dev/null 2>&1 \
+          || warn "cron ($_s.service) could not be set to run: systemctl enable --now $_s"
+        break
+      fi
+    done
+  fi
+  return 0
+}
+# cron_lines ACCOUNT: the lines of ACCOUNT's crontab, without the header
+# some systems' crontab -l shows; nothing where it has none
+cron_lines() {
+  crontab -u "$1" -l 2>/dev/null \
+    | sed -e '/^# DO NOT EDIT THIS FILE/d' -e '/^# (.* installed on /d' -e '/^# (Cron version/d'
+  return 0
+}
+# cron_block: the lines for the crontab of Maia's account
+cron_block() {
+  cat <<CRON
+# begin_maia_cron
+# Maia Mailguard's jobs, set up by its installer (docs/cronjob.txt). The
+# PATH is for them: lines of your own go above this block.
+PATH=$cron_path
+3 * * * *	$cron_scripts/process-quarantine.pl > /dev/null
+2 * * * *	$cron_scripts/stats-snapshot.pl > /dev/null
+7 23 * * *	$cron_scripts/expire-quarantine-cache.pl > /dev/null
+33 3 * * *	$cron_scripts/load-sa-rules.pl > /dev/null
+5 11,17 * * *	$cron_scripts/send-quarantine-digests.pl > /dev/null
+# the weekly reminder of what waits in a user's quarantine: without the #
+# in front, it is sent
+#9 21 * * 1	$cron_scripts/send-quarantine-reminders.pl > /dev/null
+# end_maia_cron
+CRON
+}
+# cron_jobs_setup [ACCOUNT SCRIPTS]: the maintenance jobs, in the crontab of
+# this system's account for Maia, for its scripts folder, or of those given
+# (the upgrade's, from the host's own configuration). cron_state says what
+# it did, for cron_summary: added, kept (they were there), or none (it
+# could not)
+cron_jobs_setup() {
+  [ -n "${cron_account:-}" ] || cron_values
+  [ -n "${1:-}" ] && cron_account=$1
+  [ -n "${2:-}" ] && cron_scripts=$2
+  cron_state=none
+  if ! cron_program; then
+    warn "cron is not installed here: Maia's maintenance jobs are not set up. docs/cronjob.txt"
+    warn "has them, for the crontab of the account $cron_account"
+    return 1
+  fi
+  _ct=/tmp/maia-crontab.$$
+  cron_lines "$cron_account" >"$_ct.old"
+  if grep -q -e "^[^#]*$cron_scripts/" -e '^# begin_maia_cron' "$_ct.old"; then
+    ok "cron runs Maia's scripts already, from the crontab of $cron_account: left as it is"
+    cron_state=kept
+  else
+    { cat "$_ct.old"; cron_block; } >"$_ct"
+    if crontab -u "$cron_account" "$_ct"; then
+      ok "cron runs Maia's maintenance jobs, from the crontab of $cron_account (crontab -u $cron_account -l)"
+      cron_state=added
+    else
+      warn "the crontab of $cron_account could not be written: Maia's maintenance jobs are"
+      warn "not set up. docs/cronjob.txt has them"
+    fi
+  fi
+  rm -f "$_ct" "$_ct.old"
+  [ "$cron_state" != none ]
+}
+# cron_rules_setup [restart]: sa-update each night, in root's crontab; with
+# restart, on a host that scans, a maiad that runs is restarted when it
+# fetched new rules. cron_rules says what it did: added, kept, or none
+cron_rules_setup() {
+  [ -n "${cron_account:-}" ] || cron_values
+  cron_rules=none
+  if ! cron_program; then
+    warn "cron is not installed here: no cron job updates SpamAssassin's rules (sa-update)"
+    return 1
+  fi
+  _ct=/tmp/maia-crontab.$$
+  _sau=$(PATH=$cron_path:$PATH command -v sa-update 2>/dev/null)
+  cron_lines root >"$_ct.old"
+  if [ -z "$_sau" ]; then
+    warn "sa-update was not found: no cron job updates SpamAssassin's rules"
+  elif grep -q '^[^#]*sa-update' "$_ct.old"; then
+    ok "cron runs sa-update already, from root's crontab: left as it is"
+    cron_rules=kept
+  else
+    {
+      cat "$_ct.old"
+      echo "# begin_maia_cron"
+      echo "# SpamAssassin's rules, updated each night: set up by Maia Mailguard's"
+      echo "# installer (docs/cronjob.txt)"
+      if [ "${1:-}" = restart ]; then
+        echo "# (sa-update's status is 0 when it fetched new rules: maiad, which"
+        echo "# reads them when it starts, is restarted then, if it runs)"
+        echo "3 3 * * *	$_sau > /dev/null && $cron_restart"
+      else
+        echo "3 3 * * *	$_sau > /dev/null"
+      fi
+      echo "# end_maia_cron"
+    } >"$_ct"
+    if crontab -u root "$_ct"; then
+      ok "cron runs sa-update each night, from root's crontab"
+      cron_rules=added
+    else
+      warn "root's crontab could not be written: no cron job updates SpamAssassin's rules"
+    fi
+  fi
+  rm -f "$_ct" "$_ct.old"
+  [ "$cron_rules" != none ]
+}
+# cron_summary: for the installers' closing text, what cron_install did
+cron_summary() {
+  case "${cron_state:-none}" in
+  added)
+    echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+    echo "date, and send users the digest of their quarantine. This host runs them: the"
+    echo "installer put them in the crontab of $cron_account (crontab -u $cron_account -l)."
+    echo "The weekly reminder mail is there too, commented out. No other host of this"
+    echo "Maia Mailguard may run them as well. See docs/cronjob.txt."
+    ;;
+  kept)
+    echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+    echo "date. This host runs them: the crontab of $cron_account ran Maia's scripts"
+    echo "already, and is as it was (crontab -u $cron_account -l). See docs/cronjob.txt."
+    ;;
+  elsewhere)
+    echo "The maintenance jobs, which keep the quarantine, the rules and the statistics"
+    echo "up to date, run on one host of a Maia Mailguard only, and not on this one:"
+    echo "none were set up here. To move them here later, see docs/cronjob.txt."
+    ;;
+  *)
+    echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+    echo "date: they could not be set up here. docs/cronjob.txt has them."
+    ;;
+  esac
+  case "${cron_rules:-}" in
+  added) echo "sa-update runs each night, from root's crontab, for SpamAssassin's rules." ;;
+  kept) echo "sa-update ran from root's crontab already, which is as it was." ;;
+  esac
+}
+
 # maia_routing_summary: where filtered mail goes, for the end of the install
 maia_routing_summary() {
   case "$(delivery)" in
@@ -933,7 +1189,7 @@ next_steps_subset() {
     echo "  http://$_web/maia/login.php?super=register"
   fi
   echo
-  echo "The maintenance jobs run on one host only: docs/cronjob.txt has them."
+  cron_summary
   echo
 }
 

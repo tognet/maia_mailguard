@@ -236,8 +236,10 @@ DB_INSTALL, a line by itself, installs MariaDB here and creates the
 database. Leave it out when the database is on another server.
 PARTS, which the installer's questions write, names the parts on this
 host: PARTS=mx scan installs the mail server and its scanner without the
-web interface, PARTS=web the web interface alone (see
-installer-questions.txt). It can be left out, for a host with all three.
+web interface, PARTS=web the web interface alone, and cron with either
+adds the maintenance jobs, which one host only runs (see
+installer-questions.txt). It can be left out, for a host with all three,
+which gets the maintenance jobs too when it has DB_INSTALL.
 ROOTPASS, if MariaDB's root account has a password, gives it.
 
 DELIVERY says where filtered mail goes: local, to mailboxes on this host,
@@ -301,6 +303,15 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab; on OpenBSD the account is _maia
-(crontab -u _maia -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. They run on one host only.
+On the host that has the maintenance jobs (the one with everything, or
+the one the installer's questions were told runs them), the installer
+sets them up: Maia's scripts in the crontab of the _maia account
+(crontab -u _maia -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
+move the jobs to another host later, run sh upgrade/maia-upgrade.sh --cron
+there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
+each does.
