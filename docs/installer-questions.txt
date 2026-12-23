@@ -127,7 +127,15 @@ Menus, or plain text
 --------------------
 
 The questions come as menus when the system has a program for them:
-bsddialog, which FreeBSD has in its base system, whiptail, or dialog.
+bsddialog, which FreeBSD has in its base system, whiptail, or dialog. On
+NetBSD it is the Perl module Curses::UI (the package p5-Curses-UI), which
+the installer's own frontend/cui.pl draws the same boxes with, plainly:
+no colours, and borders of +, - and |. NetBSD's dialog draws its boxes
+with pieces of their borders missing; it is used there when Curses::UI is
+not installed and dialog is.
+
+A password is shown as a star for each character as it is typed, with
+menus and as plain text.
 
 Without one, on a terminal, the installer says so first, between lines of
 stars (and in colour, unless NO_COLOR is set), names the package that
@@ -140,13 +148,13 @@ answer; an installer that is left afterwards says that it stays.
   Fedora, RHEL and alike   dnf install newt       (whiptail is in it)
   Arch                     pacman -S libnewt      (whiptail is in it)
   OpenBSD                  pkg_add dialog
-  NetBSD                   pkgin install dialog
+  NetBSD                   pkgin install p5-Curses-UI
   FreeBSD                  bsddialog is in the base system: nothing to
                            install
 
   MAIA_INSTALL_PLAIN=1      asks as plain text, also where there are menus
-  MAIA_INSTALL_MENUS=NAME   uses that program (whiptail, dialog, bsddialog),
-                            of those that are here
+  MAIA_INSTALL_MENUS=NAME   uses that program (whiptail, dialog, bsddialog,
+                            or cui for Curses::UI), of those that are here
   MAIA_INSTALL_MENUS=none   shows the offer above on a system that has a
                             program for menus, as if it had none
 
