@@ -895,7 +895,7 @@ if [ "$legacy" = 1 ]; then
         exit 1
     fi
     legacy_find
-    [ "$what" = 1 ] || legacy_confirm
+    [ "$show_roles" = 1 ] || legacy_confirm
     [ -n "$lg_web" ] && web_left=$lg_web
     lg_user=; lg_group=; lg_pid=; lg_running_pid=
     [ -n "$lg_maiad_conf" ] && legacy_daemon_settings
