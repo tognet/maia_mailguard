@@ -147,6 +147,8 @@ answer; an installer that is left afterwards says that it stays.
   MAIA_INSTALL_PLAIN=1      asks as plain text, also where there are menus
   MAIA_INSTALL_MENUS=NAME   uses that program (whiptail, dialog, bsddialog),
                             of those that are here
+  MAIA_INSTALL_MENUS=none   shows the offer above on a system that has a
+                            program for menus, as if it had none
 
 The answers on standard input, with no terminal, are taken as plain text,
 and no menus are offered: a menu's answer is its number, and Enter alone

@@ -1832,7 +1832,12 @@ menus_offer() {
   _added=$(sh ./frontend/menus.sh)
   case $? in
   0) ;;
-  4) MAIA_INSTALL_MENUS_ADDED=$_added; export MAIA_INSTALL_MENUS_ADDED ;;
+  4)
+    MAIA_INSTALL_MENUS_ADDED=$_added; export MAIA_INSTALL_MENUS_ADDED
+    # (MAIA_INSTALL_MENUS=none, which shows the offer on a system that has
+    # menus, has done so: the questions use the program that is here now)
+    [ "${MAIA_INSTALL_MENUS:-}" = none ] && unset MAIA_INSTALL_MENUS
+    ;;
   3) MAIA_INSTALL_PLAIN=1; export MAIA_INSTALL_PLAIN ;;
   *) exit 1 ;;
   esac
