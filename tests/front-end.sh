@@ -193,6 +193,8 @@ parts_of() {
     && ok "PARTS=web cron has Maia's scripts; PARTS=web has not" \
     || fail "PARTS=web cron: $(parts_of 'PARTS=web cron\n'); PARTS=web: $(parts_of 'PARTS=web\n')"
 
+# 11. to 13. need python3, for a terminal of the test's own.
+#
 # 11. On a terminal that could show menus, with no program for them
 #     (MAIA_INSTALL_MENUS=none: as if there were none), frontend/menus.sh
 #     says so between lines of stars, in colour unless NO_COLOR is set, and
@@ -262,6 +264,132 @@ else
     MAIA_INSTALL_MENUS=none sh frontend/menus.sh </dev/null >"$work/out" 2>&1
     [ "$?" = 0 ] && [ ! -s "$work/out" ] && ok "with the answers on standard input, menus are not offered" \
         || { fail "frontend/menus.sh without a terminal:"; cat "$work/out"; }
+
+    # 11b. NetBSD, where the workflow asks for it (MAIA_TEST_MENUS_INSTALL=1,
+    #      as root, on a host to throw away): the offer answered with
+    #      install, for real. pkgin installs p5-Curses-UI, and the questions
+    #      come as menus, which 13. then tests.
+    if [ "$os" = netbsd ] && [ "${MAIA_TEST_MENUS_INSTALL:-0}" = 1 ]; then
+        if perl -MCurses::UI -e 1 2>/dev/null || /usr/pkg/bin/perl -MCurses::UI -e 1 2>/dev/null \
+            || command -v dialog >/dev/null 2>&1; then
+            echo "skip - the offer answered with install: this host has a program for menus already"
+        else
+            ON_TERMINAL_SECONDS=1200 "$python" tests/on-terminal.py "1" \
+                "MAIA_INSTALL_UNATTENDED=0 sh -c '. ./$os/scripts/installer-lib.sh; menus_offer; echo added=\${MAIA_INSTALL_MENUS_ADDED:-} plain=\${MAIA_INSTALL_PLAIN:-0}'" \
+                >"$work/out" 2>&1
+            grep -q '^added=p5-Curses-UI plain=0' "$work/out" && grep -q 'pkgin install p5-Curses-UI' "$work/out" \
+                && grep -q 'the questions come as menus' "$work/out" && /usr/pkg/bin/perl -MCurses::UI -e 1 \
+                && ok "NetBSD: the offer installs p5-Curses-UI with pkgin, and the questions come as menus" \
+                || { fail "NetBSD, the offer answered with install:"; cat -v "$work/out"; }
+        fi
+    fi
+
+    # 12. A password is shown as stars while it is typed, and nowhere as
+    #     itself: as plain text, a star for each character, of which
+    #     Backspace takes one back, and the letters an arrow key sends are no
+    #     part of it; and with every program for menus that is here.
+    #     keyed KEYS COMMAND types single keys ("|" between what is typed
+    #     together); ask-secret.sh is the question, whose answer goes to a
+    #     file.
+    keyed() { "$python" tests/on-terminal.py "keys:$1" "$2" >"$work/out" 2>&1; status=$?; }
+    cat >"$work/ask-secret.sh" <<ASK
+. ./frontend/ui.sh
+p=\$(ui_input 'The account' 'Its secret word.' '' secret) || { echo status=1; stty -a; exit 1; }
+printf %s "\$p" >'$work/typed'
+ASK
+    stars_in() { tr -c -d '*' <"$1" | wc -c | tr -d ' '; }
+    rm -f "$work/typed"
+    keyed 'pa|ss|x|\x7f|\e[A|!|\r' "MAIA_INSTALL_PLAIN=1 sh '$work/ask-secret.sh'"
+    [ "$(cat "$work/typed" 2>/dev/null)" = 'pass!' ] && [ "$(stars_in "$work/out")" = 6 ] \
+        && grep -q "$(printf '\b \b')" "$work/out" && ! grep -q -e pass -e 'ss' "$work/out" \
+        && ok "as plain text, a password is typed as stars: Backspace takes one back, an arrow key is no part of it" \
+        || { fail "a password as plain text (status $status, typed '$(cat "$work/typed" 2>&1)', $(stars_in "$work/out") stars):"; cat -v "$work/out"; }
+    keyed '\x04' "MAIA_INSTALL_PLAIN=1 sh '$work/ask-secret.sh'"
+    grep -q '^status=1' "$work/out" && grep -q -w 'icanon' "$work/out" && ! grep -q -e '-icanon' -e '-echo ' "$work/out" \
+        && ok "Ctrl-D leaves the question, and the terminal is as it was" \
+        || { fail "a password as plain text, left with Ctrl-D:"; cat -v "$work/out"; }
+    cui_perl=
+    for perl in perl /usr/pkg/bin/perl; do
+        "$perl" -MCurses::UI -e 1 2>/dev/null && { cui_perl=$perl; break; }
+    done
+    for prog in bsddialog whiptail dialog cui; do
+        case "$os:$prog" in
+        linux:bsddialog) continue ;;
+        *:cui) [ -n "$cui_perl" ] || continue ;;
+        *) command -v "$prog" >/dev/null 2>&1 || continue ;;
+        esac
+        rm -f "$work/typed"
+        keyed 'pa|ss|x|\x7f|\r' "MAIA_INSTALL_MENUS=$prog sh '$work/ask-secret.sh'"
+        [ "$(cat "$work/typed" 2>/dev/null)" = pass ] && [ "$(stars_in "$work/out")" -ge 5 ] && ! grep -q pass "$work/out" \
+            && ok "$prog shows a password as stars, and gives what was typed" \
+            || { fail "a password with $prog (status $status, typed '$(cat "$work/typed" 2>&1)', $(stars_in "$work/out") stars):"; cat -v "$work/out"; }
+    done
+
+    # 13. frontend/cui.pl, the boxes drawn with Curses::UI (NetBSD's program
+    #     for menus), where that Perl module is here: the answers and the
+    #     status of each box, the keys, and the whole of the questions.
+    if [ -z "$cui_perl" ]; then
+        echo "skip - frontend/cui.pl: the Perl module Curses::UI is not here"
+    else
+        # box KEYS ARGS: one box; its answer in $answer, its status in $status
+        box() {
+            _keys=$1
+            shift
+            rm -f "$work/answer"
+            "$python" tests/on-terminal.py "keys:$_keys" "$cui_perl frontend/cui.pl --backtitle Test $* 3>'$work/answer' 2>>'$work/perl-said'" >"$work/out" 2>&1
+            status=$?
+            answer=$(cat "$work/answer" 2>/dev/null)
+        }
+        : >"$work/perl-said"
+        menu="--title Pick --default-item two --menu 'One of three.' 12 74 3 one 'The first' two 'The second' three 'The third'"
+        box '\r' "$menu"
+        [ "$status:$answer" = 0:two ] && grep -q 'The second' "$work/out" && ! grep -q -w two "$work/out" \
+            && ok "cui.pl, a menu: Enter takes the line it opens on, and the tags are not shown" \
+            || { fail "cui.pl, a menu answered with Enter (status $status, answer '$answer'):"; cat -v "$work/out"; }
+        box 'j|\r' "$menu"; _a=$answer
+        box 'k|\r' "$menu"; _b=$answer
+        box '\e[B|\r' "$menu"; _c=$answer
+        box '\t|\r' "$menu"
+        [ "$_a:$_b:$_c:$status:$answer" = three:one:three:0:two ] \
+            && ok "cui.pl, a menu: down and up move the choice, also as an arrow key's letters; OK takes it" \
+            || fail "cui.pl, a menu's keys: down '$_a', up '$_b', the down arrow's letters '$_c', OK '$answer' (status $status)"
+        box '\t|\t|\r' "$menu"; _s=$status
+        box '\e' "$menu"
+        [ "$_s:$status:$answer" = 1:255: ] && ok "cui.pl, a menu: Cancel is status 1 and Esc 255, with no answer" \
+            || fail "cui.pl, a menu left: Cancel gave status $_s, Esc $status, answer '$answer'"
+        box '\r' "--title Name --inputbox 'A name.' 8 74 maia"; _a=$answer
+        box '_db|\r' "--title Name --inputbox 'A name.' 8 74 maia"; _b=$answer
+        box '\x15|other\r' "--title Name --inputbox 'A name.' 8 74 maia"
+        [ "$_a:$_b:$status:$answer" = maia:maia_db:0:other ] \
+            && ok "cui.pl, a field: Enter keeps what is offered, typing adds to it, Ctrl-U clears it; text that comes with its Enter is taken" \
+            || fail "cui.pl, a field: Enter '$_a', typed '$_b', cleared and pasted '$answer' (status $status)"
+        box '\r' "--title Sure --yesno 'Yes or no?' 8 74"; _a=$status
+        box '\r' "--title Sure --defaultno --yesno 'Yes or no?' 8 74"; _b=$status
+        box '\t|\r' "--title Sure --defaultno --yesno 'Yes or no?' 8 74"; _c=$status
+        box '\r' "--title Note --msgbox 'Read this.' 8 74"
+        [ "$_a:$_b:$_c:$status" = 0:1:0:0 ] && ok "cui.pl, yes or no: status 0 and 1, and --defaultno opens on No; a note is status 0" \
+            || fail "cui.pl, yes or no: yes gave $_a, --defaultno $_b, and moved to Yes $_c; a note $status"
+        # a text taller than the terminal scrolls, and says so
+        _long=$(i=0; while [ "$i" -lt 40 ]; do i=$((i + 1)); echo "Line $i of a long text."; done)
+        box '\e[6~|\e[6~|\r' "--title Long --msgbox '$_long' 21 74"
+        [ "$status" = 0 ] && grep -q 'more: Page Down' "$work/out" && grep -q 'Line 40 of' "$work/out" && grep -q 'the end' "$work/out" \
+            && ok "cui.pl, a text taller than the terminal: Page Down goes through it to its end" \
+            || { fail "cui.pl, a tall text (status $status):"; cat -v "$work/out"; }
+        [ ! -s "$work/perl-said" ] && ok "cui.pl, through all of these: Perl had nothing to say (no warnings)" \
+            || { fail "cui.pl: Perl said, on standard error:"; cat "$work/perl-said"; }
+        "$cui_perl" frontend/cui.pl --title x --nosuchbox y 8 74 >"$work/out" 2>&1 3>&1
+        [ "$?" = 2 ] && grep -q 'unknown argument' "$work/out" && ok "cui.pl, arguments it cannot use: said, status 2" \
+            || { fail "cui.pl with an unknown argument:"; cat "$work/out"; }
+        # the questions themselves, with these boxes: a new Maia Mailguard,
+        # everything on this host, as in 1.
+        ( cd "$work" && rm -f installer.tmpl && "$python" "$tree/tests/on-terminal.py" \
+            'keys:\r|\r|\r|\r|\r|\r|s3cret|\r|s3cret|\r|\x15|mx.example.com|\r|\r|\r|\r|\t|\r' \
+            "MAIA_INSTALL_MENUS=cui MAIA_INSTALL_UNATTENDED=0 sh ./$os/scripts/get-info.sh" >out 2>&1 )
+        ( cd "$work" && has 'PARTS=database mx scan web cron' && has DB_INSTALL && has 'FQDN=mx.example.com' \
+            && has 'MAIAPASS=s3cret' && has 'MAILDOMAIN=example.com' && ! grep -q s3cret out ) \
+            && ok "the questions, asked with cui.pl: installer.tmpl is as answered, and the password is shown nowhere" \
+            || { fail "the questions with cui.pl:"; cat "$work/installer.tmpl" 2>&1; tail -c 1500 "$work/out" | cat -v; }
+    fi
     cd "$work" || exit 2
 fi
 

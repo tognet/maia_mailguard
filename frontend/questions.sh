@@ -134,9 +134,9 @@ dbname=$(ask_checked ok_word "The database's name" "The name of Maia's database.
 dbuser=$(ask_checked ok_word "The database account" "The account Maia uses in that database." maia) || leave
 while :; do
     if [ "$db_local" = 1 ]; then
-        _pwtext="A password for the account $dbuser, which the installer makes. It is not shown as you type."
+        _pwtext="A password for the account $dbuser, which the installer makes. It is shown as stars as you type."
     else
-        _pwtext="The password of the account $dbuser on $dbserver. It is not shown as you type."
+        _pwtext="The password of the account $dbuser on $dbserver. It is shown as stars as you type."
     fi
     dbpass=$(ask_checked ok_password "The database account's password" "$_pwtext" "" secret) || leave
     # (made here: asked twice, as nothing else would show a slip)

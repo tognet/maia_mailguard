@@ -73,7 +73,7 @@ say ""
 say "Installing $menus_pkg: the package manager may take a moment..."
 if menus_install >&2 && _prog=$(menus_program) && [ -n "$_prog" ]; then
     say ""
-    say "$_prog is installed: the questions come as menus."
+    say "$menus_pkg is installed: the questions come as menus."
     echo "$menus_pkg"
     exit 4
 fi
