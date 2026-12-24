@@ -148,13 +148,15 @@ OLD_WEB=upgrade. What this version needs that is missing is installed.
 To start over instead, the installer takes --rescue (or
 MAIA_INSTALL_RESCUE=1): Maia's folders move aside and its database is
 dropped, and so do the settings of Postfix, Dovecot, ClamAV and
-SpamAssassin, whose packages are installed again as they come, and the
-installer's cron jobs. MAIA_INSTALL_RESCUE_KEEP names what to leave alone
-(MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"), MAIA_INSTALL_RESCUE_APACHE=1
-adds the web server's settings, and MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's
-database first. Starting the database server itself over, when it cannot
-be used as it is, needs MAIA_INSTALL_RESCUE_DBSERVER=erase too. See
-"Starting over" in upgrade.txt.
+SpamAssassin, whose packages are removed, and installed as on a new host,
+and the installer's cron jobs. If a package cannot be downloaded first,
+nothing changes; if one cannot be removed or installed, --rescue stops
+there, and the same command again goes on from it. MAIA_INSTALL_RESCUE_KEEP
+names what to leave alone (MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"),
+MAIA_INSTALL_RESCUE_APACHE=1 adds the web server's settings, and
+MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first. Starting the
+database server itself over, when it cannot be used as it is, needs
+MAIA_INSTALL_RESCUE_DBSERVER=erase too. See "Starting over" in upgrade.txt.
 
 Colours
 -------

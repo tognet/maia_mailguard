@@ -668,24 +668,27 @@ shown, and "rescue" is typed (not y). Then, for what is ticked:
   folder is offered first; the default is no.
 - Postfix, Dovecot, ClamAV and SpamAssassin, each: its service is stopped,
   its settings move to the backup folder (/etc/postfix, /etc/dovecot,
-  /etc/clamav, /etc/spamassassin, or where this system has them), and what
-  is installed of it is installed again by the package manager, which
-  puts the packages' own settings in their place. The install that follows
-  sets them up as on a new host. Nothing is removed: a package that is not
-  installed is installed by the installer, if this host is to have it.
+  /etc/clamav, /etc/spamassassin, or where this system has them), and its
+  packages that are installed are removed, and installed as on a new host,
+  which puts the packages' own settings in their place. The install that
+  follows sets them up as on a new host. A package that is not installed
+  is installed by the installer, if this host is to have it.
 - The installer's cron jobs, Maia's maintenance jobs and sa-update: the
   lines between its markers are taken out of the crontabs that have them.
   Each crontab as it was is kept in the backup folder.
 - The web server: Apache's settings, the same way (/etc/apache2,
   /etc/httpd, /usr/local/etc/apache24, /usr/pkg/etc/httpd; on OpenBSD
-  /etc/httpd.conf, with no package to install again). Every site this web
+  /etc/httpd.conf, with no package to remove). Every site this web
   server serves is in those settings, which is why its line is not ticked
   as the list comes. On Debian and Ubuntu the backup folder's
   apache2-enabled.txt has what was enabled.
 
-What --rescue never touches: mailboxes, the mail in Postfix's queue,
-ClamAV's signatures, SpamAssassin's rules, a database on another host, and
-a PostgreSQL database.
+What --rescue never touches: mailboxes, the mail in Postfix's queue, a
+database on another host, and a PostgreSQL database. ClamAV's signatures
+and SpamAssassin's rules are kept: their folders are renamed out of the
+way of the packages' removal (/var/lib/clamav.maia-rescue, say), and back
+when the packages are installed. So are Apache's logs on Debian and
+Ubuntu.
 
 Where Postfix's own settings name mail domains beside this host's names
 (in mydestination, virtual_mailbox_domains, virtual_alias_domains or
@@ -697,18 +700,39 @@ maps its addresses to accounts or mailboxes, or whatever delivery it had.
 The old settings are in the backup folder, and the domains in its
 README.txt.
 
-How a package is installed again, as it comes: on Debian and Ubuntu with
-apt-get install --reinstall and dpkg's --force-confmiss, which puts back
-settings that are gone (a purge would too, and Postfix's deletes the mail
-in its queue); Apache's own package is purged and installed, as only a
-first install enables its modules, and the PHP module is enabled again.
-On the RHEL family with dnf reinstall, on Arch with pacman -S, on FreeBSD
-with pkg install -f, on OpenBSD with pkg_add -r -D installed. On NetBSD
-the package stays as it is, and its own install script is run again,
-which copies its settings from /usr/pkg/share/examples. If that fails,
---rescue says so and goes on: the settings are in the backup folder, and
-the package has to be installed again by hand before the installer can
-set it up.
+How the packages are removed and installed:
+
+- First of all, before anything changes, the packages of every line that
+  is ticked are downloaded. If one cannot be, --rescue stops with nothing
+  changed: without it, what it removes could not be installed again.
+- They are removed by themselves, below what works out dependencies:
+  nothing that needs them goes with them, and nothing is put in their
+  place (apt would install another mail server for a Postfix that is
+  removed). On Debian and Ubuntu with dpkg --remove --force-depends, on
+  the RHEL family with rpm -e --nodeps, on Arch with pacman -Rdd, on
+  FreeBSD with pkg delete -f, on OpenBSD with pkg_delete, on NetBSD with
+  pkg_delete -f.
+- On Debian and Ubuntu they are removed, not purged: a purge is what
+  deletes the mail in Postfix's queue, and the accounts. Apache's own
+  package alone is purged, as only a first install of it enables its
+  modules.
+- They are installed as the installer installs them (apt-get install, dnf
+  install, pacman -S, pkg install, pkg_add, pkgin install). On Debian and
+  Ubuntu with dpkg's --force-confmiss, as dpkg remembers the settings of
+  a package that was removed and would not put back a file that is gone;
+  Postfix's answers to its package's questions are forgotten, so that it
+  writes main.cf as on a new host; Dovecot gets its links to the system's
+  certificate, and Apache its PHP module, which only a first install
+  makes.
+
+If a package cannot be removed or installed, --rescue stops there, and the
+installer does not go on. It says which line it stopped at, with its
+packages, what was done before it and which lines were not reached. That
+line's settings are in the backup folder by then. Once the package manager
+can install the packages, run the installer with --rescue again: it
+installs what the run that stopped had removed (kept in
+/var/backups/maia-rescue-unfinished), as on a new host, and goes on with
+the lines that were not reached.
 
 Dovecot's settings as its package puts them are not taken for a mail setup
 of the host's own afterwards ("An existing mail setup" in
