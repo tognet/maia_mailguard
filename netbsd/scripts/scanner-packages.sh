@@ -68,7 +68,10 @@ install_mysql_driver() {
     ok "DBD::mysql $(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION') is here already"
     return 0
   fi
-  pkgin_all mariadb-client p5-DBI p5-Devel-CheckLib p5-App-cpanminus || return 1
+  # (the client of the MariaDB release pkgsrc's other packages need:
+  # pkgin_mariadb, packages-lib.sh)
+  pkgin_mariadb mariadb-client || return 1
+  pkgin_all p5-DBI p5-Devel-CheckLib p5-App-cpanminus || return 1
   if ! command -v cc >/dev/null 2>&1; then
     fail "there is no C compiler to build DBD::mysql with: the base system's"
     fail "comp set is not installed (sysinst can add it)"
