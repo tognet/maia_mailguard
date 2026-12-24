@@ -351,6 +351,57 @@ ui_menu() {
     esac
 }
 
+# ui_checklist TITLE TEXT TAG LABEL on|off [TAG LABEL on|off ...]: a list to
+# tick; prints the tags that are ticked, one a line. As plain text, a yes or
+# no for each line, Enter for how it is offered. A line whose label begins
+# with spaces is under the line before it, and goes with that one: as plain
+# text it is not asked when the line above is answered yes, and is ticked
+# with it.
+# shellcheck disable=SC2086
+ui_checklist() {
+    _title=$1 _text=$2
+    shift 2
+    case "$mode" in
+    menus)
+        _count=$(($# / 3))
+        [ "$_count" -gt 14 ] && _count=14
+        _got=$(wt --title "$_title" $no_names --checklist "$_text" \
+            "$(box_height "$_text" $((7 + _count)))" 74 "$_count" "$@") || return 1
+        # (whiptail puts each tag in quotes)
+        printf '%s\n' $_got | tr -d '"' | sed '/^$/d'
+        ;;
+    *)
+        say ""
+        say "$_title"
+        show_text "$_text"
+        _above=no
+        while [ "$#" -ge 3 ]; do
+            case "$2" in
+            "  "*)
+                if [ "$_above" = yes ]; then
+                    say "  ${2#  }: with the line above"
+                    printf '%s\n' "$1"
+                    shift 3
+                    continue
+                fi
+                ;;
+            esac
+            while :; do
+                if [ "$3" = on ]; then printf '  %s [Y/n]: ' "$2" >&2; else printf '  %s [y/N]: ' "$2" >&2; fi
+                IFS= read -r _answer || return 1
+                [ -n "$_answer" ] || { if [ "$3" = on ]; then _answer=y; else _answer=n; fi; }
+                case "$_answer" in
+                y | Y | yes | Yes | YES) _answer=yes; printf '%s\n' "$1"; break ;;
+                n | N | no | No | NO) _answer=no; break ;;
+                esac
+            done
+            case "$2" in "  "*) ;; *) _above=$_answer ;; esac
+            shift 3
+        done
+        ;;
+    esac
+}
+
 # ui_yesno TITLE TEXT DEFAULT(yes|no|none): as plain text, "none" takes no
 # Enter for an answer: yes or no has to be typed. Status 0 for yes, 1 for
 # no, 2 when the answers ran out.

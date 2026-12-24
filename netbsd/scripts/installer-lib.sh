@@ -1542,10 +1542,16 @@ pf_postconf_path() {
   return 0
 }
 # dovecot_own_conf: Dovecot's configuration file, where the host has one that
-# Maia's installer did not write
+# Maia's installer did not write. Not the package's own as --rescue left it
+# when it installed Dovecot again (upgrade/rescue.sh, which keeps the file's
+# checksum beside it): that is no setup of the host's, unless it was changed
+# since.
 dovecot_own_conf() {
   _oc="$(dovecot_conf_dir)/dovecot.conf"
   if [ -f "$_oc" ] && ! grep -q "^# Written by Maia's installer" "$_oc"; then
+    if [ -f "$_oc.maia-rescue" ] && [ "$(cksum <"$_oc")" = "$(cat "$_oc.maia-rescue")" ]; then
+      return 0
+    fi
     echo "$_oc"
   fi
   return 0
@@ -1876,11 +1882,25 @@ menus_offer() {
 # docs/upgrade.txt), and the installer ends there. The upgrade installs what
 # is missing with this installer's package lines (MAIA_INSTALLER).
 #
-# With --rescue (or MAIA_INSTALL_RESCUE=1), it starts over instead: what
-# Maia has here is moved aside and its database cleared, once that is
-# confirmed (maia-upgrade.sh --rescue, upgrade/rescue.sh), and the installer
-# goes on as on a new host. The options are read by installer_options, which
+# With --rescue (or MAIA_INSTALL_RESCUE=1), it starts over instead: what is
+# ticked of --rescue's list is moved aside, Maia's own folders and its
+# database first among it, once that is confirmed (maia-upgrade.sh --rescue,
+# upgrade/rescue.sh), and the installer goes on as on a new host. The options are read by installer_options, which
 # an installer calls first.
+# after_rescue: --rescue is done. Where Maia's own folders were left as they
+# are (their line of its list not ticked), what is here is upgraded, as
+# without --rescue, and the installer ends there; else it goes on as on a
+# new host.
+after_rescue() {
+  if sh ./upgrade/maia-upgrade.sh --installed; then
+    echo
+    echo "Maia Mailguard itself was left as it is here: it is upgraded now, as"
+    echo "without --rescue."
+    MAIA_INSTALLER=$(basename "$0" .sh) sh ./upgrade/maia-upgrade.sh
+    exit $?
+  fi
+  return 0
+}
 upgrade_if_installed() {
   # (an installer that did not read its options first: now)
   [ "$options_done" = 1 ] || installer_options "$@"
@@ -1888,6 +1908,7 @@ upgrade_if_installed() {
   menus_offer
   if [ "$_rescue" = 1 ]; then
     sh ./upgrade/maia-upgrade.sh --rescue || exit 1
+    after_rescue
     return 0
   fi
   echo "Looking at what is on this host already: a moment..."
@@ -1901,6 +1922,7 @@ upgrade_if_installed() {
       _do=$(sh ./frontend/found.sh) || exit 1
       if [ "$_do" = rescue ]; then
         sh ./upgrade/maia-upgrade.sh --rescue || exit 1
+        after_rescue
         return 0
       fi
     fi

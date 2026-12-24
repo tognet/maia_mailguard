@@ -145,11 +145,15 @@ ROLES= gives them, and leaves an unused web interface from before 1.05
 where it is, unless there is a line OLD_WEB=move or
 OLD_WEB=upgrade. What this version needs that is missing is installed.
 
-To install as on a new host instead, the installer takes --rescue (or
-MAIA_INSTALL_RESCUE=1): what Maia has here is moved aside and its database
-dropped. Clearing the database server itself, when it cannot be used as it
-is (MariaDB's packages among them), needs MAIA_INSTALL_RESCUE_DBSERVER=erase
-too, and MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first. See
+To start over instead, the installer takes --rescue (or
+MAIA_INSTALL_RESCUE=1): Maia's folders move aside and its database is
+dropped, and so do the settings of Postfix, Dovecot, ClamAV and
+SpamAssassin, whose packages are installed again as they come, and the
+installer's cron jobs. MAIA_INSTALL_RESCUE_KEEP names what to leave alone
+(MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"), MAIA_INSTALL_RESCUE_APACHE=1
+adds the web server's settings, and MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's
+database first. Starting the database server itself over, when it cannot
+be used as it is, needs MAIA_INSTALL_RESCUE_DBSERVER=erase too. See
 "Starting over" in upgrade.txt.
 
 Colours

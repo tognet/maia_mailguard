@@ -12,11 +12,14 @@
 #                        --inputbox TEXT ROWS COLUMNS [DEFAULT]
 #                        --passwordbox TEXT ROWS COLUMNS [DEFAULT]
 #                        --menu TEXT ROWS COLUMNS LIST-ROWS TAG LABEL ...
+#                        --checklist TEXT ROWS COLUMNS LIST-ROWS
+#                                    TAG LABEL on|off ...
 #
 # ROWS and LIST-ROWS are taken and not used: a box is as tall as what is in
 # it, and no taller than the terminal. The box is drawn on standard output,
-# the terminal. The answer (what was typed, or the tag chosen) goes to file
-# descriptor 3, or to standard error where there is none, without a newline.
+# the terminal. The answer (what was typed, the tag chosen, or the tags
+# ticked with a space between them) goes to file descriptor 3, or to
+# standard error where there is none, without a newline.
 # Status 0 for OK and yes, 1 for Cancel and no, 255 for Esc and Ctrl-C; 2
 # for arguments it cannot use.
 #
@@ -26,7 +29,7 @@ use strict;
 use warnings;
 
 my %o = (backtitle => '', title => '', default => undef, defaultno => 0);
-my ($kind, $text, $cols, $initial, @items);
+my ($kind, $text, $cols, $initial, @items, @ticked);
 while (@ARGV) {
     my $a = shift @ARGV;
     if    ($a eq '--backtitle')    { $o{backtitle} = shift @ARGV }
@@ -35,11 +38,20 @@ while (@ARGV) {
     elsif ($a eq '--defaultno')    { $o{defaultno} = 1 }
     # options of dialog's that mean nothing here
     elsif ($a =~ /^--(?:no-tags|no-collapse|cr-wrap|scrolltext|insecure)$/) { }
-    elsif ($a =~ /^--(msgbox|yesno|inputbox|passwordbox|menu)$/) {
+    elsif ($a =~ /^--(msgbox|yesno|inputbox|passwordbox|menu|checklist)$/) {
         $kind = $1;
         ($text, undef, $cols) = splice @ARGV, 0, 3;
         if ($kind eq 'menu') { shift @ARGV; @items = @ARGV }
-        else                 { $initial = shift @ARGV }
+        elsif ($kind eq 'checklist') {
+            # (kept as a menu's pairs; which are ticked, beside them)
+            shift @ARGV;
+            usage('a checklist needs TAG LABEL on|off for each line') if !@ARGV || @ARGV % 3;
+            while (my ($tag, $label, $on) = splice @ARGV, 0, 3) {
+                push @items, $tag, $label;
+                push @ticked, ($on eq 'on' ? 1 : 0);
+            }
+        }
+        else { $initial = shift @ARGV }
         @ARGV = ();
     }
     else { usage("unknown argument: $a") }
@@ -47,6 +59,7 @@ while (@ARGV) {
 usage('no box was asked for') unless defined $kind;
 usage('a box needs TEXT ROWS COLUMNS') unless defined $cols && $cols =~ /^\d+$/;
 usage('a menu needs TAG LABEL pairs') if $kind eq 'menu' && (!@items || @items % 2);
+my $has_list = $kind eq 'menu' || $kind eq 'checklist';
 $initial = '' unless defined $initial;
 
 sub usage {
@@ -160,16 +173,16 @@ my $has_field = $kind eq 'inputbox' || $kind eq 'passwordbox';
 # Rows of a box that are not its text: its border, a line above the buttons
 # and the buttons; and a blank line between the text and the list or the
 # field. The terminal's first line is for the title of the installer.
-my $fixed = 2 + 2 + ((($kind eq 'menu' || $has_field) && @lines) ? 1 : 0);
+my $fixed = 2 + 2 + ((($has_list || $has_field) && @lines) ? 1 : 0);
 my $list_h = $count;
-if ($kind eq 'menu' && $fixed + $list_h + @lines > $rows - 1) {
+if ($has_list && $fixed + $list_h + @lines > $rows - 1) {
     # a list longer than there is room for scrolls, under three lines of text
     my $keep = @lines < 3 ? @lines : 3;
     $list_h = $rows - 1 - $fixed - $keep;
     $list_h = 1 if $list_h < 1;
     $list_h = $count if $list_h > $count;
 }
-$fixed += $kind eq 'menu' ? $list_h : $has_field ? 3 : 0;
+$fixed += $has_list ? $list_h : $has_field ? 3 : 0;
 my $text_h = @lines;
 my $scrolls = $text_h > $rows - 1 - $fixed;
 if ($scrolls) {
@@ -214,7 +227,8 @@ my @tags = map { $items[2 * $_] } 0 .. $count - 1;
 sub done { ($status) = @_; $box->loose_focus }
 sub ok {
     $answer = $field->get if $field;
-    $answer = $tags[$list->get_active_id] if $list;
+    $answer = $tags[$list->get_active_id] if $list && $kind eq 'menu';
+    $answer = join ' ', map { $tags[$_] } sort { $a <=> $b } $list->id if $list && $kind eq 'checklist';
     done(0);
 }
 
@@ -258,6 +272,22 @@ elsif ($kind eq 'menu') {
     $list->set_binding(\&ok, KEY_ENTER(), CUI_SPACE(), KEY_RIGHT());
     # not a list to search in or to tick: these keys do nothing
     $list->set_binding(sub { }, 'h', 'l', '1', 'y', '0', 'n', '/', '?', KEY_LEFT());
+    $y += $list_h;
+}
+elsif ($kind eq 'checklist') {
+    # a list to tick: the space bar ticks the line the cursor is on and
+    # takes the tick away; Enter is OK
+    $list = $box->add(
+        'list', 'Listbox',
+        -x => 1, -y => $y, -width => $in_w, -height => $list_h,
+        -values => [0 .. $#tags], -labels => { map { $_ => $items[2 * $_ + 1] } 0 .. $#tags },
+        -multi => 1, -selected => { map { $_ => 1 } grep { $ticked[$_] } 0 .. $#tags },
+        -vscrollbar => ($count > $list_h ? 1 : 0),
+    );
+    $list->set_binding('option-next', "\e[B", "\eOB");
+    $list->set_binding('option-prev', "\e[A", "\eOA");
+    $list->set_binding(\&ok, KEY_ENTER());
+    $list->set_binding(sub { }, 'h', 'l', '/', '?', KEY_LEFT(), KEY_RIGHT());
     $y += $list_h;
 }
 
