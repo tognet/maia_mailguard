@@ -377,10 +377,21 @@ if [ "$what" != mx-scan ]; then
     grep -q -E '^  scan +not here' /tmp/parts-upgrade.log && grep -q -E '^  web +in use' /tmp/parts-upgrade.log \
         && ok "the scanner is shown as not here, the web interface as in use" \
         || fail "the upgrade does not show the scanner as not here and the web interface as in use"
-    # (Arch's installer points config.php at its Smarty, so the upgrade keeps
-    # the host's and puts this version's beside it: nothing is replaced)
     grep -q -e 'nothing needed changing' -e 'Replaced: 0 files; new: 0 ' /tmp/parts-upgrade.log \
         && ok "nothing needed changing" || fail "the upgrade changed something"
+    # (config.php as the installer wrote it is not one the site changed: no
+    # .pkgnew beside it. FreeBSD's installer fills in a placeholder of the
+    # template's own, and Arch's sets its Smarty path: the upgrade knows
+    # both, upgrade/merge-site-settings.pl.)
+    if grep -q 'Kept as they are' /tmp/parts-upgrade.log; then
+        fail "the upgrade takes a file the installer wrote for one the site changed, and put a .pkgnew beside it:"
+        sed -n '/Kept as they are/,/^$/p' /tmp/parts-upgrade.log
+        for _d in /var/backups/maia-upgrade-*/diffs; do
+            [ -d "$_d" ] && find "$_d" -type f -exec cat {} + | head -n 40
+        done
+    else
+        ok "the upgrade finds config.php as this version would write it: no .pkgnew"
+    fi
     grep -q -e '-X content_filter' /tmp/parts-upgrade.log && fail "the upgrade says to take out a content_filter there is not" \
         || ok "the upgrade says nothing about a content_filter"
 else

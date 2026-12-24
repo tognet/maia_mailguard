@@ -16,6 +16,15 @@
 # comment; otherwise it is left as it is. So are $pid_dir, which the
 # installer sets on a host that has Maia's scripts and no maiad, and
 # $sa_learn, which Arch's sets.
+#
+# Two more lines are as the installer leaves them, so that a file no one
+# has changed since is not taken for one the site changed:
+# - FreeBSD's config.php template has a comment line with a placeholder of
+#   its own, _OS_PURIFIER_CACHE_DIR_, which FreeBSD's installer fills in with
+#   /var/www/cache (process-changes.sh);
+# - Arch's installer takes the comment off the template's $smarty_path line
+#   for /usr/share/php/Smarty (arch-fix-smarty-path.sh): where CURRENT has
+#   that line set, so has the result.
 use strict;
 use warnings;
 
@@ -53,7 +62,13 @@ foreach my $line (read_lines($current)) {
     push(@{ $site{$var} }, $line);
 }
 
+# Arch: config.php's $smarty_path line for /usr/share/php/Smarty, set
+my $arch_smarty = qr{^(\s*)//\s*(\$smarty_path = "/usr/share/php/Smarty";.*)$}s;
+my $arch_smarty_set = grep { m{^\s*\$smarty_path = "/usr/share/php/Smarty";} } read_lines($current);
+
 foreach my $line (read_lines($template)) {
+    $line =~ s{_OS_PURIFIER_CACHE_DIR_}{/var/www/cache}g;
+    $line = "$1$2" if $arch_smarty_set && $line =~ $arch_smarty;
     my $var = assigned($line);
     if (defined $var && ($line =~ /__[A-Z]+__/ || $line =~ /example\.com/ || $installer_sets{$var})
             && $site{$var} && @{ $site{$var} } == 1) {
