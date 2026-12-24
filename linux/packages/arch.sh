@@ -42,17 +42,18 @@ install_scanner_packages() {
   # non-interactive cpan installs
   #
 
-  cpanm LWP
-  cpanm forks
-  cpanm IP::Country::Fast
-  # for SpamAssassin's optional RelayCountry plugin, which reads MaxMind's
-  # GeoIP2 (GeoLite2) databases with it
-  cpanm GeoIP2
-  cpanm Net::LDAP::LDIF
-  cpanm Crypt::Blowfish
-  cpanm Crypt/CBC.pm 
-  cpanm Razor2::Client::Agent
-  cpanm Encode::Detect
+  # (GeoIP2: for SpamAssassin's optional RelayCountry plugin, which reads
+  # MaxMind's GeoIP2 (GeoLite2) databases with it)
+  cpan_modules \
+    LWP \
+    forks \
+    IP::Country::Fast \
+    GeoIP2 \
+    Net::LDAP::LDIF \
+    Crypt::Blowfish \
+    Crypt/CBC.pm \
+    Razor2::Client::Agent \
+    Encode::Detect
 }
 
 install_web_packages() {

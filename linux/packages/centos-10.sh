@@ -47,17 +47,18 @@ install_scanner_packages() {
   #
   yum install -y perl-App-cpanminus
 
-  cpanm Convert::TNEF
-  cpanm Convert::UUlib
-  cpanm Data::UUID
-  cpanm Digest::SHA1
-  cpanm forks
-  cpanm IO::Socket::INET6
-  cpanm IO::Stringy
-  cpanm IP::Country::Fast
-  cpanm MIME::Parser
-  cpanm Template
-  cpanm Crypt::Blowfish
+  cpan_modules \
+    Convert::TNEF \
+    Convert::UUlib \
+    Data::UUID \
+    Digest::SHA1 \
+    forks \
+    IO::Socket::INET6 \
+    IO::Stringy \
+    IP::Country::Fast \
+    MIME::Parser \
+    Template \
+    Crypt::Blowfish
 
 
   # maia antivirus 

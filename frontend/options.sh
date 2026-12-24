@@ -13,6 +13,7 @@
 #   --menus=NAME    MAIA_INSTALL_MENUS=NAME
 #   --no-color      NO_COLOR=1
 #   --unattended    MAIA_INSTALL_UNATTENDED=1
+#   --verbose       MAIA_INSTALL_VERBOSE=1
 #   --rescue        MAIA_INSTALL_RESCUE=1
 #
 # An option that is something to do instead of installing is in opt_do:
@@ -39,6 +40,9 @@ answered with yes.
   --menus=NAME    draw the menus with NAME: whiptail, dialog, bsddialog,
                   or cui (the Perl module Curses::UI)
   --no-color      no colour in what the installer shows
+  --verbose       show all that the long steps say, as it comes, in place
+                  of their line of progress (it is in install.log either
+                  way)
   --unattended    ask nothing: the answers are in installer.tmpl
                   (docs/linux-unattended-install.txt, and
                   docs/freebsd-unattended-install.txt)
@@ -105,6 +109,7 @@ options_read() {
             unset MAIA_COLOR
             ;;
         --unattended) MAIA_INSTALL_UNATTENDED=1; export MAIA_INSTALL_UNATTENDED ;;
+        --verbose) MAIA_INSTALL_VERBOSE=1; export MAIA_INSTALL_VERBOSE ;;
         --show-roles | --showroles) _roles=1 ;;
         --cron) _cron=1 ;;
         --rescue) MAIA_INSTALL_RESCUE=1; export MAIA_INSTALL_RESCUE ;;

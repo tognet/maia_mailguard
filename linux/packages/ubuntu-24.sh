@@ -48,11 +48,12 @@ install_scanner_packages() {
 
   apt-get install -y cpanminus
 
-  cpanm Digest::SHA1
-  cpanm IP::Country::Fast
-  cpanm LWP
-  cpanm Net::LDAP::LDIF
-  cpanm Crypt::Blowfish
+  cpan_modules \
+    Digest::SHA1 \
+    IP::Country::Fast \
+    LWP \
+    Net::LDAP::LDIF \
+    Crypt::Blowfish
   #cpanm Razor2::Client::Agent
 }
 

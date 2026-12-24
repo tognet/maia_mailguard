@@ -74,7 +74,8 @@ install_mysql_driver() {
     fail "comp set is not installed (sysinst can add it)"
     return 1
   fi
-  if cpanm --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 \
+  cpanm --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
+  if step_wait "DBD::mysql, built from CPAN" $! \
       && perl -MDBD::mysql -e 1 2>/dev/null; then
     ok "DBD::mysql 4.052 is built and installed"
     rm -f /tmp/dbd-mysql-build.log
@@ -103,7 +104,8 @@ install_razor() {
     fail "is not installed (sysinst can add it)"
     return 1
   fi
-  if cpanm --notest "$razor_dist" >/tmp/razor-build.log 2>&1 \
+  cpanm --notest "$razor_dist" >/tmp/razor-build.log 2>&1 </dev/null &
+  if step_wait "Razor, built from CPAN" $! \
       && perl -MRazor2::Client::Agent -e 1 2>/dev/null; then
     ok "Razor2::Client::Agent 2.88 is built and installed"
     rm -f /tmp/razor-build.log

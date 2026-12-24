@@ -104,7 +104,7 @@ conf_set /etc/clamd.conf LocalSocket /var/db/clamav/clamd.sock
 conf_set /etc/clamd.conf LocalSocketGroup _clamav
 conf_set /etc/clamd.conf LocalSocketMode 660
 conf_set /etc/clamd.conf FixStaleSocket yes
-if freshclam --quiet; then
+if quietly_ok=0 quietly "ClamAV's signatures (freshclam)" freshclam --quiet; then
   ok "freshclam fetched the signatures"
 else
   warn "freshclam could not fetch the signatures: clamd starts once it has them"
@@ -221,13 +221,13 @@ if wants_scripts; then
 stage "Fetching the SpamAssassin rules"
 cp files/*.cf /etc/mail/spamassassin/
 # sa-update: 0 updated, 1 nothing newer, anything else failed
-sa-update
+quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
 if [ "$status" -gt 1 ]; then
   warn "sa-update failed (status $status): SpamAssassin has no rules"
   warn "run sa-update once the problem is solved, then rcctl restart maiad"
 fi
-/var/lib/maia/scripts/load-sa-rules.pl || warn "load-sa-rules.pl could not load the rules into the database"
+quietly "SpamAssassin's rules, into Maia's database (load-sa-rules.pl)" /var/lib/maia/scripts/load-sa-rules.pl || warn "load-sa-rules.pl could not load the rules into the database"
 fi
 
 stage "Setting up Postfix"
