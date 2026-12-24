@@ -1836,9 +1836,11 @@ for _it in $rescue_items; do
         # (signatures, rules and logs: out of the way of the removal)
         rescue_data_aside "$_it"
         if [ -s "$tmp/rescue-pkg-$_it" ]; then
-            # (an empty folder where each one of settings was: a package
-            # that is removed takes its folder with it, and complains of
-            # one that is not there)
+            # (an empty folder where each one of settings was, until the
+            # packages are removed: a package takes its folder with it, and
+            # complains of one that is not there. Not for the install: left
+            # there, OpenBSD's Postfix takes it for settings to keep, and
+            # puts none of its own in.)
             while read -r _d _own _mode; do
                 [ -e "$_d" ] || { mkdir "$_d" && chown "$_own" "$_d" && chmod "$_mode" "$_d"; }
             done <"$tmp/rescue-dirs-$_it"
@@ -1846,6 +1848,9 @@ for _it in $rescue_items; do
             echo "Removing: $_rm"
             # shellcheck disable=SC2086
             rescue_remove "$_it" $_rm || rescue_gave_up "$_it" removed
+            while read -r _d _own _mode; do
+                [ -d "$_d" ] && rmdir "$_d" 2>/dev/null
+            done <"$tmp/rescue-dirs-$_it"
             ok "$_nm: its packages are removed"
         fi
         echo "Installing, as on a new host: $_pk"
