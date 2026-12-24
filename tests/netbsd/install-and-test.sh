@@ -131,6 +131,21 @@ dbd=$(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION' 2>/dev/null)
 [ "$dbd" = 4.052 ] && ok "DBD::mysql 4.052 is built" || fail "DBD::mysql is '$dbd', not 4.052"
 pkg_info -q -e 'p5-DBD-mysql-[0-9]*' && fail "pkgsrc's p5-DBD-mysql is installed" || ok "pkgsrc's p5-DBD-mysql is not installed"
 pkg_info -q -e 'mariadb-client-[0-9]*' && ok "MariaDB's client is installed" || fail "MariaDB's client is gone"
+# (one release of MariaDB for the client and the server, the one pkgsrc's
+# packages are built for: installing postfix-mysql replaced the newest
+# client with it, under the newest server)
+_c=$(pkg_info -e 'mariadb-client-[0-9]*' 2>/dev/null | sed -n 's/^mariadb-client-\([0-9]*\.[0-9]*\).*/\1/p' | head -n 1)
+_s=$(pkg_info -e 'mariadb-server-[0-9]*' 2>/dev/null | sed -n 's/^mariadb-server-\([0-9]*\.[0-9]*\).*/\1/p' | head -n 1)
+if [ -n "$_s" ]; then
+    [ -n "$_c" ] && [ "$_c" = "$_s" ] && ok "MariaDB's client and server are of one release, $_c" \
+        || fail "MariaDB's client is $_c and its server $_s"
+fi
+if grep -A 3 -E 'packages? to upgrade:' /tmp/install.log | grep -q 'mariadb-client-'; then
+    fail "a package replaced MariaDB's client with another release's during the install:"
+    grep -A 3 -E 'packages? to upgrade:' /tmp/install.log | head -n 8
+else
+    ok "no package replaced MariaDB's client during the install"
+fi
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
 if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
 if [ -z "$password" ]; then

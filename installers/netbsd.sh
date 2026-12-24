@@ -210,7 +210,7 @@ mysql_root() {
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
   slow
-  pkgin_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
+  pkgin_mariadb mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   # (its rc.d script makes the system tables the first time it starts)
   rc_script mariadb
   # rows as large as the messages maiad keeps (installer-lib.sh)

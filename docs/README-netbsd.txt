@@ -159,6 +159,26 @@ After pkgsrc's Perl moves to a new version, the driver has to be built
 again: configtest.pl then reports DBD::mysql missing, and running the
 installer again (which upgrades the install) builds it.
 
+
+Which MariaDB
+-------------
+
+pkgsrc has more than one MariaDB release under the same package names,
+mariadb-client and mariadb-server (11.4 and 11.8 as this is written), and
+only one client can be installed. It builds what uses MySQL against one of
+them, Postfix's MySQL tables (postfix-mysql) among it, while "pkgin install
+mariadb-client" picks the newest.
+
+The installer installs the release those packages are built for, the
+client and the server both: it asks pkgin what postfix-mysql needs. On
+NetBSD 10.2 and 11.1 that is MariaDB 11.4.
+
+An install made before this has the newest server with the other
+release's client, as installing postfix-mysql replaced the client. It
+works, and the installer leaves it as it is: a server's data does not go
+back to an earlier release. A MariaDB package that is installed already is
+never replaced.
+
 The PostgreSQL driver, p5-DBD-postgresql, is pkgsrc's package.
 
 
