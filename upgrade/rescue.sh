@@ -29,11 +29,14 @@
 #   maiadb        Maia's database and its account alone are dropped from
 #                 that server, when root can log in to it (a dump first, if
 #                 asked for). It goes with the server when that is ticked.
-#   postfix       Each has its settings moved to the backup folder, and what
-#   dovecot       is installed of it is installed again as its package
-#   clamav        comes, with the package's own settings (rescue_reinstall).
-#   spamassassin  Mailboxes, the mail in Postfix's queue, ClamAV's
-#                 signatures and SpamAssassin's rules are not touched.
+#   postfix       Each has its settings moved to the backup folder, and its
+#   dovecot       packages that are installed removed, and installed as on a
+#   clamav        new host, with the packages' own settings (rescue_remove,
+#   spamassassin  rescue_install). The packages are downloaded before
+#                 anything changes (rescue_fetch); if one cannot be removed
+#                 or installed, --rescue stops there (rescue_gave_up).
+#                 Mailboxes and the mail in Postfix's queue are not touched;
+#                 ClamAV's signatures and SpamAssassin's rules are kept.
 #   cron          Maia's maintenance jobs, and the installer's sa-update,
 #                 are taken out of the crontabs they are in.
 #   apache        The web server's settings, with every other site's on
@@ -752,52 +755,234 @@ rescue_without() {
     [ "$(cat "$tmp/rescue-status" 2>/dev/null)" = 0 ]
 }
 
-# rescue_reinstall ITEM PACKAGE...: the packages installed again as they
-# come, which puts their own settings where the old ones were moved from.
-# The package manager says what it does. Status 1 when it could not.
+# The packages of a line that is ticked are removed, and installed as on a
+# new host, which puts their own settings where the old ones were moved
+# from: rescue_fetch (before anything changes), rescue_remove,
+# rescue_install. The package manager says what it does.
 #
-# Debian and Ubuntu: a package installed again keeps to what dpkg remembers
-# of its settings, and does not put back a file that is gone, unless told to
-# (--force-confmiss; UCF_FORCE_CONFFMISS for the files ucf keeps). A purge
-# would forget them, and Postfix's deletes the mail in its queue with them.
-# Apache's own package is purged and installed, as only a first install
-# enables its modules; the PHP module is enabled again after it, and
-# Dovecot gets the links to the system's certificate back, as on a first
-# install. Postfix's answers to its package's questions are forgotten.
+# rescue_unfinished: the packages a --rescue that stopped had removed and
+# not installed again, as "ITEM PACKAGE..." lines: the next --rescue
+# installs them, with what it finds installed.
+rescue_unfinished=/var/backups/maia-rescue-unfinished
+# rescue_item_data ITEM: the folders of what it has downloaded or written,
+# which --rescue keeps and the removal of its packages does not, on some
+# systems: Debian's packages delete ClamAV's signatures and SpamAssassin's
+# rules as they are removed, and the purge of its Apache deletes the logs.
+rescue_item_data() {
+    case "$1:$rescue_fam" in
+    clamav:freebsd|clamav:openbsd) echo /var/db/clamav ;;
+    clamav:netbsd) echo /var/clamav ;;
+    clamav:*) echo /var/lib/clamav ;;
+    spamassassin:freebsd|spamassassin:openbsd) echo /var/db/spamassassin ;;
+    spamassassin:netbsd) echo /var/spamassassin ;;
+    spamassassin:*) echo /var/lib/spamassassin ;;
+    apache:deb) echo /var/log/apache2 ;;
+    esac
+}
+# rescue_data_aside ITEM: each of those folders is renamed, to
+# FOLDER.maia-rescue beside it, with an empty one of the same owner and mode
+# in its place for the packages' own scripts, while the packages are removed
+# and installed. (One that is there already is from a --rescue that stopped
+# at this line, and is the one to keep.)
+rescue_data_aside() {
+    rescue_item_data "$1" | while read -r _dd; do
+        [ -n "$_dd" ] && [ -d "$_dd" ] && [ ! -h "$_dd" ] || continue
+        [ -e "$_dd.maia-rescue" ] && continue
+        [ -n "$(ls -A "$_dd" 2>/dev/null)" ] || continue
+        _own=$(ls -ldn "$_dd" | awk '{ print $3 ":" $4 }')
+        _mode=$(stat -c %a "$_dd" 2>/dev/null || stat -f %Lp "$_dd" 2>/dev/null || echo 755)
+        if mv "$_dd" "$_dd.maia-rescue" 2>/dev/null; then
+            mkdir "$_dd" && chown "$_own" "$_dd" && chmod "$_mode" "$_dd"
+        else
+            warn "$_dd could not be moved out of the way (a file system of its own?):"
+            warn "the removal of the packages may delete what is in it"
+        fi
+    done
+    return 0
+}
+# rescue_data_back ITEM: and renamed back, in place of the folder the new
+# packages have there by then, which goes with what they put in it.
+rescue_data_back() {
+    rescue_item_data "$1" | while read -r _dd; do
+        [ -n "$_dd" ] && [ -d "$_dd.maia-rescue" ] || continue
+        if [ -e "$_dd" ] && ! mv "$_dd" "$_dd.maia-rescue-new"; then
+            warn "what was in $_dd is kept in $_dd.maia-rescue: it could not be put back"
+            continue
+        fi
+        if mv "$_dd.maia-rescue" "$_dd"; then
+            [ -d "$_dd.maia-rescue-new" ] && rm -rf "$_dd.maia-rescue-new"
+        else
+            [ -e "$_dd.maia-rescue-new" ] && mv "$_dd.maia-rescue-new" "$_dd"
+            warn "what was in $_dd is kept in $_dd.maia-rescue: it could not be put back"
+        fi
+    done
+    return 0
+}
+
+# rescue_fetch PACKAGE...: the packages downloaded to where the install
+# that follows their removal finds them, so that a mirror that cannot be
+# reached is found out while the packages are still here. Status 1 when it
+# could not. (Its caller keeps what the package manager says.)
 #
-# NetBSD: an installed package is not installed again; its install script
-# is run again instead, which copies the settings the package comes with.
-rescue_reinstall() {
+# OpenBSD's pkg_add downloads only what it installs: it is asked what it
+# would do to install each again, which reads the package from the mirror.
+# NetBSD's pkgin downloads nothing for a package that is installed: the
+# package is put in pkgin's cache from its repository, by name.
+rescue_fetch() {
+    [ "$#" -gt 0 ] || return 0
+    case "$rescue_fam" in
+    deb)
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall --download-only "$@" && return 0
+        # (the lists are old, or the mirrors have a newer version than the
+        # one installed, which is the one the install then gets)
+        apt-get update -q || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall --download-only "$@" && return 0
+        _dl=$(mktemp -d /tmp/maia-rescue-debs.XXXXXX) || return 1
+        ( cd "$_dl" && apt-get download -q "$@" )
+        _st=$?
+        find "$_dl" -maxdepth 1 -name '*.deb' -type f -exec rm -f {} +
+        rmdir "$_dl" 2>/dev/null
+        return "$_st"
+        ;;
+    rpm)
+        _dnf=dnf
+        command -v dnf >/dev/null 2>&1 || _dnf=yum
+        # (the version that is installed, where the mirrors still have it;
+        # else the one they have now; and what is not installed)
+        "$_dnf" reinstall -y --downloadonly "$@" || "$_dnf" upgrade -y --downloadonly "$@" \
+            || "$_dnf" install -y --downloadonly "$@" || return 1
+        ;;
+    arch) pacman -Sw --noconfirm "$@" || return 1 ;;
+    freebsd) pkg fetch -y "$@" || return 1 ;;
+    openbsd)
+        pkg_add -n -I -r -D installed "$@" >"$tmp/rescue-pkg-add-n" 2>&1
+        _st=$?
+        cat "$tmp/rescue-pkg-add-n"
+        [ "$_st" = 0 ] || return 1
+        grep -q -i -e "can't find" -e "can't install" "$tmp/rescue-pkg-add-n" && return 1
+        ;;
+    netbsd)
+        . ./netbsd/scripts/packages-lib.sh
+        pkgin_ready || return 1
+        _url=$(sed -n '/^[a-z]*:\/\//{p;q;}' /usr/pkg/etc/pkgin/repositories.conf 2>/dev/null \
+            | sed "s/\$arch/$(uname -p)/g; s/\$osrelease/$(uname -r | sed 's/_.*//')/g")
+        [ -n "$_url" ] || { echo "no repository in /usr/pkg/etc/pkgin/repositories.conf"; return 1; }
+        pkgin avail 2>/dev/null | awk '{ print $1 }' >"$tmp/rescue-avail"
+        mkdir -p /var/db/pkgin/cache
+        for _p in "$@"; do
+            _full=$(grep -E "^$_p-[0-9][^-]*$" "$tmp/rescue-avail" | tail -n 1)
+            [ -n "$_full" ] || { echo "$_p is not among the packages of $_url"; return 1; }
+            ftp -o "/var/db/pkgin/cache/$_full.tgz" "$_url/$_full.tgz" || return 1
+        done
+        ;;
+    *) return 1 ;;
+    esac
+    return 0
+}
+# rescue_remove ITEM PACKAGE...: the packages removed, and nothing else:
+# below what works out dependencies, which would take what needs them too,
+# or put another in their place (apt installs another mail server for a
+# Postfix that is removed).
+#
+# Debian and Ubuntu: removed, not purged. A purge is what deletes the mail
+# in Postfix's queue, and the accounts. Apache's own package alone is
+# purged, as only a first install of it enables its modules.
+# Arch: what was changed of a package's settings outside the folders that
+# were moved is kept by pacman, as FILE.pacsave.
+rescue_remove() {
     _ri=$1
     shift
     [ "$#" -gt 0 ] || return 0
     case "$rescue_fam" in
     deb)
-        if [ "$_ri" = apache ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get purge -y -q apache2 || return 1
+        _purge=
+        _rest=
+        for _p in "$@"; do
+            if [ "$_ri" = apache ] && [ "$_p" = apache2 ]; then _purge=apache2; else _rest="$_rest $_p"; fi
+        done
+        # (a package's script that looks into the settings that were moved:
+        # postfix-mysql's takes its line out of Postfix's dynamicmaps.cf)
+        # shellcheck disable=SC2086
+        if [ -n "$_rest" ]; then
+            rescue_without '^[a-z]+: /etc/.*: No such file or directory$' \
+                dpkg --remove --force-depends $_rest || return 1
         fi
-        # (Postfix's package writes main.cf from the answers debconf keeps
-        # of its questions, the old mail domains among them: forgotten, it
-        # writes it as on a new host)
+        if [ -n "$_purge" ]; then dpkg --purge --force-depends "$_purge" || return 1; fi
+        ;;
+    rpm)
+        # rpm warns of each of the settings that were moved that it could
+        # not remove the file
+        rescue_without '^warning: file .*: remove failed: No such file or directory$' \
+            rpm -e --nodeps "$@" || return 1
+        ;;
+    arch) pacman -Rdd --noconfirm "$@" || return 1 ;;
+    freebsd)
+        # pkg names each of the settings that were moved as a missing
+        # file, and says which account to remove by hand: not for a package
+        # that is put straight back
+        rescue_without ': missing file /|^==> You should manually remove ' \
+            pkg delete -f -y "$@" || return 1
+        ;;
+    openbsd)
+        # pkg_delete says of each of the settings that were moved that the
+        # file does not exist, and has the package's advice on what else to
+        # delete with it (ClamAV's signatures, sa-update's keys), which is
+        # not for a package that is put straight back
+        rescue_without '^File .* does not exist$|^You should also run |^--- -.* -+$' \
+            pkg_delete -I "$@" || return 1
+        ;;
+    netbsd)
+        # (a package says as it goes which accounts, files and folders
+        # are no longer used and can be removed, Postfix's queue among
+        # them: not for one that is put straight back, and shown only if
+        # the removal fails)
+        if ! pkg_delete -f "$@" >"$tmp/rescue-pkg-delete" 2>&1; then
+            cat "$tmp/rescue-pkg-delete"
+            return 1
+        fi
+        ;;
+    *) return 1 ;;
+    esac
+    return 0
+}
+# rescue_install ITEM PACKAGE...: the packages installed, as on a new host.
+#
+# Debian and Ubuntu: dpkg remembers the settings of a package that was
+# removed, and does not put back a file that is gone unless told to
+# (--force-confmiss; UCF_FORCE_CONFFMISS for the files ucf keeps). Postfix's
+# answers to its package's questions are forgotten first, as it writes
+# main.cf from them, the old mail domains among them. The services are not
+# started (policy-rc.d): the installer starts what this host is to have.
+# What only a first install does is done after it: Apache's PHP module is
+# enabled again, and Dovecot gets its links to the system's certificate.
+rescue_install() {
+    _ri=$1
+    shift
+    [ "$#" -gt 0 ] || return 0
+    case "$rescue_fam" in
+    deb)
         if [ "$_ri" = postfix ] && command -v debconf-communicate >/dev/null 2>&1; then
             echo PURGE | debconf-communicate postfix >/dev/null 2>&1
         fi
-        # (Postfix by itself first: the packages of its tables look for
-        # its settings as they are unpacked)
-        _first=
-        if [ "$_ri" = postfix ] && [ "$1" = postfix ] && [ "$#" -gt 1 ]; then
-            _first=postfix
-            shift
+        # (rescue_policy_rc: maia-upgrade.sh's on_exit removes it too, if
+        # this is interrupted)
+        if [ ! -e /usr/sbin/policy-rc.d ]; then
+            rescue_policy_rc=1
+            printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d
         fi
-        for _set in "$_first" "$*"; do
-            [ -n "$_set" ] || continue
-            # shellcheck disable=SC2086
-            DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFMISS=1 apt-get install -y -q --reinstall \
-                -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confdef $_set || return 1
-        done
+        DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFMISS=1 apt-get install -y -q \
+            -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confdef "$@"
+        _st=$?
+        [ "$rescue_policy_rc" = 1 ] && rm -f /usr/sbin/policy-rc.d
+        rescue_policy_rc=0
+        [ "$_st" = 0 ] || return 1
         if [ "$_ri" = apache ]; then
             for _m in /etc/apache2/mods-available/php*.load; do
-                [ -f "$_m" ] && a2enmod -q "$(basename "$_m" .load)" >/dev/null 2>&1
+                [ -f "$_m" ] || continue
+                # (PHP's module does not go with the one for many threads,
+                # which a new Apache comes with)
+                a2dismod -q mpm_event >/dev/null 2>&1
+                a2enmod -q mpm_prefork "$(basename "$_m" .load)" >/dev/null 2>&1
             done
         fi
         if [ "$_ri" = dovecot ] && [ -d /etc/dovecot/private ] && [ ! -e /etc/dovecot/private/dovecot.pem ] \
@@ -810,39 +995,14 @@ rescue_reinstall() {
     rpm)
         _dnf=dnf
         command -v dnf >/dev/null 2>&1 || _dnf=yum
-        # (the version that is installed, where the mirrors still have it;
-        # else the one they have now)
-        "$_dnf" reinstall -y "$@" || "$_dnf" upgrade -y "$@" || return 1
+        "$_dnf" install -y "$@" || return 1
         ;;
-    arch)
-        # pacman warns that each is up to date, which is what was asked for
-        rescue_without ' is up to date -- reinstalling$' pacman -S --noconfirm "$@" || return 1
-        ;;
-    freebsd) pkg install -f -y "$@" || return 1 ;;
-    openbsd)
-        # pkg_add says of each of the settings that were moved that the file
-        # does not exist, before it puts the package's own there. It takes
-        # the package out first, and has that package's advice on what else
-        # to delete with it (ClamAV's signatures, sa-update's keys), which
-        # is not for a package that is put straight back.
-        rescue_without '^File .* does not exist$|^You should also run |^--- -.* -+$' \
-            pkg_add -I -r -D installed "$@" || return 1
-        ;;
+    arch) pacman -S --noconfirm "$@" || return 1 ;;
+    freebsd) pkg install -y "$@" || return 1 ;;
+    openbsd) pkg_add -I "$@" || return 1 ;;
     netbsd)
-        # pkgin has nothing to do for a package that is installed, and its
-        # files are: what is gone is the settings, which the package's own
-        # install script makes the folders for, and copies from
-        # share/examples. Its two stages are run as pkg_add runs them.
-        _db=$(pkg_admin config-var PKG_DBDIR 2>/dev/null)
-        [ -d "$_db" ] || _db=/usr/pkg/pkgdb
-        while read -r _d; do
-            [ -d "$rescue_dir/moved$_d" ] && mkdir -p "$_d"
-        done <"$tmp/rescue-set-$_ri"
-        for _p in "$@"; do
-            _n=$(pkg_info -E "$_p" 2>/dev/null) || return 1
-            [ -f "$_db/$_n/+INSTALL" ] || continue
-            ( cd "$_db/$_n" && sh ./+INSTALL "$_n" PRE-INSTALL && sh ./+INSTALL "$_n" POST-INSTALL ) || return 1
-        done
+        . ./netbsd/scripts/packages-lib.sh
+        pkgin_all "$@" || return 1
         ;;
     *) return 1 ;;
     esac
@@ -897,8 +1057,21 @@ rescue_cron_accounts() {
 for _it in $rescue_items; do
     rescue_item_settings "$_it" >"$tmp/rescue-set-$_it"
     rescue_item_pkgs "$_it" >"$tmp/rescue-pkg-$_it"
+    # (rescue-add: what is to be installed: those, and what a --rescue that
+    # stopped at this line had removed)
+    {
+        cat "$tmp/rescue-pkg-$_it"
+        [ -f "$rescue_unfinished" ] \
+            && awk -v it="$_it" '$1 == it { for (i = 2; i <= NF; i++) print $i }' "$rescue_unfinished"
+    } | sort -u >"$tmp/rescue-add-$_it"
     # (said without the words the tests take for a warning)
-    if [ -s "$tmp/rescue-pkg-$_it" ]; then _fi="installed"; else _fi="no package of it here"; fi
+    if [ -s "$tmp/rescue-pkg-$_it" ]; then
+        _fi="installed"
+    elif [ -s "$tmp/rescue-add-$_it" ]; then
+        _fi="removed by a --rescue that stopped"
+    else
+        _fi="no package of it here"
+    fi
     if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fi="OpenBSD's own"; fi
     if [ -s "$tmp/rescue-set-$_it" ]; then
         _fs="settings in $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
@@ -1001,7 +1174,7 @@ if [ "$UNATTENDED" = 1 ]; then
     rescue_chosen=$_kept
 else
     rescue_chosen=$(sh ./frontend/choose.sh "Starting over: what to clear" \
-"Tick what --rescue is to clear. Settings are moved to a backup folder, not deleted, and a package that is installed is installed again as it comes. The database server's data is moved aside whole, every database in it. Mailboxes and queued mail are never touched." \
+"Tick what --rescue is to clear. Settings are moved to a backup folder, not deleted, and a package that is installed is removed, and installed as on a new host. The database server's data is moved aside whole, every database in it. Mailboxes and queued mail are never touched." \
         maia "Maia's folders: $found_maia" on \
         dbserver "The database server: $found_dbserver" "$tick_dbserver" \
         maiadb "   Maia's database and account alone: $found_maiadb" "$tick_maiadb" \
@@ -1082,13 +1255,18 @@ for _it in $rescue_items; do
     if [ -s "$tmp/rescue-set-$_it" ]; then
         nothing=0
         echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir"
-        if [ -s "$tmp/rescue-pkg-$_it" ]; then
-            echo "  and installs again, as they come: $(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')"
+        if [ -s "$tmp/rescue-add-$_it" ]; then
+            echo "  removes its packages, and installs them as on a new host:"
+            echo "  $(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')"
         fi
     elif [ -s "$tmp/rescue-pkg-$_it" ]; then
         nothing=0
-        echo "- $_nm: no settings of it are here; installs again, as they come:"
-        echo "  $(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')"
+        echo "- $_nm: no settings of it are here; removes its packages, and installs them"
+        echo "  as on a new host: $(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')"
+    elif [ -s "$tmp/rescue-add-$_it" ]; then
+        nothing=0
+        echo "- $_nm: installs what a --rescue that stopped had removed:"
+        echo "  $(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')"
     else
         echo "- $_nm: nothing of it is here to move"
     fi
@@ -1398,6 +1576,28 @@ rescue_prove_server() {
 # ---------------------------------------------------------------- do it
 
 stage "Starting over"
+# The packages that are to be removed and installed, downloaded first: a
+# mirror that cannot be reached is found out while nothing has changed
+for _it in $rescue_items; do
+    rescue_has "$_it" || continue
+    [ -s "$tmp/rescue-add-$_it" ] || continue
+    _nm=$(rescue_item_name "$_it")
+    _pk=$(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')
+    # shellcheck disable=SC2086
+    rescue_fetch $_pk >"$tmp/rescue-fetch" 2>&1 </dev/null &
+    if step_wait "Downloading the packages of $_nm" $!; then
+        ok "$_nm: its packages are downloaded, to install after they are removed"
+    else
+        fail "$_nm: its packages could not be downloaded: $_pk"
+        echo "  The last of what the package manager said:"
+        tail -n 15 "$tmp/rescue-fetch" | sed 's/^/  | /'
+        fail "Nothing changed: without them, what --rescue removes could not be installed again."
+        echo "  When the packages can be downloaded, run the installer with --rescue again;"
+        echo "  or leave that line unticked (unattended: MAIA_INSTALL_RESCUE_KEEP=$_it)."
+        [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
+        exit 1
+    fi
+done
 mkdir -p "$rescue_dir" && chmod 700 "$rescue_dir" || { fail "could not make $rescue_dir"; exit 1; }
 {
     echo "What maia-upgrade.sh --rescue did on $(date), for a new install."
@@ -1560,12 +1760,49 @@ if [ "$erase" = 1 ]; then
 fi
 [ "$server_started" = 1 ] && [ "$erase" = 0 ] && rescue_server stop >/dev/null 2>&1
 
+# rescue_gave_up ITEM HOW: --rescue stops at this line, whose packages
+# could not be removed or installed (HOW), and the installer does not go on.
+# It says what was done and what was not reached, and what to do; what was
+# removed and is not installed is kept for the next --rescue
+# (rescue_unfinished).
+rescue_gave_up() {
+    _gn=$(rescue_item_name "$1")
+    _gp=$(tr '\n' ' ' <"$tmp/rescue-add-$1" | sed 's/ $//')
+    {
+        [ -f "$rescue_unfinished" ] && awk -v it="$1" '$1 != it' "$rescue_unfinished"
+        echo "$1 $_gp"
+    } >"$tmp/rescue-unfinished"
+    cat "$tmp/rescue-unfinished" >"$rescue_unfinished"
+    _left=
+    _seen=0
+    for _g in $rescue_items; do
+        if [ "$_g" = "$1" ]; then _seen=1; continue; fi
+        [ "$_seen" = 1 ] && rescue_has "$_g" && _left="$_left, $(rescue_item_name "$_g")"
+    done
+    rescue_has cron && _left="$_left, the installer's cron jobs"
+    echo
+    fail "--rescue stops at $_gn: its packages could not be $2."
+    echo "  Its packages: $_gp"
+    echo "  Its settings are in $rescue_dir/moved, and the lines before it are done."
+    rescue_item_data "$1" | while read -r _dd; do
+        [ -d "$_dd.maia-rescue" ] && echo "  What was in $_dd is kept in $_dd.maia-rescue."
+    done
+    [ -n "$_left" ] && echo "  Not reached: ${_left#, }."
+    echo "  The installer does not go on. Once the package manager can install them,"
+    echo "  run the installer with --rescue again: it installs these packages as on a"
+    echo "  new host, and goes on with the lines that were not reached."
+    rescue_note "--rescue STOPPED at $_gn: its packages could not be $2: $_gp"
+    rescue_note "Run the installer with --rescue again; it installs them as on a new host."
+    [ -n "$_left" ] && rescue_note "Not reached: ${_left#, }."
+    exit 1
+}
+
 # The mail server, the scanner's programs and the web server: each stopped,
-# its settings moved to the backup folder, and what is installed of it
-# installed again as it comes
+# its settings moved to the backup folder, its packages removed, and
+# installed as on a new host
 for _it in $rescue_items; do
     rescue_has "$_it" || continue
-    [ -s "$tmp/rescue-set-$_it" ] || [ -s "$tmp/rescue-pkg-$_it" ] || continue
+    [ -s "$tmp/rescue-set-$_it" ] || [ -s "$tmp/rescue-add-$_it" ] || continue
     _nm=$(rescue_item_name "$_it")
     rescue_item_stop "$_it"
     if [ "$_it" = apache ] && [ -d /etc/apache2 ]; then
@@ -1574,11 +1811,18 @@ for _it in $rescue_items; do
             >"$rescue_dir/apache2-enabled.txt"
         rescue_note "apache2-enabled.txt: the sites, settings and modules that were enabled in /etc/apache2."
     fi
+    : >"$tmp/rescue-dirs-$_it"
     while read -r _d; do
         mkdir -p "$rescue_dir/moved$(dirname "$_d")"
         # a socket is no setting, and does not move to another file system:
         # gpg-agent leaves its own with sa-update's keys
         [ -d "$_d" ] && find "$_d" -type s -exec rm -f {} + 2>/dev/null
+        # (a folder's owner and mode, for the empty one its packages find
+        # in its place as they are removed)
+        if [ -d "$_d" ]; then
+            echo "$_d $(ls -ldn "$_d" | awk '{ print $3 ":" $4 }')" \
+                "$(stat -c %a "$_d" 2>/dev/null || stat -f %Lp "$_d" 2>/dev/null || echo 755)" >>"$tmp/rescue-dirs-$_it"
+        fi
         if mv "$_d" "$rescue_dir/moved$_d"; then
             ok "moved $_d to $rescue_dir/moved$_d"
             rescue_note "moved$_d: was $_d ($_nm)"
@@ -1587,24 +1831,50 @@ for _it in $rescue_items; do
             exit 1
         fi
     done <"$tmp/rescue-set-$_it"
-    if [ -s "$tmp/rescue-pkg-$_it" ]; then
-        _pk=$(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')
-        echo "Installing again, as they come: $_pk"
+    if [ -s "$tmp/rescue-add-$_it" ]; then
+        _pk=$(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')
+        # (signatures, rules and logs: out of the way of the removal)
+        rescue_data_aside "$_it"
+        if [ -s "$tmp/rescue-pkg-$_it" ]; then
+            # (an empty folder where each one of settings was, until the
+            # packages are removed: a package takes its folder with it, and
+            # complains of one that is not there. Not for the install: left
+            # there, OpenBSD's Postfix takes it for settings to keep, and
+            # puts none of its own in.)
+            while read -r _d _own _mode; do
+                [ -e "$_d" ] || { mkdir "$_d" && chown "$_own" "$_d" && chmod "$_mode" "$_d"; }
+            done <"$tmp/rescue-dirs-$_it"
+            _rm=$(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')
+            echo "Removing: $_rm"
+            # shellcheck disable=SC2086
+            rescue_remove "$_it" $_rm || rescue_gave_up "$_it" removed
+            while read -r _d _own _mode; do
+                [ -d "$_d" ] && rmdir "$_d" 2>/dev/null
+            done <"$tmp/rescue-dirs-$_it"
+            ok "$_nm: its packages are removed"
+        fi
+        echo "Installing, as on a new host: $_pk"
         # shellcheck disable=SC2086
-        if rescue_reinstall "$_it" $_pk; then
-            ok "$_nm: installed again, with its packages' own settings"
-            rescue_note "$_nm was installed again, with its packages' own settings: $_pk"
-            # (Dovecot's, as the package put them: not a mail setup of the
-            # host's own, which the installer would ask to keep;
-            # dovecot_own_conf, in installer-lib.sh)
-            if [ "$_it" = dovecot ] && [ -f "$(dovecot_conf_dir)/dovecot.conf" ]; then
-                cksum <"$(dovecot_conf_dir)/dovecot.conf" >"$(dovecot_conf_dir)/dovecot.conf.maia-rescue"
+        rescue_install "$_it" $_pk || rescue_gave_up "$_it" "installed again"
+        # (what a package starts as it is installed stops again: the
+        # installer starts what this host is to have)
+        rescue_item_stop "$_it"
+        rescue_data_back "$_it"
+        if [ -f "$rescue_unfinished" ]; then
+            awk -v it="$_it" '$1 != it' "$rescue_unfinished" >"$tmp/rescue-unfinished"
+            if [ -s "$tmp/rescue-unfinished" ]; then
+                cat "$tmp/rescue-unfinished" >"$rescue_unfinished"
+            else
+                rm -f "$rescue_unfinished"
             fi
-        else
-            warn "$_nm could not be installed again ($_pk): its settings are missing until"
-            warn "it is. The install that follows may stop at it; install those packages"
-            warn "again by hand then, and run the installer once more."
-            rescue_note "$_nm could NOT be installed again: $_pk"
+        fi
+        ok "$_nm: installed as on a new host, with its packages' own settings"
+        rescue_note "$_nm was removed, and installed as on a new host, with its packages' own settings: $_pk"
+        # (Dovecot's, as the package put them: not a mail setup of the
+        # host's own, which the installer would ask to keep;
+        # dovecot_own_conf, in installer-lib.sh)
+        if [ "$_it" = dovecot ] && [ -f "$(dovecot_conf_dir)/dovecot.conf" ]; then
+            cksum <"$(dovecot_conf_dir)/dovecot.conf" >"$(dovecot_conf_dir)/dovecot.conf.maia-rescue"
         fi
     fi
 done

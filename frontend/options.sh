@@ -71,12 +71,13 @@ it, is past upgrading:
   - nothing changes until the word "rescue" is typed
   - the folders and settings that are ticked move to
     /var/backups/maia-rescue-DATE, and are not deleted; their packages
-    are installed again as they come, with their own settings
+    are removed, and installed as on a new host, with their own settings
+    (downloaded first: if they cannot be, nothing changes)
   - Maia's database and its account are dropped (a dump first, if asked
     for); or the whole database server is started over empty, its data
     moved aside: with other databases in it, only after a second word
   - never touched: mailboxes, the mail in Postfix's queue, a database on
-    another host
+    another host; ClamAV's signatures and SpamAssassin's rules are kept
   - then the installer asks its questions, as on a new host
 
 See "Starting over" in docs/upgrade.txt.
