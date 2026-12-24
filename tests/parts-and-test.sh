@@ -145,7 +145,7 @@ note "a database server, as the one this host's database is on"
         # test's)
         ( . ./netbsd/scripts/installer-lib.sh
           . ./netbsd/scripts/packages-lib.sh
-          pkgin_all mariadb-server ) \
+          pkgin_mariadb mariadb-server ) \
             && install -o root -g wheel -m 555 /usr/pkg/share/examples/rc.d/mariadb /etc/rc.d/mariadb \
             && echo mariadb=YES >>/etc/rc.conf && /etc/rc.d/mariadb start
         ;;
