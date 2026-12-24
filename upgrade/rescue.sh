@@ -916,7 +916,13 @@ rescue_remove() {
             rpm -e --nodeps "$@" || return 1
         ;;
     arch) pacman -Rdd --noconfirm "$@" || return 1 ;;
-    freebsd) pkg delete -f -y "$@" || return 1 ;;
+    freebsd)
+        # pkg names each of the settings that were moved as a missing
+        # file, and says which account to remove by hand: not for a package
+        # that is put straight back
+        rescue_without ': missing file /|^==> You should manually remove ' \
+            pkg delete -f -y "$@" || return 1
+        ;;
     openbsd)
         # pkg_delete says of each of the settings that were moved that the
         # file does not exist, and has the package's advice on what else to
@@ -925,7 +931,16 @@ rescue_remove() {
         rescue_without '^File .* does not exist$|^You should also run |^--- -.* -+$' \
             pkg_delete -I "$@" || return 1
         ;;
-    netbsd) pkg_delete -f "$@" || return 1 ;;
+    netbsd)
+        # (a package says as it goes which accounts, files and folders
+        # are no longer used and can be removed, Postfix's queue among
+        # them: not for one that is put straight back, and shown only if
+        # the removal fails)
+        if ! pkg_delete -f "$@" >"$tmp/rescue-pkg-delete" 2>&1; then
+            cat "$tmp/rescue-pkg-delete"
+            return 1
+        fi
+        ;;
     *) return 1 ;;
     esac
     return 0
@@ -1796,11 +1811,18 @@ for _it in $rescue_items; do
             >"$rescue_dir/apache2-enabled.txt"
         rescue_note "apache2-enabled.txt: the sites, settings and modules that were enabled in /etc/apache2."
     fi
+    : >"$tmp/rescue-dirs-$_it"
     while read -r _d; do
         mkdir -p "$rescue_dir/moved$(dirname "$_d")"
         # a socket is no setting, and does not move to another file system:
         # gpg-agent leaves its own with sa-update's keys
         [ -d "$_d" ] && find "$_d" -type s -exec rm -f {} + 2>/dev/null
+        # (a folder's owner and mode, for the empty one its packages find
+        # in its place as they are removed)
+        if [ -d "$_d" ]; then
+            echo "$_d $(ls -ldn "$_d" | awk '{ print $3 ":" $4 }')" \
+                "$(stat -c %a "$_d" 2>/dev/null || stat -f %Lp "$_d" 2>/dev/null || echo 755)" >>"$tmp/rescue-dirs-$_it"
+        fi
         if mv "$_d" "$rescue_dir/moved$_d"; then
             ok "moved $_d to $rescue_dir/moved$_d"
             rescue_note "moved$_d: was $_d ($_nm)"
@@ -1814,6 +1836,12 @@ for _it in $rescue_items; do
         # (signatures, rules and logs: out of the way of the removal)
         rescue_data_aside "$_it"
         if [ -s "$tmp/rescue-pkg-$_it" ]; then
+            # (an empty folder where each one of settings was: a package
+            # that is removed takes its folder with it, and complains of
+            # one that is not there)
+            while read -r _d _own _mode; do
+                [ -e "$_d" ] || { mkdir "$_d" && chown "$_own" "$_d" && chmod "$_mode" "$_d"; }
+            done <"$tmp/rescue-dirs-$_it"
             _rm=$(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')
             echo "Removing: $_rm"
             # shellcheck disable=SC2086
