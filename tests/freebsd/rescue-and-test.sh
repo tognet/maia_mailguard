@@ -197,7 +197,7 @@ grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ 
     || fail "ClamAV's signatures, SpamAssassin's rules or Postfix's queue were not kept"
 rm -f /var/db/clamav/rescue-test.marker /var/db/spamassassin/rescue-test.marker /var/spool/postfix/rescue-test.marker
 _said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/install-again.log \
-    | grep -e '^mv: ' -e '^cp: ' -e '^warning: ' -e '^pkg: ' -e '[Nn]o such file')
+    | grep -e '^mv: ' -e '^cp: ' -e '^warning: ' -e '^pkg: ' -e '[Nn]o such file' -e 'missing file' -e 'can be removed' -e 'should manually remove')
 [ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 [ "$(backups)" -gt "$n" ] && grep -q 'rescue-test marker' "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/maia.conf" \
