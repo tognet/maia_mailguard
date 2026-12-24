@@ -81,6 +81,14 @@ rescue_root() {
     shift
     if [ -n "$rescue_cnf" ]; then "$_p" --defaults-extra-file="$rescue_cnf" "$@"; else "$_p" -u root "$@"; fi
 }
+# The list of databases is kept as "name size tables" lines. rescue_dbs_show
+# prints it without the last; rescue_dbs_others keeps the ones that are not
+# Maia's, leaving out the empty "test" a new MariaDB or MySQL comes with.
+rescue_dbs_show() { awk '{ printf "    %-30s %s\n", $1, $2 }'; }
+rescue_dbs_others() { awk -v maia="$db_db" '$1 != maia && !($1 == "test" && $3 == 0)'; }
+# rescue_count N THING: "1 thing", "3 things"
+rescue_count() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi; }
+
 rescue_sql() {
     rescue_root db_client -N -B -e "$1" </dev/null 2>/dev/null
 }
@@ -550,11 +558,12 @@ if [ -n "$server_bin" ]; then
     done
     if [ "$server_login" = 1 ]; then
         echo "  its databases, with their size in MB:"
-        rescue_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1)
+        # the third column, the number of tables, is not shown
+        rescue_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1), COUNT(t.TABLE_NAME)
             FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
             WHERE s.SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
-            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s\n", $1, $2 }' >"$tmp/rescue-dbs"
-        [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
+            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s %s\n", $1, $2, $3 }' >"$tmp/rescue-dbs"
+        [ -s "$tmp/rescue-dbs" ] && rescue_dbs_show <"$tmp/rescue-dbs" || echo "    (none)"
     else
         echo "  root does not log in to it as the installers do (without a password, or"
         echo "  with installer.tmpl's ROOTPASS),"
@@ -570,9 +579,10 @@ if [ "$server_login" != 1 ] && [ "$datadir_full" = 1 ]; then
     for _d in "$datadir"/*/; do
         _n=$(basename "$_d")
         case "$_n" in mysql|performance_schema|sys|'#'*|'*') continue ;; esac
-        printf '    %-30s %s\n' "$_n" "$(du -sk "$_d" 2>/dev/null | awk '{ printf "%.1f", $1 / 1024 }')"
+        printf '    %-30s %s %s\n' "$_n" "$(du -sk "$_d" 2>/dev/null | awk '{ printf "%.1f", $1 / 1024 }')" \
+            "$(ls "$_d" 2>/dev/null | grep -c -v '^db\.opt$')"
     done >"$tmp/rescue-dbs"
-    [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
+    [ -s "$tmp/rescue-dbs" ] && rescue_dbs_show <"$tmp/rescue-dbs" || echo "    (none)"
 fi
 if [ -n "$conflict" ]; then
     if [ "$OS" = freebsd ]; then
@@ -733,6 +743,14 @@ rescue_item_stop() {
     done
     return 0
 }
+# rescue_without PATTERN COMMAND...: runs the command, leaving out the lines
+# of what it says that match, and returns its status
+rescue_without() {
+    _rw=$1; shift
+    { "$@" 2>&1; echo $? >"$tmp/rescue-status"; } | grep -v -e "$_rw"
+    [ "$(cat "$tmp/rescue-status" 2>/dev/null)" = 0 ]
+}
+
 # rescue_reinstall ITEM PACKAGE...: the packages installed again as they
 # come, which puts their own settings where the old ones were moved from.
 # The package manager says what it does. Status 1 when it could not.
@@ -745,6 +763,9 @@ rescue_item_stop() {
 # enables its modules; the PHP module is enabled again after it, and
 # Dovecot gets the links to the system's certificate back, as on a first
 # install. Postfix's answers to its package's questions are forgotten.
+#
+# NetBSD: an installed package is not installed again; its install script
+# is run again instead, which copies the settings the package comes with.
 rescue_reinstall() {
     _ri=$1
     shift
@@ -792,13 +813,31 @@ rescue_reinstall() {
         # else the one they have now)
         "$_dnf" reinstall -y "$@" || "$_dnf" upgrade -y "$@" || return 1
         ;;
-    arch) pacman -S --noconfirm "$@" || return 1 ;;
+    arch)
+        # pacman warns that each is up to date, which is what was asked for
+        rescue_without ' is up to date -- reinstalling$' pacman -S --noconfirm "$@" || return 1
+        ;;
     freebsd) pkg install -f -y "$@" || return 1 ;;
-    openbsd) pkg_add -I -r -D installed "$@" || return 1 ;;
+    openbsd)
+        # pkg_add says of each of the settings that were moved that the file
+        # does not exist, before it puts the package's own there
+        rescue_without '^File .* does not exist$' pkg_add -I -r -D installed "$@" || return 1
+        ;;
     netbsd)
-        . ./netbsd/scripts/packages-lib.sh
-        pkgin_ready || return 1
-        pkgin -y -F install "$@" || return 1
+        # pkgin has nothing to do for a package that is installed, and its
+        # files are: what is gone is the settings, which the package's own
+        # install script makes the folders for, and copies from
+        # share/examples. Its two stages are run as pkg_add runs them.
+        _db=$(pkg_admin config-var PKG_DBDIR 2>/dev/null)
+        [ -d "$_db" ] || _db=/usr/pkg/pkgdb
+        while read -r _d; do
+            [ -d "$rescue_dir/moved$_d" ] && mkdir -p "$_d"
+        done <"$tmp/rescue-set-$_ri"
+        for _p in "$@"; do
+            _n=$(pkg_info -E "$_p" 2>/dev/null) || return 1
+            [ -f "$_db/$_n/+INSTALL" ] || continue
+            ( cd "$_db/$_n" && sh ./+INSTALL "$_n" PRE-INSTALL && sh ./+INSTALL "$_n" POST-INSTALL ) || return 1
+        done
         ;;
     *) return 1 ;;
     esac
@@ -899,7 +938,7 @@ fi
 { [ -n "$server_bin" ] || [ "$datadir_full" = 1 ]; } && can_erase=1
 [ -n "$conflict" ] && { needed=1; can_erase=1; }
 others=0
-[ -s "$tmp/rescue-dbs" ] && others=$(awk -v maia="$db_db" '$1 != maia { n++ } END { print n + 0 }' "$tmp/rescue-dbs")
+[ -s "$tmp/rescue-dbs" ] && others=$(rescue_dbs_others <"$tmp/rescue-dbs" | awk 'END { print NR + 0 }')
 db_size=
 if [ "$can_drop" = 1 ]; then
     db_size=$(rescue_sql "SELECT ROUND(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1)
@@ -925,11 +964,11 @@ elif [ -n "$conflict" ]; then
 elif [ "$needed" = 1 ]; then
     found_dbserver="cannot be used as it is"; tick_dbserver=on
 elif [ "$can_drop" != 1 ]; then
-    found_dbserver="not Maia's: $others databases"
+    found_dbserver="not Maia's: $(rescue_count "$others" database)"
 elif [ "$others" = 0 ]; then
     found_dbserver="holds Maia's database alone"; tick_dbserver=on
 else
-    found_dbserver="holds $others other databases too"
+    found_dbserver="holds $(rescue_count "$others" "other database") too"
 fi
 tick_maiadb=off
 if [ "$can_drop" = 1 ] && [ -n "$db_size" ]; then
@@ -1000,8 +1039,8 @@ if [ "$erase" = 1 ]; then
     echo "- starts the database server here over, empty: its data folder, $datadir,"
     echo "  is renamed to $datadir.maia-rescue-${rescue_dir##*-rescue-},"
     if [ "$others" != 0 ]; then
-        echo "  with EVERY database in it, Maia's and these $others:"
-        awk -v maia="$db_db" '$1 != maia' "$tmp/rescue-dbs"
+        echo "  with EVERY database in it: Maia's, and"
+        rescue_dbs_others <"$tmp/rescue-dbs" | rescue_dbs_show
     else
         echo "  with Maia's database in it"
     fi
@@ -1532,6 +1571,9 @@ for _it in $rescue_items; do
     fi
     while read -r _d; do
         mkdir -p "$rescue_dir/moved$(dirname "$_d")"
+        # a socket is no setting, and does not move to another file system:
+        # gpg-agent leaves its own with sa-update's keys
+        [ -d "$_d" ] && find "$_d" -type s -exec rm -f {} + 2>/dev/null
         if mv "$_d" "$rescue_dir/moved$_d"; then
             ok "moved $_d to $rescue_dir/moved$_d"
             rescue_note "moved$_d: was $_d ($_nm)"

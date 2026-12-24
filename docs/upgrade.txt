@@ -703,10 +703,12 @@ settings that are gone (a purge would too, and Postfix's deletes the mail
 in its queue); Apache's own package is purged and installed, as only a
 first install enables its modules, and the PHP module is enabled again.
 On the RHEL family with dnf reinstall, on Arch with pacman -S, on FreeBSD
-with pkg install -f, on OpenBSD with pkg_add -r -D installed, on NetBSD
-with pkgin -F install. If that fails, --rescue says so and goes on: the
-settings are in the backup folder, and the package has to be installed
-again by hand before the installer can set it up.
+with pkg install -f, on OpenBSD with pkg_add -r -D installed. On NetBSD
+the package stays as it is, and its own install script is run again,
+which copies its settings from /usr/pkg/share/examples. If that fails,
+--rescue says so and goes on: the settings are in the backup folder, and
+the package has to be installed again by hand before the installer can
+set it up.
 
 Dovecot's settings as its package puts them are not taken for a mail setup
 of the host's own afterwards ("An existing mail setup" in
