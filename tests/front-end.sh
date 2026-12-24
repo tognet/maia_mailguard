@@ -578,6 +578,42 @@ INSTALLER
             || { fail "./install --verbose with a long step:"; cat -v "$work/out"; }
     fi
 fi
+
+# 16. A list to tick (ui_checklist, through frontend/choose.sh, which
+#     --rescue asks with): as plain text a yes or no for each line, Enter
+#     for how the line comes, and a line under another goes with it when
+#     that one is yes; with each program for menus that is here, the space
+#     bar ticks. The tags that are ticked are printed, one a line.
+list="sh frontend/choose.sh 'What to clear' 'Tick them.' one 'The first' on two 'The second' off under '   Under the second' on four 'The fourth' on five 'The fifth' off"
+got=$(printf '\n\n\n\n\n' | MAIA_INSTALL_PLAIN=1 sh -c "$list" 2>"$work/err" | tr '\n' ' ')
+[ "$got" = "one under four " ] && grep -q 'The second \[y/N\]' "$work/err" && grep -q 'The first \[Y/n\]' "$work/err" \
+    && ok "a list to tick, as plain text: Enter takes each line as it comes" \
+    || { fail "the list as it comes gave '$got':"; cat "$work/err"; }
+got=$(printf 'n\ny\n\ny\n' | MAIA_INSTALL_PLAIN=1 sh -c "$list" 2>"$work/err" | tr '\n' ' ')
+[ "$got" = "two under four five " ] && grep -q 'Under the second: with the line above' "$work/err" \
+    && ok "a line under another is not asked when that one is yes, and is ticked with it" \
+    || { fail "the list with the second line answered yes gave '$got':"; cat "$work/err"; }
+printf 'y\n' | MAIA_INSTALL_PLAIN=1 sh -c "$list" >"$work/out" 2>/dev/null
+[ "$?" = 1 ] && [ ! -s "$work/out" ] && ok "the end of the answers leaves the list: status 1, and nothing ticked" \
+    || { fail "the list, left half way:"; cat "$work/out"; }
+if [ -n "$python" ]; then
+    cd "$tree" || exit 2
+    for prog in bsddialog whiptail dialog cui; do
+        case "$os:$prog" in
+        linux:bsddialog) continue ;;
+        *:cui) [ -n "$cui_perl" ] || continue ;;
+        *) command -v "$prog" >/dev/null 2>&1 || continue ;;
+        esac
+        # the down arrow to the second line, the space bar, Enter
+        rm -f "$work/ticked"
+        "$python" tests/on-terminal.py 'keys:\eOB| |\r' "MAIA_INSTALL_MENUS=$prog $list >'$work/ticked'" >"$work/out" 2>&1
+        status=$?
+        got=$(tr '\n' ' ' <"$work/ticked" 2>/dev/null)
+        [ "$status" = 0 ] && [ "$got" = "one two under four " ] \
+            && ok "$prog: a list to tick, and the space bar ticks a line" \
+            || { fail "the list with $prog (status $status) gave '$got':"; cat -v "$work/out" | tail -c 1500; }
+    done
+fi
 cd "$work" || exit 2
 
 exit $failed

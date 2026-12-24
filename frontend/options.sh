@@ -60,21 +60,23 @@ Maia Mailguard runs them, as a rule the one with the web interface: on
 two hosts, every user gets each quarantine digest and reminder twice.
 See docs/cronjob.txt.
 
---rescue is for a host that has Maia Mailguard already, or the half of
-an install that stopped, when what is here is not wanted any more:
+--rescue is for a host whose Maia Mailguard, or the mail setup around
+it, is past upgrading:
 
-  - it shows what it found: Maia's folders, the database server here,
-    and every database on it with its size
+  - it shows what it found, then a list to tick: Maia's folders, the
+    database server, Maia's database alone, Postfix, Dovecot, ClamAV,
+    SpamAssassin, the installer's cron jobs, and the web server. All are
+    ticked as it comes but the web server, and the database server where
+    it holds other databases than Maia's
   - nothing changes until the word "rescue" is typed
-  - Maia's settings, scripts, templates and web interface move to
-    /var/backups/maia-rescue-DATE; maiad stops
-  - Maia's database and its account are dropped from the database server
-    on this host (a dump first, if asked for); the other databases there
-    stay, and so does the server
-  - a database server that cannot be used as it is can be started over
-    empty, after a second question: its data is moved aside, not deleted
-  - a database on another host is left as it is; so are Postfix,
-    Dovecot, mailboxes and the mail in the queue
+  - the folders and settings that are ticked move to
+    /var/backups/maia-rescue-DATE, and are not deleted; their packages
+    are installed again as they come, with their own settings
+  - Maia's database and its account are dropped (a dump first, if asked
+    for); or the whole database server is started over empty, its data
+    moved aside: with other databases in it, only after a second word
+  - never touched: mailboxes, the mail in Postfix's queue, a database on
+    another host
   - then the installer asks its questions, as on a new host
 
 See "Starting over" in docs/upgrade.txt.

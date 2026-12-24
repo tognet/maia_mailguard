@@ -1,53 +1,57 @@
 # upgrade/rescue.sh: starting over, for an installer run with --rescue (or
-# MAIA_INSTALL_RESCUE=1). What Maia has on this host is moved aside and its
-# database cleared, so that the installer then installs as on a new host.
-# Read by upgrade/maia-upgrade.sh --rescue, once it has found what this host
-# has (has_scanner, has_web, has_scripts, old_package, old_layout, legacy and
+# MAIA_INSTALL_RESCUE=1): for a host whose Maia Mailguard, or the mail setup
+# around it, is past upgrading. What is ticked of the list below is moved
+# aside, so that the installer then installs as on a new host. Read by
+# upgrade/maia-upgrade.sh --rescue, once it has found what this host has
+# (has_scanner, has_web, has_scripts, old_package, old_layout, legacy and
 # the paths); see "Starting over" in docs/upgrade.txt.
 #
-# It shows what is here, and nothing changes until it is confirmed by typing
-# a word, not y:
+# It shows what is here, then the list, every line of it whether anything
+# of that line was found or not (a host in trouble may have lost a package
+# or its settings):
 #
-#   rescue                Maia's configuration, scripts, templates and web
-#                        interface move to /var/backups/maia-rescue-DATE
-#                        (but for the TLS certificate and key in its
-#                        configuration folder's tls/, which Postfix and
-#                        Dovecot use: they stay where they are);
-#                        maiad stops; the FreeBSD package from before 1.05 is
-#                        removed; and Maia's database and its account are
-#                        dropped from the database server on this host, when
-#                        root can log in to it (a dump first, if asked for).
-#   erase all databases  only when that server cannot be used as it is: it
-#                        does not start, root cannot log in to it, its data is
-#                        here without a server, or its packages are in the way
-#                        of what the installer installs (db_conflict, in
-#                        installer-lib.sh: on FreeBSD a MariaDB or other
-#                        MySQL client, beside the one Maia's Perl driver
-#                        needs; on Debian and Ubuntu MySQL's or Percona's
-#                        server, beside MariaDB's). Its data folder is renamed
-#                        beside itself, every database in it with it (they are
-#                        listed first), and those packages are removed. The
-#                        installer then installs or starts a server with an
-#                        empty data folder.
+#   maia          Maia's configuration, scripts, templates and web interface
+#                 move to /var/backups/maia-rescue-DATE (but for the TLS
+#                 certificate and key in its configuration folder's tls/,
+#                 which Postfix and Dovecot use: they stay); maiad stops;
+#                 the FreeBSD package from before 1.05 is removed.
+#   dbserver      The database server on this host is started over empty:
+#                 stopped whatever it takes (rescue_stop_server; a server in
+#                 a jail or container is not touched), its data folder
+#                 renamed beside itself with every database in it, its
+#                 settings moved aside with its packages' own put back, and
+#                 it is started once on the new data folder, to see that it
+#                 does. Packages in the way of what the installer installs
+#                 (db_conflict, in installer-lib.sh) are removed. Ticked as
+#                 it comes when the server holds Maia's database alone, or
+#                 cannot be used as it is; with other databases there it is
+#                 not, and ticked all the same it asks for a second word.
+#   maiadb        Maia's database and its account alone are dropped from
+#                 that server, when root can log in to it (a dump first, if
+#                 asked for). It goes with the server when that is ticked.
+#   postfix       Each has its settings moved to the backup folder, and what
+#   dovecot       is installed of it is installed again as its package
+#   clamav        comes, with the package's own settings (rescue_reinstall).
+#   spamassassin  Mailboxes, the mail in Postfix's queue, ClamAV's
+#                 signatures and SpamAssassin's rules are not touched.
+#   cron          Maia's maintenance jobs, and the installer's sa-update,
+#                 are taken out of the crontabs they are in.
+#   apache        The web server's settings, with every other site's on
+#                 this host: not ticked as it comes.
 #
-#                        A server that does not work may still run, or keep
-#                        being restarted (mysqld_safe restarts one that
-#                        crashes): it is stopped whatever it takes, by the
-#                        system, then what restarts it, then by signal
-#                        (rescue_stop_server); a server in a jail or container
-#                        is not touched. Its socket and lock files go. For the
-#                        same server again (no packages removed), its settings
-#                        (option files) move aside too, with the packages' own
-#                        put back, and it is started once on the new, empty
-#                        data folder, to see now that it does: if it does not,
-#                        the install stops there, with its log.
+# Nothing changes until the list is answered and a word is typed, not y:
+# "rescue"; and "erase all databases" for a server that holds other
+# databases than Maia's.
 #
 # A database on another host, or a PostgreSQL one, is left as it is.
 #
 # Unattended (MAIA_INSTALL_UNATTENDED=1): --rescue or MAIA_INSTALL_RESCUE=1
-# stands for the first word; MAIA_INSTALL_RESCUE_DBSERVER=erase for the
-# second, and without it that case stops with nothing changed;
-# MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first.
+# stands for the list as it comes and for the first word. The database
+# server is cleared only where it cannot be used as it is, and only with
+# MAIA_INSTALL_RESCUE_DBSERVER=erase: without it that case stops with nothing
+# changed. MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first;
+# MAIA_INSTALL_RESCUE_APACHE=1 ticks the web server's line; and
+# MAIA_INSTALL_RESCUE_KEEP="postfix dovecot" leaves those lines alone.
 
 rescue_dir=/var/backups/maia-rescue-$(date +%Y%m%d-%H%M%S)
 rescue_policy_rc=0
@@ -77,6 +81,14 @@ rescue_root() {
     shift
     if [ -n "$rescue_cnf" ]; then "$_p" --defaults-extra-file="$rescue_cnf" "$@"; else "$_p" -u root "$@"; fi
 }
+# The list of databases is kept as "name size tables" lines. rescue_dbs_show
+# prints it without the last; rescue_dbs_others keeps the ones that are not
+# Maia's, leaving out the empty "test" a new MariaDB or MySQL comes with.
+rescue_dbs_show() { awk '{ printf "    %-30s %s\n", $1, $2 }'; }
+rescue_dbs_others() { awk -v maia="$db_db" '$1 != maia && !($1 == "test" && $3 == 0)'; }
+# rescue_count N THING: "1 thing", "3 things"
+rescue_count() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi; }
+
 rescue_sql() {
     rescue_root db_client -N -B -e "$1" </dev/null 2>/dev/null
 }
@@ -546,11 +558,12 @@ if [ -n "$server_bin" ]; then
     done
     if [ "$server_login" = 1 ]; then
         echo "  its databases, with their size in MB:"
-        rescue_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1)
+        # the third column, the number of tables, is not shown
+        rescue_sql "SELECT s.SCHEMA_NAME, ROUND(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) / 1048576, 1), COUNT(t.TABLE_NAME)
             FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
             WHERE s.SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
-            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s\n", $1, $2 }' >"$tmp/rescue-dbs"
-        [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
+            GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME" | awk '{ printf "    %-30s %s %s\n", $1, $2, $3 }' >"$tmp/rescue-dbs"
+        [ -s "$tmp/rescue-dbs" ] && rescue_dbs_show <"$tmp/rescue-dbs" || echo "    (none)"
     else
         echo "  root does not log in to it as the installers do (without a password, or"
         echo "  with installer.tmpl's ROOTPASS),"
@@ -566,9 +579,10 @@ if [ "$server_login" != 1 ] && [ "$datadir_full" = 1 ]; then
     for _d in "$datadir"/*/; do
         _n=$(basename "$_d")
         case "$_n" in mysql|performance_schema|sys|'#'*|'*') continue ;; esac
-        printf '    %-30s %s\n' "$_n" "$(du -sk "$_d" 2>/dev/null | awk '{ printf "%.1f", $1 / 1024 }')"
+        printf '    %-30s %s %s\n' "$_n" "$(du -sk "$_d" 2>/dev/null | awk '{ printf "%.1f", $1 / 1024 }')" \
+            "$(ls "$_d" 2>/dev/null | grep -c -v '^db\.opt$')"
     done >"$tmp/rescue-dbs"
-    [ -s "$tmp/rescue-dbs" ] && cat "$tmp/rescue-dbs" || echo "    (none)"
+    [ -s "$tmp/rescue-dbs" ] && rescue_dbs_show <"$tmp/rescue-dbs" || echo "    (none)"
 fi
 if [ -n "$conflict" ]; then
     if [ "$OS" = freebsd ]; then
@@ -580,46 +594,472 @@ if [ -n "$conflict" ]; then
     fi
 fi
 
+# ------------------------- the mail server, the scanner's programs, the rest
+
+# Each of these has its settings in a place of this system's own, and
+# packages that put theirs there when they are installed anew.
+#
+# rescue_fam: how packages are handled here: deb, rpm, arch, freebsd,
+# openbsd, netbsd; none where --rescue does not know (settings are moved
+# all the same, and nothing is installed again)
+rescue_fam=none
+case "$OS" in
+freebsd|openbsd|netbsd) rescue_fam=$OS ;;
+*)
+    if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        rescue_fam=deb
+    elif command -v rpm >/dev/null 2>&1 && { command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; }; then
+        rescue_fam=rpm
+    elif command -v pacman >/dev/null 2>&1; then
+        rescue_fam=arch
+    fi
+    ;;
+esac
+rescue_items="postfix dovecot clamav spamassassin apache"
+# rescue_item_name ITEM: as it is called
+rescue_item_name() {
+    case "$1" in
+    postfix) echo Postfix ;;
+    dovecot) echo Dovecot ;;
+    clamav) echo ClamAV ;;
+    spamassassin) echo SpamAssassin ;;
+    apache) if [ "$OS" = openbsd ]; then echo "The web server (httpd)"; else echo "The web server (Apache)"; fi ;;
+    esac
+}
+# rescue_item_places ITEM: where its settings are on this system, one a line
+rescue_item_places() {
+    case "$1:$rescue_fam" in
+    postfix:freebsd) echo /usr/local/etc/postfix ;;
+    postfix:netbsd) echo /usr/pkg/etc/postfix ;;
+    postfix:*) echo /etc/postfix ;;
+    dovecot:*) dovecot_conf_dir ;;
+    clamav:deb|clamav:arch) echo /etc/clamav ;;
+    clamav:freebsd) echo /usr/local/etc/clamd.conf; echo /usr/local/etc/freshclam.conf ;;
+    clamav:openbsd) echo /etc/clamd.conf; echo /etc/freshclam.conf ;;
+    clamav:netbsd) echo /usr/pkg/etc/clamd.conf; echo /usr/pkg/etc/freshclam.conf ;;
+    clamav:*) echo /etc/clamd.d; echo /etc/clamd.conf; echo /etc/freshclam.conf ;;
+    spamassassin:deb) echo /etc/spamassassin; echo /etc/mail/spamassassin ;;
+    spamassassin:freebsd) echo /usr/local/etc/mail/spamassassin ;;
+    spamassassin:netbsd) echo /usr/pkg/etc/spamassassin ;;
+    spamassassin:*) echo /etc/mail/spamassassin ;;
+    apache:deb) echo /etc/apache2 ;;
+    apache:freebsd) echo /usr/local/etc/apache24 ;;
+    apache:openbsd) echo /etc/httpd.conf ;;
+    apache:netbsd) echo /usr/pkg/etc/httpd ;;
+    apache:*) echo /etc/httpd ;;
+    esac
+}
+# rescue_item_settings ITEM: those of them that are here (a link to
+# another of them is not one: Debian's /etc/mail/spamassassin)
+rescue_item_settings() {
+    rescue_item_places "$1" | while read -r _pl; do
+        [ -e "$_pl" ] && [ ! -h "$_pl" ] && echo "$_pl"
+    done
+    return 0
+}
+# rescue_installed NAME...: the packages of these names that are installed,
+# one a line (NAME may be a pattern, as the system's own tools take them:
+# 'postfix-*'). OpenBSD's are given whole, with their version, which is how
+# it installs one again.
+rescue_installed() {
+    case "$rescue_fam" in
+    deb) dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' "$@" 2>/dev/null | awk '$1 ~ /^.i/ { print $2 }' ;;
+    rpm) rpm -qa --qf '%{NAME}\n' "$@" 2>/dev/null ;;
+    arch) for _n in "$@"; do pacman -Qq "$_n" 2>/dev/null; done ;;
+    freebsd) pkg query -g '%n' "$@" 2>/dev/null ;;
+    openbsd)
+        pkg_info -q 2>/dev/null >"$tmp/rescue-pkg-all"
+        for _n in "$@"; do grep -E "^$_n-[0-9]" "$tmp/rescue-pkg-all"; done
+        ;;
+    netbsd) for _n in "$@"; do pkg_info -e "$_n" >/dev/null 2>&1 && echo "$_n"; done ;;
+    esac | sort -u
+    return 0
+}
+# rescue_owners PATH...: the packages that have files in these places, where
+# the system can say (others' settings in the web server's folder: PHP's)
+rescue_owners() {
+    case "$rescue_fam" in
+    deb) dpkg -S "$@" 2>/dev/null | sed 's/: .*//' | tr ',' '\n' | tr -d ' ' ;;
+    rpm) find "$@" -maxdepth 2 2>/dev/null | xargs rpm -qf --qf '%{NAME}\n' 2>/dev/null | grep -v ' ' ;;
+    arch) find "$@" -maxdepth 2 -type f 2>/dev/null | xargs pacman -Qoq 2>/dev/null ;;
+    freebsd)
+        find "$@" -maxdepth 2 -type f 2>/dev/null | while read -r _f; do
+            _o=$(pkg which -q "$_f" 2>/dev/null) && [ -n "$_o" ] && pkg query '%n' "$_o" 2>/dev/null
+        done
+        ;;
+    esac | sort -u
+    return 0
+}
+# rescue_item_pkgs ITEM: its packages that are installed here
+rescue_item_pkgs() {
+    {
+        case "$1:$rescue_fam" in
+        postfix:deb|postfix:rpm) rescue_installed postfix 'postfix-*' ;;
+        postfix:arch) rescue_installed postfix postfix-mysql postfix-pgsql postfix-pcre postfix-lmdb postfix-ldap postfix-sqlite postfix-cdb ;;
+        postfix:freebsd) rescue_installed 'postfix*' ;;
+        postfix:openbsd) rescue_installed postfix ;;
+        postfix:netbsd) rescue_installed postfix postfix-mysql postfix-pgsql ;;
+        dovecot:deb) rescue_installed 'dovecot-*' ;;
+        dovecot:rpm) rescue_installed dovecot 'dovecot-*' ;;
+        dovecot:arch) rescue_installed dovecot pigeonhole ;;
+        dovecot:freebsd) rescue_installed 'dovecot*' ;;
+        dovecot:openbsd) rescue_installed dovecot dovecot-mysql dovecot-postgresql dovecot-pigeonhole ;;
+        dovecot:netbsd) rescue_installed dovecot dovecot-mysql dovecot-pgsql ;;
+        clamav:deb) rescue_installed clamav 'clamav-*' ;;
+        clamav:rpm) rescue_installed clamav 'clamav-*' clamd ;;
+        clamav:freebsd) rescue_installed 'clamav*' ;;
+        clamav:*) rescue_installed clamav ;;
+        spamassassin:deb) rescue_installed spamassassin sa-compile spamc spamd ;;
+        spamassassin:openbsd) rescue_installed p5-Mail-SpamAssassin ;;
+        spamassassin:*) rescue_installed spamassassin ;;
+        apache:deb) rescue_installed apache2 ;;
+        apache:rpm) rescue_installed httpd ;;
+        apache:freebsd) rescue_installed apache24 ;;
+        apache:openbsd) ;;
+        apache:*) rescue_installed apache ;;
+        esac
+        # shellcheck disable=SC2046
+        [ "$1" = apache ] && rescue_owners $(rescue_item_settings apache)
+    } | sort -u
+    return 0
+}
+# rescue_item_stop ITEM: its services, stopped where they run (the installer
+# starts what this host is to have)
+rescue_item_stop() {
+    case "$1" in
+    postfix) _sv="postfix" ;;
+    dovecot) _sv="dovecot" ;;
+    clamav) _sv="clamav-daemon clamav-freshclam clamd@scan clamd clamav_clamd clamav_freshclam freshclam freshclamd" ;;
+    spamassassin) _sv="spamassassin spamd sa-spamd" ;;
+    apache) _sv="apache2 httpd apache24 apache" ;;
+    esac
+    for _s in $_sv; do
+        case "$OS" in
+        freebsd) [ -x "/usr/local/etc/rc.d/$_s" ] && service "$_s" onestop >/dev/null 2>&1 ;;
+        openbsd) rcctl check "$_s" >/dev/null 2>&1 && rcctl stop "$_s" >/dev/null 2>&1 ;;
+        netbsd) [ -x "/etc/rc.d/$_s" ] && "/etc/rc.d/$_s" status >/dev/null 2>&1 && "/etc/rc.d/$_s" forcestop >/dev/null 2>&1 ;;
+        *) systemctl is-active -q "$_s" 2>/dev/null && systemctl stop "$_s" >/dev/null 2>&1 ;;
+        esac
+    done
+    return 0
+}
+# rescue_without PATTERN COMMAND...: runs the command, leaving out the lines
+# of what it says that match (an extended regular expression), and returns
+# its status
+rescue_without() {
+    _rw=$1; shift
+    { "$@" 2>&1; echo $? >"$tmp/rescue-status"; } | grep -v -E -e "$_rw"
+    [ "$(cat "$tmp/rescue-status" 2>/dev/null)" = 0 ]
+}
+
+# rescue_reinstall ITEM PACKAGE...: the packages installed again as they
+# come, which puts their own settings where the old ones were moved from.
+# The package manager says what it does. Status 1 when it could not.
+#
+# Debian and Ubuntu: a package installed again keeps to what dpkg remembers
+# of its settings, and does not put back a file that is gone, unless told to
+# (--force-confmiss; UCF_FORCE_CONFFMISS for the files ucf keeps). A purge
+# would forget them, and Postfix's deletes the mail in its queue with them.
+# Apache's own package is purged and installed, as only a first install
+# enables its modules; the PHP module is enabled again after it, and
+# Dovecot gets the links to the system's certificate back, as on a first
+# install. Postfix's answers to its package's questions are forgotten.
+#
+# NetBSD: an installed package is not installed again; its install script
+# is run again instead, which copies the settings the package comes with.
+rescue_reinstall() {
+    _ri=$1
+    shift
+    [ "$#" -gt 0 ] || return 0
+    case "$rescue_fam" in
+    deb)
+        if [ "$_ri" = apache ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get purge -y -q apache2 || return 1
+        fi
+        # (Postfix's package writes main.cf from the answers debconf keeps
+        # of its questions, the old mail domains among them: forgotten, it
+        # writes it as on a new host)
+        if [ "$_ri" = postfix ] && command -v debconf-communicate >/dev/null 2>&1; then
+            echo PURGE | debconf-communicate postfix >/dev/null 2>&1
+        fi
+        # (Postfix by itself first: the packages of its tables look for
+        # its settings as they are unpacked)
+        _first=
+        if [ "$_ri" = postfix ] && [ "$1" = postfix ] && [ "$#" -gt 1 ]; then
+            _first=postfix
+            shift
+        fi
+        for _set in "$_first" "$*"; do
+            [ -n "$_set" ] || continue
+            # shellcheck disable=SC2086
+            DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFMISS=1 apt-get install -y -q --reinstall \
+                -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confdef $_set || return 1
+        done
+        if [ "$_ri" = apache ]; then
+            for _m in /etc/apache2/mods-available/php*.load; do
+                [ -f "$_m" ] && a2enmod -q "$(basename "$_m" .load)" >/dev/null 2>&1
+            done
+        fi
+        if [ "$_ri" = dovecot ] && [ -d /etc/dovecot/private ] && [ ! -e /etc/dovecot/private/dovecot.pem ] \
+                && [ ! -e /etc/dovecot/private/dovecot.key ] && [ -e /etc/ssl/certs/ssl-cert-snakeoil.pem ] \
+                && [ -e /etc/ssl/private/ssl-cert-snakeoil.key ]; then
+            ln -s /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/dovecot/private/dovecot.pem
+            ln -s /etc/ssl/private/ssl-cert-snakeoil.key /etc/dovecot/private/dovecot.key
+        fi
+        ;;
+    rpm)
+        _dnf=dnf
+        command -v dnf >/dev/null 2>&1 || _dnf=yum
+        # (the version that is installed, where the mirrors still have it;
+        # else the one they have now)
+        "$_dnf" reinstall -y "$@" || "$_dnf" upgrade -y "$@" || return 1
+        ;;
+    arch)
+        # pacman warns that each is up to date, which is what was asked for
+        rescue_without ' is up to date -- reinstalling$' pacman -S --noconfirm "$@" || return 1
+        ;;
+    freebsd) pkg install -f -y "$@" || return 1 ;;
+    openbsd)
+        # pkg_add says of each of the settings that were moved that the file
+        # does not exist, before it puts the package's own there. It takes
+        # the package out first, and has that package's advice on what else
+        # to delete with it (ClamAV's signatures, sa-update's keys), which
+        # is not for a package that is put straight back.
+        rescue_without '^File .* does not exist$|^You should also run |^--- -.* -+$' \
+            pkg_add -I -r -D installed "$@" || return 1
+        ;;
+    netbsd)
+        # pkgin has nothing to do for a package that is installed, and its
+        # files are: what is gone is the settings, which the package's own
+        # install script makes the folders for, and copies from
+        # share/examples. Its two stages are run as pkg_add runs them.
+        _db=$(pkg_admin config-var PKG_DBDIR 2>/dev/null)
+        [ -d "$_db" ] || _db=/usr/pkg/pkgdb
+        while read -r _d; do
+            [ -d "$rescue_dir/moved$_d" ] && mkdir -p "$_d"
+        done <"$tmp/rescue-set-$_ri"
+        for _p in "$@"; do
+            _n=$(pkg_info -E "$_p" 2>/dev/null) || return 1
+            [ -f "$_db/$_n/+INSTALL" ] || continue
+            ( cd "$_db/$_n" && sh ./+INSTALL "$_n" PRE-INSTALL && sh ./+INSTALL "$_n" POST-INSTALL ) || return 1
+        done
+        ;;
+    *) return 1 ;;
+    esac
+    return 0
+}
+# rescue_mail_domains: the domains Postfix here takes mail for by its own
+# settings, beside this host's names: those written in mydestination,
+# virtual_mailbox_domains, virtual_alias_domains and relay_domains, and in
+# the files those name. (Domains that Maia's database lists are found in
+# none of them.) One a line; nothing where Postfix does not say.
+rescue_mail_domains() {
+    _pc=$(pf_postconf_path)
+    [ -n "$_pc" ] || return 0
+    _cd=$(rescue_item_settings postfix | head -n 1)
+    [ -n "$_cd" ] && [ -f "$_cd/main.cf" ] || return 0
+    # (this host's names: Postfix's, the system's, and Debian's /etc/mailname)
+    _own=" localhost localhost.localdomain $("$_pc" -c "$_cd" -x -h myhostname 2>/dev/null) $("$_pc" -c "$_cd" -x -h mydomain 2>/dev/null) $("$_pc" -c "$_cd" -x -h myorigin 2>/dev/null) $(hostname 2>/dev/null) $(hostname -f 2>/dev/null) $(cat /etc/mailname 2>/dev/null) "
+    _own=$(printf '%s' "$_own" | tr 'A-Z' 'a-z')
+    for _par in mydestination virtual_mailbox_domains virtual_alias_domains relay_domains; do
+        "$_pc" -c "$_cd" -x -h "$_par" 2>/dev/null
+    done | tr ', \t' '\n\n\n' | while read -r _v; do
+        _file=
+        case "$_v" in
+        "") continue ;;
+        hash:/*|texthash:/*|lmdb:/*|btree:/*|cdb:/*) _file=${_v#*:} ;;
+        /*) _file=$_v ;;
+        *:*) continue ;;
+        *) echo "$_v" ;;
+        esac
+        [ -n "$_file" ] && [ -f "$_file" ] && sed -e 's/#.*//' -e 's/^[[:space:]]*//' "$_file" | awk 'NF { print $1 }'
+    done | tr 'A-Z' 'a-z' | sort -u | while read -r _d; do
+        case "$_d" in *.*) ;; *) continue ;; esac
+        case "$_d" in localhost.*|*[!a-z0-9.-]*) continue ;; esac
+        case "$_own" in *" $_d "*) continue ;; esac
+        echo "$_d"
+    done
+    return 0
+}
+# rescue_cron_accounts: the accounts whose crontab has the installer's jobs
+# (between its marker lines), one a line
+rescue_cron_accounts() {
+    cron_values
+    _du=$(setting "$conf_dir/maiad.conf" daemon_user 2>/dev/null) || _du=
+    for _a in root "$cron_account" $_du; do
+        id "$_a" >/dev/null 2>&1 || continue
+        cron_lines "$_a" | grep -q '^# begin_maia_cron' && echo "$_a"
+    done | sort -u
+    return 0
+}
+
+# What is here of each
+for _it in $rescue_items; do
+    rescue_item_settings "$_it" >"$tmp/rescue-set-$_it"
+    rescue_item_pkgs "$_it" >"$tmp/rescue-pkg-$_it"
+    # (said without the words the tests take for a warning)
+    if [ -s "$tmp/rescue-pkg-$_it" ]; then _fi="installed"; else _fi="no package of it here"; fi
+    if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fi="OpenBSD's own"; fi
+    if [ -s "$tmp/rescue-set-$_it" ]; then
+        _fs="settings in $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
+    else
+        _fs="no settings found"
+    fi
+    eval "rescue_found_$_it=\"\$_fi, \$_fs\""
+    echo "$(rescue_item_name "$_it"): $_fi; $_fs"
+    if [ "$_it" = postfix ]; then
+        : >"$tmp/rescue-domains"
+        [ -s "$tmp/rescue-set-postfix" ] && rescue_mail_domains >"$tmp/rescue-domains" 2>/dev/null
+        if [ -s "$tmp/rescue-domains" ]; then
+            echo "  its settings name mail domains beside this host's own:"
+            sed 's/^/    /' "$tmp/rescue-domains" | head -n 30
+        fi
+    fi
+done
+rescue_cron_accounts >"$tmp/rescue-cron"
+if [ -s "$tmp/rescue-cron" ]; then
+    rescue_found_cron="in the crontab of $(tr '\n' ' ' <"$tmp/rescue-cron" | sed 's/ $//; s/ /, /g')"
+else
+    rescue_found_cron="none of the installer's found"
+fi
+echo "The installer's cron jobs: $rescue_found_cron"
+
 # --------------------------------------------------------- what will be done
 
-# maia_db: what becomes of Maia's database: leave (on another host, or
-# PostgreSQL), none, or drop (with its account, from the server here, which
-# root can log in to). erase=1: the server here is cleared instead (its data
-# folder renamed, and on FreeBSD the conflicting packages removed): it cannot
-# be used as it is, or its client packages cannot stay.
-maia_db=none; erase=0
-[ -n "$conflict" ] && erase=1
+# The database, as found. can_drop: Maia's database is on the server here,
+# and root can log in to it. can_erase: there is a server here to start over
+# (or the data of one). needed: it cannot be used as it is, or its packages
+# cannot stay. others: the databases there that are not Maia's.
+can_drop=0; can_erase=0; needed=0; db_why=
 if [ "$db_driver" != mysql ]; then
-    maia_db=leave
-    db_why="Maia's database is a $db_driver one, which --rescue leaves as it is"
+    db_why="it is a $db_driver one, which --rescue leaves as it is"
 elif [ "$db_local" != 1 ]; then
-    maia_db=leave
-    db_why="Maia's database is on $db_host, which --rescue leaves as it is"
+    db_why="it is on $db_host, which --rescue leaves as it is"
 elif [ -n "$server_bin" ] && [ "$server_login" = 1 ]; then
-    maia_db=drop
+    can_drop=1
 elif [ -n "$server_bin" ] || [ "$datadir_full" = 1 ]; then
-    erase=1
+    needed=1
 fi
-[ "$erase" = 1 ] && [ "$maia_db" = drop ] && maia_db=none
+{ [ -n "$server_bin" ] || [ "$datadir_full" = 1 ]; } && can_erase=1
+[ -n "$conflict" ] && { needed=1; can_erase=1; }
+others=0
+[ -s "$tmp/rescue-dbs" ] && others=$(rescue_dbs_others <"$tmp/rescue-dbs" | awk 'END { print NR + 0 }')
 db_size=
-if [ "$server_login" = 1 ] && [ "$maia_db" != leave ]; then
+if [ "$can_drop" = 1 ]; then
     db_size=$(rescue_sql "SELECT ROUND(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1)
         FROM information_schema.TABLES WHERE TABLE_SCHEMA = $(rescue_quote "$db_db")")
     [ "$(rescue_sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = $(rescue_quote "$db_db")")" = 1 ] \
         || db_size=
 fi
 
+# The list, each line with what was found of it, and how it comes: ticked,
+# but for the web server; and the database server only where it holds
+# Maia's database alone, or cannot be used as it is.
+if [ -s "$tmp/rescue-move" ]; then
+    found_maia="$(wc -l <"$tmp/rescue-move" | tr -d ' ') found"
+    [ "$rescue_maiad" = 1 ] && found_maia="$found_maia, maiad runs"
+else
+    found_maia="none found"
+fi
+tick_dbserver=off
+if [ "$can_erase" != 1 ]; then
+    found_dbserver="none on this host"
+elif [ -n "$conflict" ]; then
+    found_dbserver="its packages are in the way"; tick_dbserver=on
+elif [ "$needed" = 1 ]; then
+    found_dbserver="cannot be used as it is"; tick_dbserver=on
+elif [ "$can_drop" != 1 ]; then
+    found_dbserver="not Maia's: $(rescue_count "$others" database)"
+elif [ "$others" = 0 ]; then
+    found_dbserver="holds Maia's database alone"; tick_dbserver=on
+else
+    found_dbserver="holds $(rescue_count "$others" "other database") too"
+fi
+tick_maiadb=off
+if [ "$can_drop" = 1 ] && [ -n "$db_size" ]; then
+    found_maiadb="$db_db, $db_size MB"; tick_maiadb=on
+elif [ "$can_drop" = 1 ]; then
+    found_maiadb="no database $db_db there"
+elif [ -n "$db_why" ]; then
+    found_maiadb="left as it is"
+else
+    found_maiadb="only with the server"
+fi
+
+rescue_has() { case " $rescue_chosen " in *" $1 "*) return 0 ;; esac; return 1; }
+if [ "$UNATTENDED" = 1 ]; then
+    # as it comes; the database server only where it has to be cleared,
+    # which is asked for by name below
+    rescue_chosen="maia postfix dovecot clamav spamassassin cron"
+    [ "$tick_maiadb" = on ] && rescue_chosen="$rescue_chosen maiadb"
+    [ "$needed" = 1 ] && rescue_chosen="$rescue_chosen dbserver"
+    [ "${MAIA_INSTALL_RESCUE_APACHE:-0}" = 1 ] && rescue_chosen="$rescue_chosen apache"
+    _kept=
+    for _k in $rescue_chosen; do
+        case " ${MAIA_INSTALL_RESCUE_KEEP:-} " in *" $_k "*) ;; *) _kept="$_kept $_k" ;; esac
+    done
+    rescue_chosen=$_kept
+else
+    rescue_chosen=$(sh ./frontend/choose.sh "Starting over: what to clear" \
+"Tick what --rescue is to clear. Settings are moved to a backup folder, not deleted, and a package that is installed is installed again as it comes. The database server's data is moved aside whole, every database in it. Mailboxes and queued mail are never touched." \
+        maia "Maia's folders: $found_maia" on \
+        dbserver "The database server: $found_dbserver" "$tick_dbserver" \
+        maiadb "   Maia's database and account alone: $found_maiadb" "$tick_maiadb" \
+        postfix "Postfix: $rescue_found_postfix" on \
+        dovecot "Dovecot: $rescue_found_dovecot" on \
+        clamav "ClamAV: $rescue_found_clamav" on \
+        spamassassin "SpamAssassin: $rescue_found_spamassassin" on \
+        cron "The installer's cron jobs: $rescue_found_cron" on \
+        apache "$(rescue_item_name apache | sed 's/^The web server/Web server/'): $rescue_found_apache" off) || {
+        fail "left at the list: nothing changed"
+        [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
+        exit 1
+    }
+    rescue_chosen=$(echo $rescue_chosen)
+fi
+
+# maia_db: what becomes of Maia's database: drop (with its account, from
+# the server here), or none. erase=1: the server here is started over
+# instead, Maia's database with it.
+maia_db=none; erase=0
+rescue_has dbserver && [ "$can_erase" = 1 ] && erase=1
+[ "$erase" = 0 ] && rescue_has maiadb && [ "$can_drop" = 1 ] && maia_db=drop
+do_maia=0
+rescue_has maia && do_maia=1
+
 stage "What --rescue does"
 nothing=1
-if [ -s "$tmp/rescue-move" ]; then
-    nothing=0
-    echo "- moves Maia's folders above to $rescue_dir"
+if [ "$do_maia" = 1 ]; then
+    if [ -s "$tmp/rescue-move" ]; then
+        nothing=0
+        echo "- moves Maia's folders above to $rescue_dir"
+    fi
+    [ "$rescue_maiad" = 1 ] && { nothing=0; echo "- stops maiad"; }
+    [ "$old_package" = 1 ] && { nothing=0; echo "- removes the maia package (its configuration is moved first)"; }
+else
+    echo "- Maia's folders stay as they are"
 fi
-[ "$rescue_maiad" = 1 ] && { nothing=0; echo "- stops maiad"; }
-[ "$old_package" = 1 ] && { nothing=0; echo "- removes the maia package (its configuration is moved first)"; }
-case "$maia_db" in
-leave) echo "- $db_why" ;;
-drop)
+if [ "$erase" = 1 ]; then
+    nothing=0
+    echo "- starts the database server here over, empty: its data folder, $datadir,"
+    echo "  is renamed to $datadir.maia-rescue-${rescue_dir##*-rescue-},"
+    if [ "$others" != 0 ]; then
+        echo "  with EVERY database in it: Maia's, and"
+        rescue_dbs_others <"$tmp/rescue-dbs" | rescue_dbs_show
+    else
+        echo "  with Maia's database in it"
+    fi
+    if [ -n "$conflict" ]; then
+        echo "  and these packages are removed, with what depends on them:"
+        db_conflict_removal $conflict | sed 's/^/    /'
+        echo "  Then the installer installs $(db_conflict_wanted | sed 's/-client$/-server/') if a local server is asked for."
+    elif [ "$datadir" = "$(rescue_default_datadir)" ]; then
+        echo "  Its settings (option files) move aside too, and its packages' own are put"
+        echo "  back. It is started once on the empty data folder, to see that it does."
+    else
+        echo "  It is started once on the empty data folder, to see that it does."
+    fi
+elif [ "$maia_db" = drop ]; then
     if [ -n "$db_size" ]; then
         nothing=0
         echo "- drops the database $db_db ($db_size MB) and the account $db_user from the server here;"
@@ -627,18 +1067,58 @@ drop)
     else
         echo "- the server here has no database $db_db: it stays as it is"
     fi
-    ;;
-esac
-if [ "$erase" = 1 ]; then
-    nothing=0
-    if [ -n "$conflict" ]; then
-        echo "- the database packages above have to go: it asks next whether to clear the server"
+elif [ -n "$db_why" ]; then
+    echo "- Maia's database stays: $db_why"
+elif [ "$can_erase" = 1 ] || [ "$can_drop" = 1 ]; then
+    echo "- the database server here, and Maia's database, stay as they are"
+    if [ "$needed" = 1 ]; then
+        echo "  (the server cannot be used as it is, above: an install that is to have its"
+        echo "  database here stops at it)"
+    fi
+fi
+for _it in $rescue_items; do
+    rescue_has "$_it" || continue
+    _nm=$(rescue_item_name "$_it")
+    if [ -s "$tmp/rescue-set-$_it" ]; then
+        nothing=0
+        echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir"
+        if [ -s "$tmp/rescue-pkg-$_it" ]; then
+            echo "  and installs again, as they come: $(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')"
+        fi
+    elif [ -s "$tmp/rescue-pkg-$_it" ]; then
+        nothing=0
+        echo "- $_nm: no settings of it are here; installs again, as they come:"
+        echo "  $(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')"
     else
-        echo "- the database server here is not usable as it is (above): it asks next whether to clear it"
+        echo "- $_nm: nothing of it is here to move"
+    fi
+    if [ "$_it" = postfix ] && [ -s "$tmp/rescue-set-postfix" ]; then
+        echo "  Mailboxes, and the mail in its queue, are not touched."
+    fi
+    if [ "$_it" = apache ] && [ -s "$tmp/rescue-set-apache" ]; then
+        echo "  Every site this web server serves is in those settings: all of them stop"
+        echo "  being served until their settings are put back."
+    fi
+done
+if rescue_has postfix && [ -s "$tmp/rescue-domains" ]; then
+    warn "Postfix here takes mail for domains of its own, beside this host's names:"
+    sed 's/^/    /' "$tmp/rescue-domains" | head -n 30
+    echo "  With its settings moved aside it takes mail for none of them. After the"
+    echo "  install, add each in Maia's web interface, for this host to take its mail"
+    echo "  again; and put back by hand what delivered it: a virtual table that maps"
+    echo "  its addresses to accounts or mailboxes, or whatever delivery it had. The"
+    echo "  settings are kept, in $rescue_dir/moved."
+fi
+if rescue_has cron; then
+    if [ -s "$tmp/rescue-cron" ]; then
+        nothing=0
+        echo "- takes the installer's cron jobs out of the crontab of $(tr '\n' ' ' <"$tmp/rescue-cron" | sed 's/ $//; s/ /, /g')"
+    else
+        echo "- the installer's cron jobs: none are here"
     fi
 fi
 if [ "$nothing" = 1 ]; then
-    ok "there is nothing of Maia's here to move or drop: the install goes on as a new one"
+    ok "there is nothing here to move or drop: the install goes on as a new one"
     [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
     exit 0
 fi
@@ -648,31 +1128,13 @@ if [ "$UNATTENDED" = 1 ]; then
     ok "unattended, with --rescue: going on"
 elif ! rescue_word rescue "This is for starting over: the installer does not undo it."; then
     fail "nothing changed"
+    [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
     exit 1
 fi
 
-# The second, for a server to be cleared
+# The second, for a server to be cleared: unattended, always by name; at a
+# terminal, when it holds other databases than Maia's
 if [ "$erase" = 1 ]; then
-    stage "Clearing the database server"
-    if [ -d "$datadir" ]; then
-        echo "The database server's data folder, $datadir, is renamed to"
-        echo "$datadir.maia-rescue-${rescue_dir##*-rescue-}, with every database in it:"
-        if [ -s "$tmp/rescue-dbs" ]; then cat "$tmp/rescue-dbs"; else echo "    (none but the server's own)"; fi
-    fi
-    if [ -n "$conflict" ]; then
-        echo "and these packages are removed, with what depends on them:"
-        db_conflict_removal $conflict | sed 's/^/    /'
-        echo "Then the installer installs $(db_conflict_wanted | sed 's/-client$/-server/') if a local server is asked for."
-    else
-        if [ "$datadir" = "$(rescue_default_datadir)" ]; then
-            echo "Its settings (option files) move aside too, and its packages' own are put"
-            echo "back. It is started once on the empty data folder, to see that it does."
-        else
-            echo "It is started once on the empty data folder, to see that it does."
-        fi
-        echo "Then the installer starts it with an empty data folder, when a local server"
-        echo "is asked for."
-    fi
     if [ "$UNATTENDED" = 1 ]; then
         if [ "${MAIA_INSTALL_RESCUE_DBSERVER:-}" != erase ]; then
             fail "unattended: clearing the database server needs MAIA_INSTALL_RESCUE_DBSERVER=erase."
@@ -682,9 +1144,9 @@ if [ "$erase" = 1 ]; then
             exit 1
         fi
         ok "MAIA_INSTALL_RESCUE_DBSERVER=erase: going on"
-    elif ! rescue_word "erase all databases" "Every database listed above goes offline."; then
-        fail "nothing changed. A dump of what you need (mysqldump), or root's password in"
-        fail "/root/.my.cnf, lets --rescue drop only Maia's database instead."
+    elif [ "$others" != 0 ] && ! rescue_word "erase all databases" "Every database listed above goes offline."; then
+        fail "nothing changed. A dump of what you need (mysqldump), or the database"
+        fail "server's line left unticked, lets --rescue drop only Maia's database instead."
         [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
         exit 1
     fi
@@ -692,7 +1154,7 @@ fi
 
 # A dump of Maia's database first?
 dump=0
-if [ "$server_login" = 1 ] && [ -n "$db_size" ]; then
+if [ "$server_login" = 1 ] && [ -n "$db_size" ] && { [ "$maia_db" = drop ] || [ "$erase" = 1 ]; }; then
     _free=$(df -k /var/backups 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
     [ -n "$_free" ] || _free=$(df -k /var 2>/dev/null | awk 'NR == 2 { printf "%.0f", $4 / 1024 }')
     if [ "$UNATTENDED" = 1 ]; then
@@ -957,35 +1419,37 @@ if [ "$dump" = 1 ]; then
     fi
 fi
 
-if [ "$rescue_maiad" = 1 ]; then
-    maiad_stop >/dev/null 2>&1 && ok "stopped maiad" || warn "maiad did not stop cleanly"
-fi
-while read -r _d; do
-    mkdir -p "$rescue_dir/moved$(dirname "$_d")"
-    if mv "$_d" "$rescue_dir/moved$_d"; then
-        ok "moved $_d to $rescue_dir/moved$_d"
-        rescue_note "moved$_d: was $_d"
-    else
-        fail "could not move $_d"
-        exit 1
+if [ "$do_maia" = 1 ]; then
+    if [ "$rescue_maiad" = 1 ]; then
+        maiad_stop >/dev/null 2>&1 && ok "stopped maiad" || warn "maiad did not stop cleanly"
     fi
-done <"$tmp/rescue-move"
-if [ "$rescue_tls" = 1 ]; then
-    if install -d -m 755 "$conf_dir" && mv "$rescue_dir/moved$conf_dir/tls" "$conf_dir/tls"; then
-        ok "kept the TLS certificate and key in $conf_dir/tls"
-        rescue_note "$conf_dir/tls, the TLS certificate and key, stayed where it was."
-    else
-        fail "could not put the TLS certificate and key back in $conf_dir/tls: they are in $rescue_dir/moved$conf_dir/tls"
-        exit 1
+    while read -r _d; do
+        mkdir -p "$rescue_dir/moved$(dirname "$_d")"
+        if mv "$_d" "$rescue_dir/moved$_d"; then
+            ok "moved $_d to $rescue_dir/moved$_d"
+            rescue_note "moved$_d: was $_d"
+        else
+            fail "could not move $_d"
+            exit 1
+        fi
+    done <"$tmp/rescue-move"
+    if [ "$rescue_tls" = 1 ]; then
+        if install -d -m 755 "$conf_dir" && mv "$rescue_dir/moved$conf_dir/tls" "$conf_dir/tls"; then
+            ok "kept the TLS certificate and key in $conf_dir/tls"
+            rescue_note "$conf_dir/tls, the TLS certificate and key, stayed where it was."
+        else
+            fail "could not put the TLS certificate and key back in $conf_dir/tls: they are in $rescue_dir/moved$conf_dir/tls"
+            exit 1
+        fi
     fi
-fi
-if [ "$old_package" = 1 ]; then
-    pkg unlock -y maia >/dev/null 2>&1
-    if pkg delete -y maia >/dev/null; then
-        ok "removed the maia package"
-        rescue_note "The maia package (before 1.05) was removed; its configuration is in moved/."
-    else
-        warn "the maia package could not be removed"
+    if [ "$old_package" = 1 ]; then
+        pkg unlock -y maia >/dev/null 2>&1
+        if pkg delete -y maia >/dev/null; then
+            ok "removed the maia package"
+            rescue_note "The maia package (before 1.05) was removed; its configuration is in moved/."
+        else
+            warn "the maia package could not be removed"
+        fi
     fi
 fi
 
@@ -1096,9 +1560,81 @@ if [ "$erase" = 1 ]; then
 fi
 [ "$server_started" = 1 ] && [ "$erase" = 0 ] && rescue_server stop >/dev/null 2>&1
 
+# The mail server, the scanner's programs and the web server: each stopped,
+# its settings moved to the backup folder, and what is installed of it
+# installed again as it comes
+for _it in $rescue_items; do
+    rescue_has "$_it" || continue
+    [ -s "$tmp/rescue-set-$_it" ] || [ -s "$tmp/rescue-pkg-$_it" ] || continue
+    _nm=$(rescue_item_name "$_it")
+    rescue_item_stop "$_it"
+    if [ "$_it" = apache ] && [ -d /etc/apache2 ]; then
+        # what was enabled, for whoever puts another site back
+        { ls /etc/apache2/sites-enabled /etc/apache2/conf-enabled /etc/apache2/mods-enabled 2>/dev/null; } \
+            >"$rescue_dir/apache2-enabled.txt"
+        rescue_note "apache2-enabled.txt: the sites, settings and modules that were enabled in /etc/apache2."
+    fi
+    while read -r _d; do
+        mkdir -p "$rescue_dir/moved$(dirname "$_d")"
+        # a socket is no setting, and does not move to another file system:
+        # gpg-agent leaves its own with sa-update's keys
+        [ -d "$_d" ] && find "$_d" -type s -exec rm -f {} + 2>/dev/null
+        if mv "$_d" "$rescue_dir/moved$_d"; then
+            ok "moved $_d to $rescue_dir/moved$_d"
+            rescue_note "moved$_d: was $_d ($_nm)"
+        else
+            fail "could not move $_d"
+            exit 1
+        fi
+    done <"$tmp/rescue-set-$_it"
+    if [ -s "$tmp/rescue-pkg-$_it" ]; then
+        _pk=$(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')
+        echo "Installing again, as they come: $_pk"
+        # shellcheck disable=SC2086
+        if rescue_reinstall "$_it" $_pk; then
+            ok "$_nm: installed again, with its packages' own settings"
+            rescue_note "$_nm was installed again, with its packages' own settings: $_pk"
+            # (Dovecot's, as the package put them: not a mail setup of the
+            # host's own, which the installer would ask to keep;
+            # dovecot_own_conf, in installer-lib.sh)
+            if [ "$_it" = dovecot ] && [ -f "$(dovecot_conf_dir)/dovecot.conf" ]; then
+                cksum <"$(dovecot_conf_dir)/dovecot.conf" >"$(dovecot_conf_dir)/dovecot.conf.maia-rescue"
+            fi
+        else
+            warn "$_nm could not be installed again ($_pk): its settings are missing until"
+            warn "it is. The install that follows may stop at it; install those packages"
+            warn "again by hand then, and run the installer once more."
+            rescue_note "$_nm could NOT be installed again: $_pk"
+        fi
+    fi
+done
+if rescue_has postfix && [ -s "$tmp/rescue-domains" ]; then
+    {
+        echo "Postfix took mail for these domains by its own settings, which are in moved/:"
+        sed 's/^/  /' "$tmp/rescue-domains"
+        echo "Add each in Maia's web interface for this host to take its mail again, and"
+        echo "put back what delivered it (a virtual table, or the delivery it had)."
+    } >>"$rescue_dir/README.txt"
+fi
+
+# The installer's cron jobs: the lines between its markers, out of each
+# crontab that has them; the crontab as it was is kept
+if rescue_has cron; then
+    while read -r _a; do
+        cron_lines "$_a" >"$rescue_dir/crontab-$_a.txt"
+        sed '/^# begin_maia_cron/,/^# end_maia_cron/d' "$rescue_dir/crontab-$_a.txt" >"$tmp/rescue-crontab"
+        if crontab -u "$_a" "$tmp/rescue-crontab"; then
+            ok "took the installer's cron jobs out of the crontab of $_a"
+            rescue_note "crontab-$_a.txt: the crontab of $_a as it was; the installer's jobs were taken out of it."
+        else
+            warn "the crontab of $_a could not be written: the installer's cron jobs are still in it"
+        fi
+    done <"$tmp/rescue-cron"
+fi
+
 stage "Ready for a new install"
 echo "What was moved or dropped is described in $rescue_dir/README.txt."
-if { [ "$maia_db" = drop ] && [ -n "$db_size" ]; } || { [ "$erase" = 1 ] && [ "$db_local" = 1 ] && [ "$maia_db" != leave ]; }; then
+if { [ "$maia_db" = drop ] && [ -n "$db_size" ]; } || { [ "$erase" = 1 ] && [ "$db_local" = 1 ] && [ -z "$db_why" ]; }; then
     echo "For Maia's database to be made again here, answer y to \"install a local maia"
     echo "db server?\" next (DB_INSTALL in installer.tmpl, unattended): the installer"
     echo "creates the database and its account on the server here, and installs the"

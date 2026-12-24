@@ -9,8 +9,9 @@ How Maia is installed on FreeBSD, and what is particular to it.
   Unattended   docs/freebsd-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt. That also upgrades
                Maia 1.0.4 from the old FreeBSD package (see below).
-  Starting     ./install --rescue: what Maia has here moves aside and its
-  over         database is dropped ("Starting over" in docs/upgrade.txt).
+  Starting     ./install --rescue: a list to tick of what moves aside, Maia's
+  over         folders and database, Postfix and the rest ("Starting over"
+               in docs/upgrade.txt).
 
   ./install
 
@@ -191,7 +192,7 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   packages (p5-DBD-mysql) needs MySQL 8.4's client, which pkg cannot
   install beside MariaDB's or another MySQL's: on a host with one of those,
   the installer stops before it changes anything, and --rescue can replace
-  that server with MySQL 8.4, once you type "erase all databases".
+  that server with MySQL 8.4, with its line for the database server ticked.
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /usr/local/etc/postfix/main.cf, where main.cf sets none of its own),
   as maiad does (maia_config.size_limit, on the web interface's System
