@@ -362,7 +362,7 @@ grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'r
 # what --rescue itself says: nothing that could not be moved, and none of
 # the package manager's remarks on what was asked of it
 _said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log \
-    | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e 'is up to date -- reinstalling' -e '^nothing to do' -e '^warn: ')
+    | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e 'is up to date -- reinstalling' -e '^nothing to do' -e '^warning: ')
 [ -z "$_said" ] && ok "--rescue moved and installed again without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 installed_check /tmp/rescue-install.log
