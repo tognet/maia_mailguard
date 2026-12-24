@@ -184,7 +184,7 @@ if [ "$from_mysql" = 1 ]; then
         fail "the installer stopped with status $?"
         tail -n 40 /tmp/install.log
     fi
-    sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/install.log
+    sed -n '/What --rescue does/,/Ready for a new install/p' /tmp/install.log
     client=$(command -v mariadb || command -v mysql)
     [ -z "$(mysql_pkgs)" ] && ok "MySQL's server packages are gone" || fail "MySQL's server packages are still there: $(mysql_pkgs | tr '\n' ' ')"
     sql 'SELECT VERSION()' | grep -q -i mariadb && ok "the server now is MariaDB $(sql 'SELECT VERSION()')" \
@@ -246,19 +246,51 @@ grep -q 'run this installer with --rescue' /tmp/upgrade.log && grep -q 'The upgr
     && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --rescue"
 markers_there && [ "$(backups)" = 0 ] && ok "the markers stay" || fail "the markers are gone after the upgrade"
 
-note "2. --rescue, answered with another word than \"rescue\""
+note "2. --rescue, its list taken as it comes, answered with another word than \"rescue\""
+# The list is asked a line at a time here, as plain text: Enter takes each
+# as it comes. With another database beside Maia's, the database server
+# comes unticked, and Maia's database alone is dropped; the web server
+# comes unticked too.
 tmpl "$(newpass)"
-if printf 'yes\n' | run_installer --rescue >/tmp/rescue-no.log 2>&1; then
+if printf '\n\n\n\n\n\n\n\n\nyes\n' | MAIA_INSTALL_PLAIN=1 run_installer --rescue >/tmp/rescue-no.log 2>&1; then
     fail "the installer went on"
 else
     ok "the installer stopped"
 fi
 grep -q 'Type "rescue" to go on' /tmp/rescue-no.log && grep -q 'nothing changed' /tmp/rescue-no.log \
     && ok "it asked for the word, and said nothing changed" || fail "it did not ask, or did not say so"
-sed -n '/Starting over (--rescue): what is here/,/What --rescue does/p' /tmp/rescue-no.log
-grep -q 'drops the database maia' /tmp/rescue-no.log \
-    && ok "it said it would drop Maia's database" || fail "it did not say what it would do with Maia's database"
+sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-no.log
+grep -q "Maia's folders: [0-9]* found" /tmp/rescue-no.log && grep -q 'The database server: holds 1 other databases too \[y/N\]' /tmp/rescue-no.log \
+    && grep -q "Maia's database and account alone: maia, .* MB \[Y/n\]" /tmp/rescue-no.log \
+    && grep -q 'Postfix: installed, settings in .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'Dovecot: .* \[Y/n\]' /tmp/rescue-no.log \
+    && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, .* \[Y/n\]' /tmp/rescue-no.log \
+    && grep -q "The installer's cron jobs: in the crontab of .* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Web server (.*): .* \[y/N\]' /tmp/rescue-no.log \
+    && ok "the list has every line, with what was found of each: ticked, but for the database server (another database is there) and the web server" \
+    || fail "the list is not as expected"
+grep -q 'drops the database maia' /tmp/rescue-no.log && ! grep -q 'starts the database server here over' /tmp/rescue-no.log \
+    && ok "it said it would drop Maia's database, and leave the server" || fail "it did not say what it would do with Maia's database"
+grep -q -e '- Postfix: moves ' /tmp/rescue-no.log && grep -q 'the mail in its queue, are not touched' /tmp/rescue-no.log \
+    && grep -q -e '- ClamAV: moves ' /tmp/rescue-no.log && grep -q -e '- SpamAssassin: moves ' /tmp/rescue-no.log \
+    && grep -q "takes the installer's cron jobs out of the crontab of" /tmp/rescue-no.log \
+    && ! grep -q -e '- The web server' /tmp/rescue-no.log \
+    && ok "and what it would do with Postfix, ClamAV, SpamAssassin and the cron jobs; nothing with the web server" \
+    || fail "it did not say what it would do with the rest"
 markers_there && [ "$(backups)" = 0 ] && ok "nothing changed" || fail "something changed"
+
+note "2b. the database server ticked, with another database in it: a second word"
+# (yes to Maia's folders and to the server, with which Maia's database goes
+# unasked; the six lines after it as they come; then the first word)
+if printf '\ny\n\n\n\n\n\n\nrescue\nno\n' | MAIA_INSTALL_PLAIN=1 run_installer --rescue >/tmp/rescue-no2.log 2>&1; then
+    fail "the installer went on"
+else
+    ok "the installer stopped"
+fi
+grep -q "Maia's database and account alone: .*: with the line above" /tmp/rescue-no2.log \
+    && grep -q 'with EVERY database in it' /tmp/rescue-no2.log && grep -q 'other_app' /tmp/rescue-no2.log \
+    && grep -q 'Type "erase all databases" to go on' /tmp/rescue-no2.log && grep -q 'nothing changed' /tmp/rescue-no2.log \
+    && ok "it named the other database, asked for \"erase all databases\", and said nothing changed" \
+    || { fail "the second word was not asked for as expected:"; sed -n '/What --rescue does/,$p' /tmp/rescue-no2.log; }
+markers_there && [ "$(backups)" = 0 ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && ok "nothing changed" || fail "something changed"
 
 # a certificate in Maia's tls/ (mailboxes on this host), which may be a real
 # one put there: --rescue leaves it where it is
@@ -267,10 +299,26 @@ echo "rescue-test certificate" >"$conf/tls/mail.crt"
 echo "rescue-test key" >"$conf/tls/mail.key"
 chmod 600 "$conf/tls/mail.key"
 
-note "3. --rescue, unattended, with a dump"
+note "3. --rescue, unattended, with a dump, and ClamAV kept as it is"
+# (the settings of the mail server and of the scanner's programs: where
+# this system has them, as upgrade/rescue.sh has it)
+case "$(uname -s)" in
+FreeBSD) pf_set=/usr/local/etc/postfix; sa_set=/usr/local/etc/mail/spamassassin; clam_set=/usr/local/etc/clamd.conf ;;
+OpenBSD) pf_set=/etc/postfix; sa_set=/etc/mail/spamassassin; clam_set=/etc/clamd.conf ;;
+NetBSD) pf_set=/usr/pkg/etc/postfix; sa_set=/usr/pkg/etc/spamassassin; clam_set=/usr/pkg/etc/clamd.conf ;;
+*)
+    pf_set=/etc/postfix; sa_set=/etc/mail/spamassassin
+    [ -d /etc/spamassassin ] && sa_set=/etc/spamassassin
+    clam_set=/etc/clamav
+    [ -d /etc/clamd.d ] && clam_set=/etc/clamd.d
+    ;;
+esac
+echo "# rescue-test marker" >>"$pf_set/main.cf"
+echo "# rescue-test marker" >"$sa_set/rescue-test.cf"
+cron_before=$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')
 pass3=$(newpass)
 tmpl "$pass3"
-if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DUMP=1 run_installer --rescue \
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DUMP=1 MAIA_INSTALL_RESCUE_KEEP=clamav run_installer --rescue \
         </dev/null >/tmp/rescue-install.log 2>&1; then
     ok "the installer ran to its end"
 else
@@ -292,6 +340,25 @@ grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'r
     && [ ! -e "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/tls" ] \
     && ok "the TLS certificate and key in $conf/tls stayed where they were" \
     || fail "the TLS certificate and key in $conf/tls did not stay where they were"
+# Postfix and SpamAssassin: their settings in the backup folder, the
+# packages' own in their place for the new install to set up; ClamAV, kept,
+# and the web server, which is not ticked as it comes, as they were
+[ -n "$backup" ] && grep -q 'rescue-test marker' "$backup/moved$pf_set/main.cf" 2>/dev/null && [ -f "$pf_set/main.cf" ] \
+    && ! grep -q 'rescue-test marker' "$pf_set/main.cf" && grep -q 'Postfix: installed again' /tmp/rescue-install.log \
+    && ok "Postfix's settings are in $backup/moved, and its package's own are in $pf_set" \
+    || fail "Postfix's settings were not moved aside, or its package's own are not in $pf_set"
+[ -n "$backup" ] && grep -q 'rescue-test marker' "$backup/moved$sa_set/rescue-test.cf" 2>/dev/null && [ -d "$sa_set" ] \
+    && [ ! -e "$sa_set/rescue-test.cf" ] && grep -q 'SpamAssassin: installed again' /tmp/rescue-install.log \
+    && ok "SpamAssassin's settings are in $backup/moved, and its package's own are in $sa_set" \
+    || fail "SpamAssassin's settings were not moved aside, or its package's own are not in $sa_set"
+[ -n "$backup" ] && [ ! -e "$backup/moved$clam_set" ] && ! grep -q 'ClamAV: installed again' /tmp/rescue-install.log \
+    && ok "ClamAV, kept with MAIA_INSTALL_RESCUE_KEEP, is as it was" || fail "ClamAV was not left as it was"
+[ -n "$backup" ] && ! grep -q -e 'The web server (.*): installed again' -e '- The web server' /tmp/rescue-install.log \
+    && ok "the web server's settings are as they were: its line is not ticked as it comes" || fail "the web server's settings were moved"
+[ "$cron_before" = 1 ] && grep -q "took the installer's cron jobs out of the crontab of root" /tmp/rescue-install.log \
+    && [ -f "$backup/crontab-root.txt" ] && [ "$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+    && ok "the installer's cron jobs were taken out, the crontabs kept in $backup, and the new install set its own up" \
+    || fail "the cron jobs were not taken out and set up again (root's crontab had $cron_before of the installer's blocks before)"
 installed_check /tmp/rescue-install.log
 
 note "4. the server's root needs a password: --rescue clears the server only with MAIA_INSTALL_RESCUE_DBSERVER=erase"
@@ -335,7 +402,7 @@ else
     fail "with it, the installer stopped with status $?"
     tail -n 40 /tmp/rescue-erase.log
 fi
-sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/rescue-erase.log
+sed -n '/What --rescue does/,/Ready for a new install/p' /tmp/rescue-erase.log
 erased "$datadir"
 backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
 grep -q "moved the server's settings" /tmp/rescue-erase.log && grep -r -q rescue_test_unknown_setting "$backup/moved" \

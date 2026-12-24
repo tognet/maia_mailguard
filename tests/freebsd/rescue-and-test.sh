@@ -123,7 +123,7 @@ else
     fail "the installer stopped with status $?"
     tail -n 40 /tmp/install.log
 fi
-sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/install.log
+sed -n '/What --rescue does/,/Ready for a new install/p' /tmp/install.log
 old_data=$(ls -d /var/db/mysql.maia-rescue-* 2>/dev/null | tail -n 1)
 [ -z "$(mariadb_pkgs)" ] && ok "MariaDB's packages are gone" || fail "MariaDB's packages are still there: $(mariadb_pkgs | tr '\n' ' ')"
 [ -n "$old_data" ] && [ -d "$old_data/other_app" ] && ok "its data folder is $old_data, with other_app" \
@@ -162,6 +162,16 @@ grep -q 'dropped the database maia' /tmp/install-again.log && grep -q 'dropped t
     && ok "it dropped Maia's database and its account" || fail "it did not drop Maia's database and its account"
 grep -q 'the database server installed here is kept: mysql84-server' /tmp/install-again.log \
     && ok "the installer kept the server" || fail "the installer did not say it kept the server"
+# (the mail server and the scanner's programs, ticked as the list comes:
+# their settings moved to the backup folder, and their packages installed
+# again with their own)
+_b=$(ls -d /var/backups/maia-rescue-* | tail -n 1)
+[ -f "$_b/moved/usr/local/etc/postfix/main.cf" ] && [ -f /usr/local/etc/postfix/main.cf ] \
+    && grep -q 'Postfix: installed again' /tmp/install-again.log && grep -q 'ClamAV: installed again' /tmp/install-again.log \
+    && grep -q 'SpamAssassin: installed again' /tmp/install-again.log && [ -d "$_b/moved/usr/local/etc/mail/spamassassin" ] \
+    && [ ! -e "$_b/moved/usr/local/etc/apache24" ] \
+    && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and their packages' own in place; the web server's stay" \
+    || fail "Postfix, ClamAV or SpamAssassin was not cleared as expected, or the web server's settings were moved"
 [ "$(backups)" -gt "$n" ] && grep -q 'rescue-test marker' "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/maia.conf" \
     && ok "the old configuration is in the backup folder" || fail "the old configuration is not in the backup folder"
 [ -z "$(sql "SHOW TABLES FROM maia LIKE 'rescue_marker'")" ] && grep -q "$pass4" "$conf/maia.conf" \
@@ -208,7 +218,7 @@ else
     fail "the installer stopped with status $?"
     tail -n 40 /tmp/install-5.log
 fi
-sed -n '/Clearing the database server/,/Ready for a new install/p' /tmp/install-5.log
+sed -n '/What --rescue does/,/Ready for a new install/p' /tmp/install-5.log
 backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
 grep -q 'killed what restarts the server' /tmp/install-5.log && grep -q 'stopped the database server' /tmp/install-5.log \
     && ok "it stopped the server, mysqld_safe first" || fail "it did not stop the server as it should"
