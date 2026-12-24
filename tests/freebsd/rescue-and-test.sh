@@ -151,6 +151,11 @@ echo "# rescue-test marker" >>"$conf/maia.conf"
 n=$(backups)
 pass4=$(newpass)
 tmpl "$pass4"
+# (what the removal of the packages is not to take with it)
+echo "rescue-test marker" >/var/db/clamav/rescue-test.marker
+echo "rescue-test marker" >/var/db/spamassassin/rescue-test.marker
+echo "rescue-test marker" >/var/spool/postfix/rescue-test.marker
+sigs_before=$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" --rescue </dev/null >/tmp/install-again.log 2>&1; then
     ok "the installer ran to its end"
 else
@@ -163,15 +168,38 @@ grep -q 'dropped the database maia' /tmp/install-again.log && grep -q 'dropped t
 grep -q 'the database server installed here is kept: mysql84-server' /tmp/install-again.log \
     && ok "the installer kept the server" || fail "the installer did not say it kept the server"
 # (the mail server and the scanner's programs, ticked as the list comes:
-# their settings moved to the backup folder, and their packages installed
-# again with their own)
+# their settings moved to the backup folder, and their packages removed,
+# and installed as on a new host, with their own)
 _b=$(ls -d /var/backups/maia-rescue-* | tail -n 1)
 [ -f "$_b/moved/usr/local/etc/postfix/main.cf" ] && [ -f /usr/local/etc/postfix/main.cf ] \
-    && grep -q 'Postfix: installed again' /tmp/install-again.log && grep -q 'ClamAV: installed again' /tmp/install-again.log \
-    && grep -q 'SpamAssassin: installed again' /tmp/install-again.log && [ -d "$_b/moved/usr/local/etc/mail/spamassassin" ] \
+    && [ -d "$_b/moved/usr/local/etc/mail/spamassassin" ] && [ -d /usr/local/etc/mail/spamassassin ] \
+    && [ -f "$_b/moved/usr/local/etc/clamd.conf" ] && [ -f /usr/local/etc/clamd.conf ] \
     && [ ! -e "$_b/moved/usr/local/etc/apache24" ] \
     && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and their packages' own in place; the web server's stay" \
     || fail "Postfix, ClamAV or SpamAssassin was not cleared as expected, or the web server's settings were moved"
+_first=$(grep -n -e 'its packages are downloaded' -e '^ok: moved ' /tmp/install-again.log | head -n 1)
+case "$_first" in
+*'its packages are downloaded'*) ok "the packages were downloaded before anything changed" ;;
+*) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
+esac
+for _name in Postfix ClamAV SpamAssassin; do
+    grep -q "^ok: $_name: its packages are removed" /tmp/install-again.log \
+        && grep -q "^ok: $_name: installed as on a new host" /tmp/install-again.log \
+        && ok "$_name's packages were removed, and installed as on a new host" \
+        || fail "$_name's packages were not removed and installed"
+done
+grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ -n "$sigs_before" ] \
+    && [ "$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)" = "$sigs_before" ] \
+    && grep -q 'rescue-test marker' /var/db/spamassassin/rescue-test.marker 2>/dev/null \
+    && grep -q 'rescue-test marker' /var/spool/postfix/rescue-test.marker 2>/dev/null \
+    && ! ls -d /var/db/clamav.maia-rescue* /var/db/spamassassin.maia-rescue* >/dev/null 2>&1 \
+    && ok "ClamAV's signatures (the same files), SpamAssassin's rules and Postfix's queue are kept" \
+    || fail "ClamAV's signatures, SpamAssassin's rules or Postfix's queue were not kept"
+rm -f /var/db/clamav/rescue-test.marker /var/db/spamassassin/rescue-test.marker /var/spool/postfix/rescue-test.marker
+_said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/install-again.log \
+    | grep -e '^mv: ' -e '^cp: ' -e '^warning: ' -e '^pkg: ' -e '[Nn]o such file')
+[ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
+    || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 [ "$(backups)" -gt "$n" ] && grep -q 'rescue-test marker' "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/maia.conf" \
     && ok "the old configuration is in the backup folder" || fail "the old configuration is not in the backup folder"
 [ -z "$(sql "SHOW TABLES FROM maia LIKE 'rescue_marker'")" ] && grep -q "$pass4" "$conf/maia.conf" \

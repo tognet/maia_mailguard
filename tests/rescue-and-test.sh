@@ -315,6 +315,19 @@ NetBSD) pf_set=/usr/pkg/etc/postfix; sa_set=/usr/pkg/etc/spamassassin; clam_set=
 esac
 echo "# rescue-test marker" >>"$pf_set/main.cf"
 echo "# rescue-test marker" >"$sa_set/rescue-test.cf"
+# (what the removal of the packages is not to take with it: SpamAssassin's
+# rules and ClamAV's signatures, which some systems' packages delete as they
+# are removed, and Postfix's queue)
+case "$(uname -s)" in
+FreeBSD|OpenBSD) sa_db=/var/db/spamassassin; clam_db=/var/db/clamav ;;
+NetBSD) sa_db=/var/spamassassin; clam_db=/var/clamav ;;
+*) sa_db=/var/lib/spamassassin; clam_db=/var/lib/clamav ;;
+esac
+queue=$(postconf -h queue_directory 2>/dev/null)
+[ -d "$sa_db" ] && [ -d "$clam_db" ] && [ -d "$queue" ] \
+    || fail "the rules, the signatures or the queue are not where the test expects them ($sa_db, $clam_db, $queue)"
+echo "rescue-test marker" >"$sa_db/rescue-test.marker"
+echo "rescue-test marker" >"$queue/rescue-test.marker"
 cron_before=$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')
 pass3=$(newpass)
 tmpl "$pass3"
@@ -325,6 +338,8 @@ else
     fail "the installer stopped with status $?"
 fi
 sed -n '/Starting over (--rescue)/,/Ready for a new install/p' /tmp/rescue-install.log
+# (what it did, without what it found and what it said it would do)
+sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log >/tmp/rescue-install.log.items
 backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
 ! grep -q 'installed on this host already' /tmp/rescue-install.log \
     && ok "it did not upgrade" || fail "it upgraded"
@@ -344,16 +359,34 @@ grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'r
 # packages' own in their place for the new install to set up; ClamAV, kept,
 # and the web server, which is not ticked as it comes, as they were
 [ -n "$backup" ] && grep -q 'rescue-test marker' "$backup/moved$pf_set/main.cf" 2>/dev/null && [ -f "$pf_set/main.cf" ] \
-    && ! grep -q 'rescue-test marker' "$pf_set/main.cf" && grep -q 'Postfix: installed again' /tmp/rescue-install.log \
+    && ! grep -q 'rescue-test marker' "$pf_set/main.cf" \
     && ok "Postfix's settings are in $backup/moved, and its package's own are in $pf_set" \
     || fail "Postfix's settings were not moved aside, or its package's own are not in $pf_set"
 [ -n "$backup" ] && grep -q 'rescue-test marker' "$backup/moved$sa_set/rescue-test.cf" 2>/dev/null && [ -d "$sa_set" ] \
-    && [ ! -e "$sa_set/rescue-test.cf" ] && grep -q 'SpamAssassin: installed again' /tmp/rescue-install.log \
+    && [ ! -e "$sa_set/rescue-test.cf" ] \
     && ok "SpamAssassin's settings are in $backup/moved, and its package's own are in $sa_set" \
     || fail "SpamAssassin's settings were not moved aside, or its package's own are not in $sa_set"
-[ -n "$backup" ] && [ ! -e "$backup/moved$clam_set" ] && ! grep -q 'ClamAV: installed again' /tmp/rescue-install.log \
+# their packages: downloaded before anything changed, removed, and
+# installed as on a new host
+_first=$(grep -n -e 'its packages are downloaded' -e '^ok: moved ' -e '^ok: dumped ' /tmp/rescue-install.log | head -n 1)
+case "$_first" in
+*'its packages are downloaded'*) ok "the packages were downloaded before anything changed" ;;
+*) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
+esac
+for _name in Postfix SpamAssassin; do
+    grep -q "^ok: $_name: its packages are removed" /tmp/rescue-install.log \
+        && grep -q "^ok: $_name: installed as on a new host" /tmp/rescue-install.log \
+        && ok "$_name's packages were removed, and installed as on a new host" \
+        || fail "$_name's packages were not removed and installed"
+done
+grep -q 'rescue-test marker' "$sa_db/rescue-test.marker" 2>/dev/null && ! ls -d "$sa_db".maia-rescue* >/dev/null 2>&1 \
+    && ok "SpamAssassin's rules in $sa_db are kept" || fail "SpamAssassin's rules in $sa_db were not kept"
+grep -q 'rescue-test marker' "$queue/rescue-test.marker" 2>/dev/null \
+    && ok "Postfix's queue in $queue is kept" || fail "Postfix's queue in $queue was not kept"
+rm -f "$queue/rescue-test.marker"
+[ -n "$backup" ] && [ ! -e "$backup/moved$clam_set" ] && ! grep -q 'ClamAV: ' /tmp/rescue-install.log.items \
     && ok "ClamAV, kept with MAIA_INSTALL_RESCUE_KEEP, is as it was" || fail "ClamAV was not left as it was"
-[ -n "$backup" ] && ! grep -q -e 'The web server (.*): installed again' -e '- The web server' /tmp/rescue-install.log \
+[ -n "$backup" ] && ! grep -q -e 'The web server (.*): ' /tmp/rescue-install.log.items \
     && ok "the web server's settings are as they were: its line is not ticked as it comes" || fail "the web server's settings were moved"
 [ "$cron_before" = 1 ] && grep -q "took the installer's cron jobs out of the crontab of root" /tmp/rescue-install.log \
     && [ -f "$backup/crontab-root.txt" ] && [ "$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
@@ -362,8 +395,9 @@ grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'r
 # what --rescue itself says: nothing that could not be moved, and none of
 # the package manager's remarks on what was asked of it
 _said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log \
-    | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e 'is up to date -- reinstalling' -e '^nothing to do' -e '^warning: ' -e '^You should also run ')
-[ -z "$_said" ] && ok "--rescue moved and installed again without a complaint" \
+    | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e '^nothing to do' -e '^warning: ' -e '^You should also run ' \
+        -e 'remove failed' -e '[Nn]o such file')
+[ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 installed_check /tmp/rescue-install.log
 
@@ -399,6 +433,9 @@ fi
 printf '\n[mysqld]\nrescue_test_unknown_setting = 1\n' >>"$bad_cnf"
 : >/tmp/mysql.sock.lock
 
+# ClamAV, which is cleared this time: its signatures are kept, the same files
+echo "rescue-test marker" >"$clam_db/rescue-test.marker"
+sigs_before=$(ls -i "$clam_db"/main.c[vl]d 2>/dev/null)
 pass4=$(newpass)
 tmpl "$pass4"
 if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase run_installer --rescue \
@@ -434,5 +471,14 @@ else
 fi
 grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'rescue-test marker' "$conf/maia.conf" \
     && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
+grep -q '^ok: ClamAV: its packages are removed' /tmp/rescue-erase.log \
+    && grep -q '^ok: ClamAV: installed as on a new host' /tmp/rescue-erase.log \
+    && ok "ClamAV's packages were removed, and installed as on a new host" \
+    || fail "ClamAV's packages were not removed and installed"
+grep -q 'rescue-test marker' "$clam_db/rescue-test.marker" 2>/dev/null && [ -n "$sigs_before" ] \
+    && [ "$(ls -i "$clam_db"/main.c[vl]d 2>/dev/null)" = "$sigs_before" ] && ! ls -d "$clam_db".maia-rescue* >/dev/null 2>&1 \
+    && ok "ClamAV's signatures in $clam_db are kept: the same files" \
+    || fail "ClamAV's signatures in $clam_db were not kept (main was \"$sigs_before\", is \"$(ls -i "$clam_db"/main.c[vl]d 2>/dev/null)\")"
+rm -f "$clam_db/rescue-test.marker"
 installed_check /tmp/rescue-erase.log
 finish
