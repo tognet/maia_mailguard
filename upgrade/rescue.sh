@@ -744,10 +744,11 @@ rescue_item_stop() {
     return 0
 }
 # rescue_without PATTERN COMMAND...: runs the command, leaving out the lines
-# of what it says that match, and returns its status
+# of what it says that match (an extended regular expression), and returns
+# its status
 rescue_without() {
     _rw=$1; shift
-    { "$@" 2>&1; echo $? >"$tmp/rescue-status"; } | grep -v -e "$_rw"
+    { "$@" 2>&1; echo $? >"$tmp/rescue-status"; } | grep -v -E -e "$_rw"
     [ "$(cat "$tmp/rescue-status" 2>/dev/null)" = 0 ]
 }
 
@@ -820,8 +821,12 @@ rescue_reinstall() {
     freebsd) pkg install -f -y "$@" || return 1 ;;
     openbsd)
         # pkg_add says of each of the settings that were moved that the file
-        # does not exist, before it puts the package's own there
-        rescue_without '^File .* does not exist$' pkg_add -I -r -D installed "$@" || return 1
+        # does not exist, before it puts the package's own there. It takes
+        # the package out first, and has that package's advice on what else
+        # to delete with it (ClamAV's signatures, sa-update's keys), which
+        # is not for a package that is put straight back.
+        rescue_without '^File .* does not exist$|^You should also run |^--- -.* -+$' \
+            pkg_add -I -r -D installed "$@" || return 1
         ;;
     netbsd)
         # pkgin has nothing to do for a package that is installed, and its
