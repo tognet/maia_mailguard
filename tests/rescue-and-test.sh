@@ -260,7 +260,7 @@ fi
 grep -q 'Type "rescue" to go on' /tmp/rescue-no.log && grep -q 'nothing changed' /tmp/rescue-no.log \
     && ok "it asked for the word, and said nothing changed" || fail "it did not ask, or did not say so"
 sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-no.log
-grep -q "Maia's folders: [0-9]* found" /tmp/rescue-no.log && grep -q 'The database server: holds 1 other databases too \[y/N\]' /tmp/rescue-no.log \
+grep -q "Maia's folders: [0-9]* found" /tmp/rescue-no.log && grep -q 'The database server: holds 1 other database too \[y/N\]' /tmp/rescue-no.log \
     && grep -q "Maia's database and account alone: maia, .* MB \[Y/n\]" /tmp/rescue-no.log \
     && grep -q 'Postfix: installed, settings in .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'Dovecot: .* \[Y/n\]' /tmp/rescue-no.log \
     && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, .* \[Y/n\]' /tmp/rescue-no.log \
@@ -359,6 +359,12 @@ grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'r
     && [ -f "$backup/crontab-root.txt" ] && [ "$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
     && ok "the installer's cron jobs were taken out, the crontabs kept in $backup, and the new install set its own up" \
     || fail "the cron jobs were not taken out and set up again (root's crontab had $cron_before of the installer's blocks before)"
+# what --rescue itself says: nothing that could not be moved, and none of
+# the package manager's remarks on what was asked of it
+_said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log \
+    | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e 'is up to date -- reinstalling' -e '^nothing to do' -e '^warn: ')
+[ -z "$_said" ] && ok "--rescue moved and installed again without a complaint" \
+    || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 installed_check /tmp/rescue-install.log
 
 note "4. the server's root needs a password: --rescue clears the server only with MAIA_INSTALL_RESCUE_DBSERVER=erase"
