@@ -9,6 +9,9 @@ How Maia is installed on FreeBSD, and what is particular to it.
   Unattended   docs/freebsd-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt. That also upgrades
                Maia 1.0.4 from the old FreeBSD package (see below).
+  Starting     ./install --rescue: a list to tick of what moves aside, Maia's
+  over         folders and database, Postfix and the rest ("Starting over"
+               in docs/upgrade.txt).
 
   ./install
 
@@ -47,9 +50,8 @@ not the Linux one that the OpenBSD and NetBSD installs share:
   /usr/local/etc/rc.d/maiad                  its rc script
   /usr/local/www/maia-mailguard              the web interface, with
                                              config.php
-  /usr/local/www/apache24/data/maia-mailguard
-                                             a link to it, in Apache's
-                                             document root
+  /usr/local/etc/apache24/Includes/maia.conf  Apache's Alias /maia for it
+  /usr/local/etc/apache24/Includes/php.conf   PHP through PHP-FPM, for Apache
   /var/www/cache                             HTML Purifier's cache, with a
                                              link to it, cache, in the web
                                              interface's folder
@@ -140,12 +142,24 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   php_fpm_enable           runs its PHP pages
   mysql_enable             when the database was installed here
 
-- Postfix is the package, with its configuration in
-  /usr/local/etc/postfix. It hands mail to maiad on 127.0.0.1:10024 and
-  takes it back on 127.0.0.1:10025: content_filter in main.cf, and the
-  lines between begin_maia_config and end_maia_config in master.cf. The
-  installer keeps both files as they were beside them, as
-  main.cf-save-<number> and master.cf-save-<number>.
+- Postfix is the package with lookups in Maia's database, postfix-mysql
+  or postfix-pgsql, with its configuration in /usr/local/etc/postfix. It
+  hands mail to maiad on 127.0.0.1:10024 and takes it back on
+  127.0.0.1:10025: content_filter in main.cf, and the lines between
+  begin_maia_config and end_maia_config in master.cf. The installer keeps
+  both files as they were beside them, as main.cf-save-<number> and
+  master.cf-save-<number>.
+- Where filtered mail goes: with the answer "s" to the installer's
+  question (DELIVERY=server), on to another mail server, and Postfix
+  takes the domains it receives mail for, and each one's transport, from
+  Maia's database. Further domains are added in the web interface. See
+  mail-routing.txt.
+- With the answer "l" (DELIVERY=local), mail for the domain is delivered
+  to mailboxes on this host: its system accounts, each one's mail in
+  ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
+  and sets up Postfix's port 587 for mail programs, with a TLS certificate
+  signed by itself in /usr/local/etc/maia-mailguard/tls, for you to
+  replace with a real one. See mail-routing.txt.
 - The installer does not make Postfix the system's mailer: the sendmail
   command still runs the base system's. The postfix package's message
   says how to change that, with its mailer.conf in
@@ -154,6 +168,12 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   that it does not hold port 25.
 - clamd listens on /var/run/clamav/clamd.sock, the package's own setting,
   which maiad.conf names.
+  The folder has to be clamd's own account's (User in clamd.conf,
+  clamav): where it is another's, clamd says "Socket file ... could not be
+  bound: Permission denied" and does not start, and neither the package nor
+  its rc.d script puts that right. The installer makes the folder clamd's
+  again before it starts the services, and says so when clamd did not
+  start, with what to do.
 - clamd reads the mail maiad unpacks in /var/maiad/tmp through that
   folder's group, clamav: FreeBSD gives a new folder its parent's group,
   and maiad makes its folders readable by their group only. Before
@@ -167,7 +187,12 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   Maia's database; keep running both from cron.
 - MySQL 8.4, when the database is installed here (mysql84-server), and
   not MariaDB as on the other platforms: the database maia, utf8mb4, and
-  the account maia, with the tables from files/maia-mysql-freebsd.sql.
+  the account maia, with the tables from files/maia-mysql-freebsd.sql. A
+  mysql84-server installed already is kept. Maia's Perl driver from the
+  packages (p5-DBD-mysql) needs MySQL 8.4's client, which pkg cannot
+  install beside MariaDB's or another MySQL's: on a host with one of those,
+  the installer stops before it changes anything, and --rescue can replace
+  that server with MySQL 8.4, with its line for the database server ticked.
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /usr/local/etc/postfix/main.cf, where main.cf sets none of its own),
   as maiad does (maia_config.size_limit, on the web interface's System
@@ -184,14 +209,48 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
 The web interface
 -----------------
 
-Apache 2.4 serves it at http://HOST/maia-mailguard/ (not /maia/, as on
-the other platforms), and PHP 8.3's PHP-FPM runs its pages, on
-127.0.0.1:9000. The installer:
+Apache 2.4 serves it at http://HOST/maia/, as on the other platforms,
+and PHP 8.3's PHP-FPM runs its pages, on 127.0.0.1:9000. The folder
+itself keeps the name FreeBSD's ports give it, /usr/local/www/
+maia-mailguard, outside Apache's document root. The installer puts two
+files in /usr/local/etc/apache24/Includes, which httpd.conf reads, so
+httpd.conf itself is not changed:
 
-- puts freebsd/etc/php.conf in /usr/local/etc/apache24/Includes, which
-  httpd.conf reads: it sends .php pages to PHP-FPM, loads mod_proxy and
-  mod_proxy_fcgi unless httpd.conf loads them already, and makes index.php
-  the index page of Maia's folder. httpd.conf itself is not changed;
+- maia.conf (freebsd/etc/maia.conf): the Alias /maia for Maia's folder,
+  with index.php as its index page. An Alias holds for every virtual host,
+  whatever its DocumentRoot, which a link in the document root does not;
+- php.conf (freebsd/etc/php.conf): it sends .php pages to PHP-FPM, and
+  loads mod_proxy and mod_proxy_fcgi unless httpd.conf loads them already.
+
+It then looks Apache's configuration over, and warns:
+
+- when httpd.conf does not read that folder: the line
+  "Include etc/apache24/Includes/*.conf", at its end as the package comes,
+  is missing or commented out. Without it neither PHP nor /maia/ is set up;
+- when Apache does not take its configuration (httpd -t);
+- when another file has an Alias for /maia as well;
+- when, once the services are started, http://127.0.0.1/maia/login.php
+  fetched from the host itself is not Maia's login page: a redirect, a
+  rewrite or a virtual host of the site's own may be in its way.
+
+Something named maia in Apache's document root (/usr/local/www/apache24/
+data/maia) is no longer served once /maia is Maia's, and could be taken
+for Maia's current files. The installer asks, before it installs anything,
+whether to move it aside, to /usr/local/www/apache24/maia.moved, which
+Apache does not serve, or to keep it; unattended, WEB_MAIA=move in
+installer.tmpl moves it, and keep is the default.
+
+Before 1.0.6 the installers made a link to Maia's folder in the document
+root instead, maia-mailguard, and the address was
+http://HOST/maia-mailguard/. The installer removes that link. The upgrade
+adds Includes/maia.conf, removes the link, and replaces an Includes/
+php.conf that names it: the address is http://HOST/maia/ from then on
+(rollback.sh puts all three back; reload Apache after it). Where /maia is
+an Alias already, as the maia package's message said to make one, the
+upgrade leaves that as it is.
+
+The installer also:
+
 - copies /usr/local/etc/php.ini-production to /usr/local/etc/php.ini when
   there is no php.ini. A php.ini that is there is kept.
 
@@ -226,13 +285,21 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia-mailguard/admin/configtest.php
+  http://HOST/maia/admin/configtest.php
 
 Then set up the web interface at
-http://HOST/maia-mailguard/internal-init.php, and register its first
-administrator at http://HOST/maia-mailguard/login.php?super=register.
+http://HOST/maia/internal-init.php, and register its first
+administrator at http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab. It is written for Linux: on FreeBSD the
-scripts are in /usr/local/share/maia-mailguard/scripts, sa-update is
-/usr/local/bin/sa-update, and the account is vscan (crontab -u vscan -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. They run on one host only.
+On the host that has the maintenance jobs (the one with everything, or
+the one the installer's questions were told runs them), the installer
+sets them up: Maia's scripts in the crontab of the vscan account
+(crontab -u vscan -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
+move the jobs to another host later, run ./install --cron
+there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
+each does.

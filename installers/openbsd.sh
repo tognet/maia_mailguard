@@ -27,6 +27,10 @@ if [ "$(uname)" != OpenBSD ] || [ ! -f openbsd/scripts/installer-lib.sh ]; then
 fi
 . ./openbsd/scripts/installer-lib.sh
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 stage "Maia Mailguard: the installer for OpenBSD"
 
 if [ "$(id -u)" != 0 ]; then
@@ -43,7 +47,7 @@ case "$release" in
 esac
 
 # Maia installed here already: upgraded instead (see docs/upgrade.txt)
-upgrade_if_installed
+upgrade_if_installed "$@"
 
 PATH=$(pwd)/openbsd/scripts:$PATH
 export PATH
@@ -61,12 +65,14 @@ grep -q -x DB_INSTALL installer.tmpl && db_install=1
 
 echo "The install takes a while: it installs packages, fetches ClamAV's"
 echo "signatures and SpamAssassin's rules."
-ask "Press Enter to start, or Ctrl-C to stop:"
-pause
 
 stage "Writing the configuration"
 process-changes.sh || exit 1
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin; the scanner's other packages (scanner-packages.sh)
+if wants_scripts; then
 . ./openbsd/scripts/scanner-packages.sh
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
@@ -79,6 +85,12 @@ conf_set() {
   echo "$2 $3" >>"$1"
 }
 
+fi
+
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV
+if has_part scan; then
 stage "Setting up ClamAV"
 # The configuration files come with a line that keeps clamd and freshclam
 # from starting until it is removed. clamd's socket goes in its database
@@ -92,7 +104,7 @@ conf_set /etc/clamd.conf LocalSocket /var/db/clamav/clamd.sock
 conf_set /etc/clamd.conf LocalSocketGroup _clamav
 conf_set /etc/clamd.conf LocalSocketMode 660
 conf_set /etc/clamd.conf FixStaleSocket yes
-if freshclam --quiet; then
+if quietly_ok=0 quietly "ClamAV's signatures (freshclam)" freshclam --quiet; then
   ok "freshclam fetched the signatures"
 else
   warn "freshclam could not fetch the signatures: clamd starts once it has them"
@@ -101,31 +113,54 @@ rcctl enable clamd freshclam
 # clamd takes a while to load the signatures
 rcctl set clamd timeout 300
 
+fi
+
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the _maia account, maiad and its scripts"
 install -d -m 755 /var/lib/maia
 groupinfo -e _maia || groupadd _maia
 if ! userinfo -e _maia; then
-  useradd -g _maia -G _clamav -L daemon -d /var/lib/maia -s /sbin/nologin \
+  useradd -g _maia -L daemon -d /var/lib/maia -s /sbin/nologin \
     -c "Maia Mailguard" _maia
 fi
+# (in ClamAV's group, on a host with the scanner: clamd reads what maiad
+# unpacks)
+if has_part scan; then
 usermod -G _clamav _maia
+fi
 install -d -o _maia -g _maia -m 755 /var/lib/maia \
   /var/lib/maia/scripts /var/lib/maia/templates /var/log/maia
 # what maiad unpacks is scanned there by clamd, in the _clamav group
+if has_part scan; then
 install -d -o _maia -g _clamav -m 2775 /var/lib/maia/tmp
+fi
+if has_part scan; then
 # maiad is started as root: root's, in a folder only root can change
 # (docs/maiad-install-path.txt), with a link at its old Linux place
 install -o root -g bin -m 755 linux/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
+fi
 cp -R linux/maia_scripts/. /var/lib/maia/scripts/
 cp -R maia_templates/. /var/lib/maia/templates/
 chown -R _maia:_maia /var/lib/maia/scripts /var/lib/maia/templates
 install -d -o root -g wheel -m 755 /etc/maia
 # they hold the database password: root's, readable by _maia
-install -o root -g _maia -m 640 maia.conf maiad.conf /etc/maia/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/lib/maia/run _maia
+install -o root -g _maia -m 640 maia.conf /etc/maia/
+if has_part scan; then
+install -o root -g _maia -m 640 maiad.conf /etc/maia/
 install -o root -g wheel -m 555 openbsd/etc/maiad.rc /etc/rc.d/maiad
 rcctl enable maiad
 ok "maiad is in /usr/local/sbin, its scripts and templates in /var/lib/maia"
+else
+ok "Maia's scripts and templates are in /var/lib/maia"
+fi
+fi
 
 # mysql: the MariaDB client, as root
 mysql_root() {
@@ -139,6 +174,7 @@ mysql_root() {
 
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
+  slow
   pkg_add_all mariadb-server || { fail "MariaDB could not be installed"; needs_attention; }
   if [ ! -d /var/mysql/mysql ]; then
     mariadb-install-db >/dev/null || { fail "mariadb-install-db failed"; needs_attention; }
@@ -178,33 +214,50 @@ SQL
   db_packet_check mysql_root
 fi
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
+if wants_scripts; then
 stage "Fetching the SpamAssassin rules"
 cp files/*.cf /etc/mail/spamassassin/
 # sa-update: 0 updated, 1 nothing newer, anything else failed
-sa-update
+quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
 if [ "$status" -gt 1 ]; then
   warn "sa-update failed (status $status): SpamAssassin has no rules"
   warn "run sa-update once the problem is solved, then rcctl restart maiad"
 fi
-/var/lib/maia/scripts/load-sa-rules.pl || warn "load-sa-rules.pl could not load the rules into the database"
+quietly "SpamAssassin's rules, into Maia's database (load-sa-rules.pl)" /var/lib/maia/scripts/load-sa-rules.pl || warn "load-sa-rules.pl could not load the rules into the database"
+fi
 
 stage "Setting up Postfix"
-# Postfix 3.11 ("stable"), without a flavour. postfix-enable points the
-# mail programs (/etc/mailer.conf) at it; OpenBSD's own smtpd is stopped.
-pkg_add -I postfix--%stable
+# Postfix 3.11 ("stable"), in the flavour with lookups in Maia's database,
+# mysql or pgsql. postfix-enable points the mail programs (/etc/mailer.conf)
+# at it; OpenBSD's own smtpd is stopped.
+pkg_add -I "postfix--$(db_type)%stable"
 pkg_info -e 'postfix-*' >/dev/null 2>&1 || { fail "Postfix could not be installed"; needs_attention; }
 /usr/local/sbin/postfix-enable >/dev/null
 rcctl stop smtpd >/dev/null 2>&1
 rcctl disable smtpd
 # main.cf as it was, before the changes below, as master.cf's is
 cp -p /etc/postfix/main.cf "/etc/postfix/main.cf-save-$$"
+# (a host with the web interface alone only sends its mail: Postfix listens
+# on this host alone)
+if has_part scan; then
 postconf -e inet_interfaces=all
+else
+postconf -e inet_interfaces=loopback-only
+fi
 postconf -e "myhostname=$fqdn"
 postconf -e "mydomain=$domain"
+# (no maiad on a host that has the web interface alone: no content_filter)
+if has_part scan; then
 postconf -e "content_filter=maia:[127.0.0.1]:10024"
 # messages of up to 25 MB, as maiad takes
 pf_message_size postconf
+else
+postconf -X content_filter
+fi
 # the web interface's mail (PEAR Mail) may come without a Message-ID
 postconf -e always_add_missing_headers=yes
 [ -n "$relay" ] && postconf -e "relayhost=$relay"
@@ -245,8 +298,24 @@ maia    unix    -       -       n       -       2       lmtp
 MASTER
 fi
 newaliases
+# where filtered mail goes (DELIVERY in installer.tmpl): the domains Postfix
+# takes mail for, and each one's transport, from Maia's maia_domains table,
+# with this host's mail domain in it
+if has_part scan && [ "$(delivery)" != none ]; then
+  stage "Mail for $(mail_domain): Postfix takes it from Maia's database"
+  { pf_maia_routing postconf /etc/postfix \
+      && maia_domain_route /var/lib/maia/scripts/maiadbtool.pl; } || needs_attention
+fi
+# mailboxes on this host (DELIVERY=local): the certificate, Postfix's
+# delivery to ~/Maildir and its submission port, and Dovecot
+if has_part scan && [ "$(delivery)" = local ]; then
+  mailboxes_setup postconf /etc/postfix/master.cf || needs_attention
+fi
 rcctl enable postfix
 
+# For a host with the web interface (has_part):
+# The web interface, its packages and its web server
+if has_part web; then
 . ./openbsd/scripts/web-packages.sh
 install_web_packages
 
@@ -254,7 +323,7 @@ stage "Setting up the web interface, /var/www/maia"
 install -d -o root -g bin -m 755 /var/www/maia
 cp -R php/. /var/www/maia/
 for t in /var/www/maia/themes/*; do
-  [ -d "$t" ] && install -d -o _maia -g www -m 775 "$t/compiled"
+  [ -d "$t" ] && install -d -o "$(acct_or _maia www)" -g www -m 775 "$t/compiled"
 done
 # it holds the database password: root's, readable by www
 install -o root -g www -m 640 config.php /var/www/maia/config.php
@@ -274,26 +343,54 @@ else
   warn "openbsd/etc/httpd.conf to its server, then rcctl restart httpd"
 fi
 rcctl enable php83_fpm httpd
+fi
 
 stage "Starting the services"
+if has_part scan; then
 rcctl start clamd || warn "clamd did not start: it needs ClamAV's signatures (freshclam)"
 rcctl start freshclam
 rcctl restart maiad || fail "maiad did not start: /var/log/maia/maiad.log may say why"
+fi
 rcctl restart postfix || fail "Postfix did not start"
+if has_part web; then
 rcctl restart php83_fpm || fail "php-fpm did not start"
 rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
+fi
+
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
+
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
+# where filtered mail goes, and how a domain is added (installer-lib.sh)
+maia_routing_summary
 echo "configtest.pl checks what maiad and the scripts need:"
 echo "  su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 echo
 echo "and admin/configtest.php what the web interface needs:"
 echo "  http://$fqdn/maia/admin/configtest.php"
 echo
+# with mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses
+if [ "$(delivery)" = local ]; then
+echo "Then register the web interface's first administrator by logging in at"
+echo "  http://$fqdn/maia/login.php?super=register"
+echo "with a mailbox's address and password: an account on this host."
+else
 echo "Then set up the web interface by visiting"
 echo "  http://$fqdn/maia/internal-init.php"
 echo "and register its first administrator at"
 echo "  http://$fqdn/maia/login.php?super=register"
+fi
 echo
-echo "Cron jobs keep the quarantine and the statistics up to date: see"
-echo "docs/cronjob.txt (on OpenBSD, crontab -u _maia -e)."
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
+else
+next_steps_subset "su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
+fi

@@ -2,9 +2,11 @@ name: openbsd
 
 # Installs Maia on fresh OpenBSD 7.9 and 8.0 systems with
 # installers/openbsd.sh, unattended, and sends mail through it:
-# tests/openbsd/install-and-test.sh. The "upgrade" job installs, changes the
-# install as a site would, and runs the installer again, which upgrades
-# it: tests/openbsd/upgrade-and-test.sh.
+# tests/openbsd/install-and-test.sh, which delivers the filtered mail to
+# mailboxes on the host, with IMAP, POP3 and port 587
+# (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh). The "upgrade" job
+# installs, changes the install as a site would, and runs the installer
+# again, which upgrades it: tests/openbsd/upgrade-and-test.sh.
 
 # Pull requests into maiad-hardening and pushes to it run it when they change
 # what an OpenBSD install uses: the OpenBSD installer and its files, the
@@ -23,6 +25,13 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/openbsd.yml'
   push:
@@ -36,6 +45,13 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/openbsd/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
       - 'upgrade/**'
       - '.github/workflows/openbsd.yml'
   workflow_dispatch:
@@ -74,12 +90,16 @@ jobs:
 
       - name: Install on a fresh OpenBSD, then send mail through it
         uses: vmactions/openbsd-vm@v1
+        env:
+          MAIA_TEST_DELIVERY: local
         with:
           release: ${{ matrix.release }}
           copyback: false
+          envs: 'MAIA_TEST_DELIVERY'
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/front-end.sh || exit 1
             sh tests/openbsd/install-and-test.sh
 
   upgrade:
@@ -115,3 +135,75 @@ jobs:
             pkg_add -I python%3
           run: |
             sh tests/openbsd/upgrade-and-test.sh
+
+  # Whether this run tests a host with some of Maia's parts (the "parts"
+  # job): when what decides them changed, or when started by hand.
+  which:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Test some of the parts?
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          parts=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            parts=true
+          elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
+            parts=true
+          elif echo "$changed" | grep -q -E '^(frontend/|openbsd/scripts/|installers/openbsd\.sh$|tests/parts-and-test\.sh$|\.github/workflows/openbsd\.yml$)'; then
+            parts=true
+          fi
+          echo "some of the parts: $parts"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  # A host with some of Maia's parts (PARTS in installer.tmpl): the web
+  # interface with the maintenance jobs, and the mail server with its
+  # scanner, each on a fresh
+  # OpenBSD 8.0 with its database on a server of the test's:
+  # tests/parts-and-test.sh
+  parts:
+    needs: which
+    if: ${{ needs.which.outputs.parts == 'true' }}
+    name: OpenBSD 8.0, ${{ matrix.what }} only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # (the web interface alone is the web-cron host's, without Maia's
+        # account and scripts: Linux and FreeBSD test that)
+        what: [web-cron, mx-scan]
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install some of Maia's parts on a fresh OpenBSD, and check them
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/parts-and-test.sh installers/openbsd.sh ${{ matrix.what }}

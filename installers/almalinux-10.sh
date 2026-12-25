@@ -13,6 +13,10 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 # The packages it installs: linux/packages/almalinux-10.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/almalinux-10.sh"
@@ -20,31 +24,28 @@ fi
 stage "Maia Mailguard: the installer for AlmaLinux 10"
 
 # Maia installed here already: upgraded instead (see docs/upgrade.txt)
-upgrade_if_installed
+upgrade_if_installed "$@"
 
-echo "This script is written for almalinux 10 using a mysql DB" 
-echo "If using postgresql or other DB, you'll need to manually"
-echo "edit configs in /etc/maia/ and ~www/maia/config.php"
+echo "This script is written for almalinux 10"
+echo "It installs a MariaDB server here, or uses a MariaDB, MySQL or"
+echo "PostgreSQL database on another server."
 echo 
-echo "Be sure the system is up to date before running this script!"
-echo 
-echo "This script installs and configures the postfix MTA"
-echo "If you wish to use something other than postfix,"
-echo "you will need to install and set up that MTA after"
-echo "the completion of this script, or install manually"
-echo
-echo "Note that selinux will be set to permissive mode."
-echo
-echo "For full functionality, an appropriate selinux policy"
-echo "needs to be installed for maia in selinux enforcing mode"
-echo 
-ask "<ENTER> to continue or CTRL-C to stop..."
-pause
-echo 
+# (what the questions' first screen says besides: frontend/questions.sh;
+# an unattended install has no such screen, and is told here)
+MAIA_INSTALL_NOTE="SELinux is set to permissive mode by this installer. To keep it enforcing, Maia needs an SELinux policy of its own, which the installer does not bring."
+export MAIA_INSTALL_NOTE
+if [ "$UNATTENDED" = 1 ]; then
+  echo "$MAIA_INSTALL_NOTE" | fold -s -w 76
+  echo
+fi
 
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
+
+# the questions, and their summary's yes, before anything is installed or
+# changed here: get the info, write params to file (frontend/questions.sh)
+get-info.sh || exit 1
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
 # no setenforce)
@@ -53,6 +54,7 @@ if command -v setenforce >/dev/null 2>&1; then
 fi
 
 stage "Installing the base packages"
+slow
 # EPEL and CRB hold packages Maia needs, ClamAV, 7-Zip, SpamAssassin and
 # several Perl modules among them; a fresh AlmaLinux has neither enabled
 yum install -y epel-release dnf-plugins-core
@@ -62,8 +64,6 @@ dnf config-manager --set-enabled crb
 # (--allowerasing: a minimal install has curl-minimal, which curl replaces)
 yum install -y --allowerasing curl wget make gcc sudo net-tools less which rsync rsyslog git
 
-# get the info, write params to file
-get-info.sh || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -71,10 +71,9 @@ echo "Note that the install could take a good while, dependng on"
 echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing Perl and Postfix"
+slow
 # looks like we need to make sure perl and postfix are installed first
 yum install -y perl
 yum install -y postfix
@@ -87,15 +86,32 @@ process-changes.sh
 # set up conditions for maia to operate
 yum install -y firewalld
 systemctl enable firewalld
+if has_part scan; then
 firewall-cmd --permanent --add-service smtp
 firewall-cmd --permanent --add-service smtps
+fi
+if has_part web; then
 firewall-cmd --permanent --add-service http
+fi
 firewall-cmd --reload
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin
+if wants_scripts; then
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
+else
+# the web interface alone: the tools its packages are installed with
+yum install -y telnet file tar
+fi
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV, Maia's account, maiad, its scripts and helper programs
+if has_part scan; then
 stage "Installing ClamAV"
+slow
 yum install -y clamav 
 yum install -y clamav-update 
 yum install -y clamav-data 
@@ -108,9 +124,12 @@ cp ${OS}/extras/scan.conf-rhel-10 /etc/clamd.d/scan.conf
 echo 'd /run/clamav 0755 clamscan virusgroup -' > /etc/tmpfiles.d/clamd-maia.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/clamd-maia.conf
 
-yum install -y httpd httpd-tools
-systemctl enable httpd
+fi
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the maia account, maiad and its scripts"
 #
 # add maia user and chown/chmod its files/dirs
@@ -123,8 +142,10 @@ chmod 755 /var/lib/maia
 mkdir -p /var/log/maia
 chown -R maia:maia /var/log/maia
 
+if has_part scan; then
 mkdir -p /var/log/clamav
 chmod 775 /var/lib/clamav/
+fi
 
 mkdir -p  /var/lib/maia/tmp
 mkdir -p  /var/lib/maia/scripts
@@ -132,47 +153,74 @@ mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
 # The link keeps the path it used to have working.
 mkdir -p /usr/local/sbin
+if has_part scan; then
 install -o root -g root -m 755 ${OS}/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
+fi
 cp -r ${OS}/maia_scripts/* /var/lib/maia/scripts/
 cp -r maia_templates/* /var/lib/maia/templates/
+if has_part scan; then
 chown -R maia:virusgroup /var/lib/maia/tmp
+fi
 chmod 2775 /var/lib/maia/tmp
 
 mkdir -p /etc/maia
 # they hold the database password: root's, readable by the maia account
-install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/lib/maia/run maia
+install -o root -g maia -m 640 maia.conf /etc/maia/
+# (maiad's own, on a host with the scanner)
+if has_part scan; then
+install -o root -g maia -m 640 maiad.conf /etc/maia/
 cp ${OS}/extras/maiad.service /etc/systemd/system/
+fi
 
 # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
 yum install -y 7zip || warn "7-Zip not found"
+fi
+
+# For a host with the mail server and its scanner (has_part):
+# maiad's helper programs
+if has_part scan; then
 
 stage "Installing maiad's helper programs"
+slow
 # maiad helpers
 #yum install -y arc
 yum install -y arj cabextract cpio lzop
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
+fi
 
 # configtest.pl should work now unless installing a local DB server
 
+# For a host with the web interface (has_part):
+# The web server and the web interface
+if has_part web; then
 stage "Installing the web server and the web interface"
+slow
 #
 # web interface
 #
+yum install -y httpd httpd-tools
+systemctl enable httpd
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
+fi
 
 # enable services
+if has_part scan; then
 systemctl enable maiad.service
 systemctl enable clamd@scan.service
 systemctl enable clamav-freshclam.service
+fi
 
 # install mysql client to begin with - 
 yum install -y mariadb 
 
-DBINST=`grep DB_INSTALL installer.tmpl | wc -l`
+DBINST=`grep -x DB_INSTALL installer.tmpl | wc -l`
 DB_INST=`expr $DBINST`
 
 # install mysql server if called for - 
@@ -204,11 +252,15 @@ ok "stage 1 complete"
 #
 # the database should be working at this point.
 #
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# maiad, ClamAV and the SpamAssassin rules
+if has_part scan; then
 # start maiad 
 systemctl start maiad.service
 # run freshclam
 echo "running freshclam..."
-freshclam
+quietly "ClamAV's signatures (freshclam)" freshclam
 stage "Starting ClamAV and maiad"
 # start clamd
 systemctl start clamd@scan.service
@@ -216,8 +268,12 @@ systemctl start clamd@scan.service
 # load the spamassassin rulesets -
 #
 cp files/*.cf /etc/mail/spamassassin/
+fi
 # /var/lib/maia/scripts/load-sa-rules.pl
 
+# For a host with the web interface (has_part):
+# The web interface's packages and folders
+if has_part web; then
 install_web_packages
 
 ### checkpoint 3
@@ -231,27 +287,46 @@ do
 done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
-chown apache:maia /var/www/html/maia/themes/*/compiled
+chown apache:"$(acct_or maia apache)" /var/www/html/maia/themes/*/compiled
 # it holds the database password: root's, readable by the web server's PHP
 install -o root -g apache -m 640 config.php /var/www/html/maia/config.php
-mkdir /var/www/cache
-chown apache:maia /var/www/cache
+mkdir -p /var/www/cache
+chown apache:"$(acct_or maia apache)" /var/www/cache
 chmod 775 /var/www/cache
 
 stage "Restarting the web server"
 systemctl restart httpd
+fi
 
 
 ok "stage 2 complete"
 
 stage "Setting up Postfix"
 # call postfix setup script
+# (the web interface alone: Postfix only sends its mail, with no
+# content_filter, and listens on this host alone)
+if has_part scan; then
 postfix-setup.sh
+else
+postfix-setup.sh --web-only
+fi
 systemctl restart postfix
 
-host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
+host=$(tmpl HOST)
+
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
+
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
+# where filtered mail goes, and how a domain is added (installer-lib.sh)
+maia_routing_summary
 
 echo	"any other site specific MTA configuration can be applied now - "
 echo
@@ -267,6 +342,13 @@ echo
 echo	"If configtest.pl passes, check the web configuration at"
 echo	" http://$host/maia/admin/configtest.php"
 echo
+# with mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses
+if [ "$(delivery)" = local ]; then
+echo    "if everything passes, register the first administrator by logging in at"
+echo	" http://${host}/maia/login.php?super=register"
+echo    "with a mailbox's address and password: an account on this host."
+else
 echo	"if everything passes, and you are creating a database for the"
 echo	"first time, (no existing database) create the initial maia user" 
 echo	"by visiting http://$host/maia/internal-init.php"
@@ -275,12 +357,16 @@ echo	"maia will send your login credentials to the email addess you"
 echo	"supplied in the internal-init form. Use those credentials to"
 echo	"log into the url below (note the "super=register" arg)"
 echo	" http://${host}/maia/login.php?super=register"
+fi
 echo
-echo	"You will also need to set up cron jobs to maintain your system"
-echo	"See docs/cronjob.txt for more info"
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
 echo
 echo    "Note that if selinux is enabled, you may need to remediate a"
 echo    "number of selinux violations preventing maia components from running."
 echo    "The script "fix-selinux-errors.pl" can be run repeatedly until"
 echo    "all violations have been remediated."
+else
+next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
+fi
 

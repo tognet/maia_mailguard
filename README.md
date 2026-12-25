@@ -28,9 +28,15 @@ To install Maia as superuser:
 
  $ ./install
 
- ...and follow the prompts. ./install finds the installer for your system in installers/ and runs it; what it shows is kept in install.log too. ./install -n only says which installer that is.
+ ...and answer its questions. ./install finds the installer for your system in installers/ and runs it; what it shows is kept in install.log too. ./install -n only says which installer that is, and ./install --help lists its options.
 
-To upgrade a host that has Maia 1.05 already, Maia 1.0.4 from the FreeBSD package, or a Linux install from before 1.05, run ./install from the newer source tree in the same way: its installer finds the install and upgrades it, keeping configuration files and the templates and themes changed on the host. See docs/upgrade.txt.
+The installer asks first, and installs nothing until its summary is answered with yes: whether this is a new Maia Mailguard or one more host for one that works already, what runs on this host, and what those parts need. On a host that has Maia Mailguard already, it shows what it found and asks whether to upgrade it, start over, or leave. The questions come as menus where the system has whiptail, bsddialog or dialog (on NetBSD, the Perl module Curses::UI); where it has none, the installer offers to install one, or goes on as plain text (see [docs/installer-questions.txt](docs/installer-questions.txt)).
+
+The installer can install a MariaDB server on the same host, or use a MariaDB, MySQL or PostgreSQL database on another server. With a database on another server, it checks that it can reach the database, and offers to load Maia's tables into it when it has none.
+
+It asks where mail goes once it is filtered: to mailboxes on the same host, on to another mail server, which has the mailboxes, or wherever Postfix's own settings send it. With mailboxes on the same host, Maia's host is the whole mail server: the host's system accounts are the mailboxes, Dovecot serves them over IMAP and POP3, mail programs send through Postfix's port 587, and the web interface takes the same logins. For mailboxes here or on another mail server, Postfix takes the domains it receives mail for, and each one's transport, from Maia's database, so that further domains are added in the web interface, with nothing to change in Postfix (see [docs/mail-routing.txt](docs/mail-routing.txt)).
+
+To upgrade a host that has Maia 1.05 or later already, Maia 1.0.4 from the FreeBSD package, or a Linux install from before 1.05, run ./install from the newer source tree in the same way: its installer finds the install and upgrades it, keeping configuration files and the templates and themes changed on the host. See docs/upgrade.txt. For a host that is past upgrading, ./install --rescue starts over: it shows a list to tick of what to move aside (Maia's folders and database, Postfix, Dovecot, ClamAV, SpamAssassin, the cron jobs, optionally the web server), installs their packages again as they come, and then installs as on a new host (see "Starting over" in docs/upgrade.txt).
 
 ![maia login page](https://github.com/einheit/maia-screenshots/blob/master/maia_105_login.png "maia login page")
 

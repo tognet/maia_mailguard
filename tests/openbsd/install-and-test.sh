@@ -14,7 +14,14 @@
 # With MAIA_TEST_NO_WEB=1 it leaves out the web interface's checks. With
 # MAIA_TEST_INSTALLED=1 it installs nothing and tests the install that is
 # here (tests/openbsd/upgrade-and-test.sh, after an upgrade).
+#
+# With MAIA_TEST_DELIVERY=local, the mail domain's mail is delivered to
+# mailboxes on this host (DELIVERY=local in installer.tmpl): the test's mail
+# goes to tester@maia.test, into ~tester/Maildir, and
+# tests/mailboxes-test.sh checks the certificate, Postfix's submission port,
+# Dovecot, and the web interface's logins, which Dovecot checks.
 set -u
+delivery=${MAIA_TEST_DELIVERY:-none}
 no_web=${MAIA_TEST_NO_WEB:-0}
 web_url=http://127.0.0.1/maia
 
@@ -78,6 +85,7 @@ MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+[ "$delivery" = local ] && printf 'MAILDOMAIN=%s\nDELIVERY=local\n' "$domain" >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh installers/openbsd.sh </dev/null >/tmp/install.log 2>&1; then
     ok "the installer ran to its end"
 else
@@ -224,6 +232,12 @@ echo "UPDATE policy SET virus_lover = 'N', spam_lover = 'N', banned_files_lover 
     || fail "the policies could not be set"
 userinfo -e tester || useradd -m -s /sbin/nologin tester
 recipient=tester@$fqdn
+mailbox=/var/mail/tester
+if [ "$delivery" = local ]; then
+    # the mail domain's mail, delivered to the account's ~/Maildir
+    recipient=tester@$domain
+    mailbox=$(grep '^tester:' /etc/passwd | cut -d: -f6)/Maildir
+fi
 
 note "mail through Postfix, the filter, and back"
 send() {
@@ -243,9 +257,21 @@ send() {
 # Mail and quarantined copies from an earlier run of this test on this host
 # (the upgrade tests run it more than once) do not count: only what comes
 # after this point.
-mail_from=$(wc -c 2>/dev/null </var/mail/tester | tr -d ' ')
 first_id=$(echo "SELECT COALESCE(MAX(id), 0) FROM maia_mail;" | sql | tr -d '[:space:]')
-new_mail() { tail -c "+$((${mail_from:-0} + 1))" /var/mail/tester 2>/dev/null; }
+if [ "$delivery" = local ]; then
+    # a Maildir's messages, by their names (Dovecot adds flags after ":2,"
+    # when it moves one to cur)
+    maildir_names() { (cd "$mailbox" 2>/dev/null && find new cur -type f) | sed 's,^.*/,,; s/:2,.*//' | sort; }
+    maildir_names >/tmp/maildir-before
+    new_mail() {
+        maildir_names | comm -13 /tmp/maildir-before - | while read -r f; do
+            cat "$mailbox/new/$f" "$mailbox/cur/$f":2,* 2>/dev/null
+        done
+    }
+else
+    mail_from=$(wc -c 2>/dev/null <"$mailbox" | tr -d ' ')
+    new_mail() { tail -c "+$((${mail_from:-0} + 1))" "$mailbox" 2>/dev/null; }
+fi
 delivered() { new_mail | grep -q "^Subject: $1\$"; }
 quarantined() {
     echo "SELECT COUNT(*) FROM maia_mail m JOIN maia_mail_recipients r ON r.mail_id = m.id
@@ -396,8 +422,94 @@ if [ "$no_web" != 1 ]; then
     esac
 fi
 
+# Mailboxes on this host (MAIA_TEST_DELIVERY=local): Maia's table of
+# domains, the certificate, port 587, IMAP and POP3, and the web
+# interface's logins, which Dovecot checks
+if [ "$delivery" = local ]; then
+    note "mailboxes on this host"
+    _got=$(echo "SELECT transport FROM maia_domains WHERE domain = '@$domain';" | sql)
+    if [ "$_got" = "local:" ]; then
+        ok "Maia's table has @$domain, with the transport local:"
+    else
+        fail "@$domain's transport in Maia's table is '$_got'"
+    fi
+    web=$web_url
+    [ "$no_web" = 1 ] && web=-
+    sh tests/mailboxes-test.sh "$domain" "$web" python3
+    failures=$((failures + $?))
+    if [ "$no_web" != 1 ]; then
+        _got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester';" | sql | tr -d '[:space:]')
+        if [ "$_got" = 1 ]; then
+            ok "the first login made tester's account in Maia"
+        else
+            fail "Maia has $_got accounts named tester after the login"
+        fi
+    fi
+fi
+
 # What the installer, configtest.pl, configtest.php and the mail log warned
 # about, each checked against tests/expected-warnings.txt
+# The cron jobs the installer set up (cron_install, in installer-lib.sh),
+# as this host has every part (the database too, or PARTS says so, with
+# PostgreSQL): on a new install; an upgraded one
+# keeps what it had.
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the cron jobs"
+    ct=$(crontab -u _maia -l 2>/dev/null)
+    n=$(printf '%s\n' "$ct" | grep -c -E "^[0-9][0-9,* ]*[[:space:]]/var/lib/maia/scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$")
+    if [ "$n" = 5 ] && printf '%s\n' "$ct" | grep -q '^# begin_maia_cron$' && printf '%s\n' "$ct" | grep -q '^# end_maia_cron$' \
+            && printf '%s\n' "$ct" | grep -q "^#9 21 \* \* 1[[:space:]]/var/lib/maia/scripts/send-quarantine-reminders.pl"; then
+        ok "the crontab of _maia has Maia's five jobs, the digests among them, and the weekly reminder commented out"
+    else
+        fail "the crontab of _maia does not have Maia's jobs as the installer sets them up:"
+        printf '%s\n' "$ct" | sed 's/^/  /'
+    fi
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null && .*maiad' \
+        && ok "root's crontab runs sa-update each night, and restarts maiad when it fetched new rules" \
+        || { fail "root's crontab does not run sa-update:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
+    grep -q "cron runs Maia's maintenance jobs, from the crontab of" /tmp/install.log \
+        && grep -q 'installer put them in the crontab of' /tmp/install.log \
+        && ok "the installer says so, where it sets them up and at its end" \
+        || fail "the installer does not say that it set the cron jobs up"
+    # each job once, as cron runs it: as the account, with the crontab's PATH
+    cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
+        if su -s /bin/sh _maia -c "PATH=$cron_path /var/lib/maia/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+            ok "$job.pl runs as _maia, as cron runs it"
+        else
+            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+        fi
+        # (what a job says on stderr, cron mails to the account)
+        grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+    done
+    # setting them up again adds nothing
+    before=$(crontab -u _maia -l 2>/dev/null | grep -c 'begin_maia_cron')
+    sh ./install --cron >/tmp/cron-again.log 2>&1
+    [ "$before" = 1 ] && [ "$(crontab -u _maia -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+        && grep -q 'left as it is' /tmp/cron-again.log \
+        && ok "./install --cron finds them there, asks nothing, and leaves the crontab as it is" \
+        || { fail "./install --cron changed the crontab, or stopped:"; tail -n 5 /tmp/cron-again.log; }
+    cron_acct=_maia
+    # with the jobs out of the crontab: ./install --cron shows them, says
+    # that one host only runs them, and asks. Enter is no, and changes
+    # nothing; y sets them up again.
+    crontab -u "$cron_acct" -l 2>/dev/null | sed '/^# begin_maia_cron/,/^# end_maia_cron/d' >/tmp/cron-without
+    crontab -u "$cron_acct" /tmp/cron-without
+    printf '\n' | sh ./install --cron >/tmp/cron-no.log 2>&1
+    status=$?
+    [ "$status" = 1 ] && [ "$(crontab -u "$cron_acct" -l 2>/dev/null | grep -c 'begin_maia_cron')" = 0 ] \
+        && grep -q 'ONE host' /tmp/cron-no.log && grep -q 'twice' /tmp/cron-no.log \
+        && grep -q 'send-quarantine-digests.pl' /tmp/cron-no.log && grep -q 'process-quarantine.pl' /tmp/cron-no.log \
+        && grep -q 'Nothing was changed' /tmp/cron-no.log \
+        && ok "./install --cron names the jobs, says one host only runs them, and asks: Enter changes nothing" \
+        || { fail "./install --cron, answered with Enter (status $status):"; cat /tmp/cron-no.log; }
+    printf 'y\n' | sh ./install --cron >/tmp/cron-yes.log 2>&1
+    status=$?
+    [ "$status" = 0 ] && [ "$(crontab -u "$cron_acct" -l 2>/dev/null | grep -c 'begin_maia_cron')" = 1 ] \
+        && ok "answered y, it sets them up" \
+        || { fail "./install --cron, answered y (status $status):"; cat /tmp/cron-yes.log; }
+fi
+
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt

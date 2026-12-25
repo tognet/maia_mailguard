@@ -99,6 +99,10 @@ else
     fail "something was changed"
 fi
 
+note "the installer at a terminal: it shows what is here, and leaving changes nothing"
+sh tests/found-screen.sh "$installer" && ok "what is here is shown, and can be left" \
+    || fail "the installer's first screen on a host with Maia is not right, above"
+
 note "the upgrade"
 echo UPGRADE >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
@@ -128,7 +132,9 @@ for role in scan web; do
         fail "$role is not shown in use: $(grep -E "^  $role " /tmp/upgrade.log)"
     fi
 done
-grep -E '^  cron +dormant ' /tmp/upgrade.log >/dev/null && ok "cron: dormant" || fail "cron is not shown dormant"
+# (the installer set the cron jobs up, in _maia's crontab)
+grep -E '^  cron +in use .*cron runs them \(/var/cron/tabs/_maia\)' /tmp/upgrade.log >/dev/null \
+    && ok "cron: in use, from _maia's crontab, which the installer set up" || fail "cron is not shown in use, from _maia's crontab"
 # found through NetBSD's own Postfix, the one /etc/mailer.conf names
 grep -E '^  mx +yes +Postfix hands mail to maiad' /tmp/upgrade.log >/dev/null \
     && ok "mx: Postfix hands mail to maiad (NetBSD's own, which mailer.conf names)" \
