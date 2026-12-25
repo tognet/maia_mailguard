@@ -2,7 +2,7 @@
 {literal}
 <script type="text/javascript">
   $(document).ready(function(){
-    $(".tabs").tabs({selected: {/literal}{$tab_index}{literal}});
+    $(".tabs").tabs({selected: {/literal}{$tab}{literal}});
   });
 </script>
 {/literal}
