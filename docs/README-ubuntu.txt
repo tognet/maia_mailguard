@@ -117,6 +117,17 @@ SpamAssassin itself.
   between begin_maia_config and end_maia_config in /etc/postfix/master.cf.
   The installer keeps main.cf and master.cf as they were beside them, as
   main.cf-save-<number> and master.cf-save-<number>.
+- Where filtered mail goes: with the answer "s" to the installer's
+  question (DELIVERY=server), on to another mail server, and Postfix
+  takes the domains it receives mail for, and each one's transport, from
+  Maia's database, through postfix-mysql or postfix-pgsql. Further
+  domains are added in the web interface. See mail-routing.txt.
+- With the answer "l" (DELIVERY=local), mail for the domain is delivered
+  to mailboxes on this host: its system accounts, each one's mail in
+  ~/Maildir. The installer installs Dovecot (dovecot-imapd and
+  dovecot-pop3d) for IMAP and POP3, and sets up Postfix's port 587 for
+  mail programs, with a TLS certificate signed by itself in /etc/maia/tls,
+  for you to replace with a real one. See mail-routing.txt.
 - clamd listens on /run/clamav/clamd.ctl, Ubuntu's own setting, which
   maiad.conf names.
 - AppArmor confines clamd on Ubuntu. Its profile lets it read amavisd-new's
@@ -125,7 +136,11 @@ SpamAssassin itself.
   maiad's tmp folder, change them too, or clamd can not read the mail
   maiad asks it to scan.
 - MariaDB, when installed here: the database maia, utf8mb4, and the
-  account maia, with the tables from files/maia-mysql-linux.sql.
+  account maia, with the tables from files/maia-mysql-linux.sql. On a host
+  with MySQL's server (Ubuntu's mysql-server) or Percona's, which apt-get
+  would remove to install MariaDB's, the installer stops before it changes
+  anything; --rescue can replace it, with its line for the database server
+  ticked ("Starting over" in docs/upgrade.txt).
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
   does (maia_config.size_limit, on the web interface's System
@@ -148,8 +163,9 @@ http://HOST/maia/. PHP is the release's own (libapache2-mod-php), with
 php-mysql, php-pgsql, php-mbstring, php-bcmath, php-gd, php-xml,
 php-mcrypt and php-pear.
 
-The installer does not load SpamAssassin's rules into Maia's database: run
-load-sa-rules.pl once, and from cron afterwards (docs/cronjob.txt).
+The installer does not load SpamAssassin's rules into Maia's database
+itself: its cron job runs load-sa-rules.pl each night (docs/cronjob.txt).
+Run it once by hand, as the maia account, to have them there at once.
 
 
 Afterwards
@@ -167,5 +183,17 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab for the maia account (crontab -u maia -e).
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. They run on one host only.
+On the host that has the maintenance jobs (the one with everything, or
+the one the installer's questions were told runs them), the installer
+sets them up: Maia's scripts in the crontab of the maia account
+(crontab -u maia -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
+move the jobs to another host later, run ./install --cron
+there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
+each does.
+Where the system has no cron (a container image), the installer installs
+it, and sets it to run.

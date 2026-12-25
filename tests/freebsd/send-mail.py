@@ -103,8 +103,12 @@ def main():
     # in lines of 76 and their line ends
     missing = args.size - len(message.as_bytes())
     if missing > 0:
-        message.add_attachment(os.urandom(missing * 3 * 76 // (4 * 77) + 1024), maintype="application",
-                               subtype="octet-stream", filename="padding.bin")
+        # random bytes after a line of text: bytes that are random from the
+        # first one are, now and then, the start of some kind of file (a
+        # compress'd one, a DOS program), which maiad then fails to unpack,
+        # and says so in the mail log
+        padding = b"Maia test padding: random bytes follow.\n" + os.urandom(missing * 3 * 76 // (4 * 77) + 1024)
+        message.add_attachment(padding, maintype="application", subtype="octet-stream", filename="padding.bin")
 
     try:
         with smtplib.SMTP(args.host, args.port, timeout=120) as smtp:

@@ -13,6 +13,10 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 # The packages it installs: linux/packages/debian-13.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-13.sh"
@@ -20,29 +24,23 @@ fi
 stage "Maia Mailguard: the installer for Debian 13"
 
 # Maia installed here already: upgraded instead (see docs/upgrade.txt)
-upgrade_if_installed
+upgrade_if_installed "$@"
 
-echo "This install script is for Debian 13 Trixie using mysql"
-echo "if using postgresql or other DB, you'll need to manually"
-echo "edit configs in /etc/maia/ and ~www/maia/config.php"
+echo "This install script is for Debian 13 Trixie"
+echo "It installs a MariaDB server here, or uses a MariaDB, MySQL or"
+echo "PostgreSQL database on another server."
 echo 
-echo "Be sure the system is up to date before running this script!"
-echo 
-echo "This script installs and configures the postfix MTA"
-echo "If you wish to use something other than postfix,"
-echo "you will need to install and set up that MTA after"
-echo "the completion of this script, or install manually"
-echo 
-ask "<ENTER> to continue or CTRL-C to stop..."
-pause
-echo 
-
 # set path for the install - 
 PATH=`pwd`/${OS}/scripts:$PATH
 export PATH
 
 # get the info, write parames to a file
 get-info.sh || exit 1
+
+# MySQL's or Percona's server here, which apt-get would remove to install
+# MariaDB's for a local database: the installer stops before it changes
+# anything (installer-lib.sh)
+db_conflict_check
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -51,10 +49,9 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-ask "proceed? <ENTER> to continue or CTRL-C to stop..."
-pause
 
 stage "Installing the base packages"
+slow
 # install stage 1 packages
 
 # suppress dialog boxes for package installs
@@ -82,12 +79,27 @@ apt-get install -y postfix
 process-changes.sh
 
 #
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin
+if wants_scripts; then
 install_scanner_packages
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
+else
+# the web interface alone: the tools its packages are installed with
+apt-get install -y make gcc patch
+apt-get install -y curl wget telnet
+apt-get install -y file
+fi
 
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV, Maia's account, maiad, its scripts and helper programs
+if has_part scan; then
 stage "Installing ClamAV"
+slow
 #
 # clamav - installed before the maia directories are set up, so that the
 # clamav group exists when the temp directory is handed to it below
@@ -109,6 +121,12 @@ if [ -f /etc/apparmor.d/usr.sbin.clamd ] && [ -d /etc/apparmor.d/local ]; then
   fi
 fi
 
+fi
+
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
 stage "Setting up the maia account, maiad and its scripts"
 #
 # add maia user and chown all its files/dirs
@@ -128,20 +146,37 @@ mkdir -p  /var/lib/maia/templates
 # maiad is installed owned by root, outside the maia user's home directory.
 # The link keeps the path it used to have working.
 mkdir -p /usr/local/sbin
+if has_part scan; then
 install -o root -g root -m 755 ${OS}/maiad /usr/local/sbin/maiad
 ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
+fi
 cp -r ${OS}/maia_scripts/* /var/lib/maia/scripts/
 cp -r maia_templates/* /var/lib/maia/templates/
 
 chown -R maia:maia /var/lib/maia
+if has_part scan; then
 chown -R maia:clamav /var/lib/maia/tmp
+fi
 chmod 2775 /var/lib/maia/tmp
 
 mkdir -p /etc/maia
 # they hold the database password: root's, readable by the maia account
-install -o root -g maia -m 640 maia.conf maiad.conf /etc/maia/
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/lib/maia/run maia
+install -o root -g maia -m 640 maia.conf /etc/maia/
+# (maiad's own, on a host with the scanner)
+if has_part scan; then
+install -o root -g maia -m 640 maiad.conf /etc/maia/
+fi
+fi
+
+# For a host with the mail server and its scanner (has_part):
+# maiad's helper programs
+if has_part scan; then
 
 stage "Installing maiad's helper programs"
+slow
 # maiad helpers
 apt-get install -y arc arj cabextract
 # (Not lhasa: 7-Zip unpacks LHA archives, as maiad prefers)
@@ -158,11 +193,16 @@ apt-get install -y 7zip || apt-get install -y p7zip-full || warn "7-Zip not foun
 
 # a handy tool for a quick check
 cp -a ${OS}/extras/check-maia-ports.sh /usr/local/bin/
+fi
 
 # configtest.pl should work now unless installing a local DB server
 
 
+# For a host with the web interface (has_part):
+# The web server and the web interface
+if has_part web; then
 stage "Installing the web server and the web interface"
+slow
 #
 # web interface
 #
@@ -170,12 +210,15 @@ stage "Installing the web server and the web interface"
 apt-get install -y apache2 apache2-utils 
 mkdir -p /var/www/html/maia
 cp -r php/* /var/www/html/maia
+fi
 
 # enable services
+if has_part scan; then
 cp ${OS}/extras/maiad.service /etc/systemd/system
 systemctl enable maiad
+fi
 
-DBINST=`grep DB_INSTALL installer.tmpl | wc -l`
+DBINST=`grep -x DB_INSTALL installer.tmpl | wc -l`
 DB_INST=`expr $DBINST`
 
 # install mysql server if called for -
@@ -183,9 +226,12 @@ if [ $DB_INST -eq 1 ]; then
   echo "creating maia database..."
   # suppress dialog boxes during mysql install -
   # max_allowed_packet: rows as large as the messages maiad keeps
-  # (installer-lib.sh)
+  # (installer-lib.sh). A data folder made new by --rescue (upgrade/rescue.sh)
+  # gets its system tables, which the package makes only when installed.
   apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"  \
   mariadb-server && \
+  { [ -d /var/lib/mysql/mysql ] || mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/maia-install-db.log 2>&1 \
+    || { cat /tmp/maia-install-db.log; false; }; } && \
   sleep 1 && \
   db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf && \
   systemctl restart mysql && \
@@ -213,6 +259,10 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
+# For a host with the mail server and its scanner (PARTS in installer.tmpl;
+# has_part, installer-lib.sh):
+# ClamAV, maiad and the SpamAssassin rules
+if has_part scan; then
 stage "Starting ClamAV and maiad"
 # set up and start clamd
 systemctl enable --now clamav-daemon
@@ -227,7 +277,11 @@ cp files/*.cf /etc/mail/spamassassin/
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
 systemctl disable --now spamd
+fi
 
+# For a host with the web interface (has_part):
+# The web interface's packages and folders
+if has_part web; then
 install_web_packages
 
 stage "Preparing the web interface's folders"
@@ -239,15 +293,16 @@ do
 done
 
 chmod 775 /var/www/html/maia/themes/*/compiled
-chown maia:www-data /var/www/html/maia/themes/*/compiled
+chown "$(acct_or maia www-data)":www-data /var/www/html/maia/themes/*/compiled
 # it holds the database password: root's, readable by the web server's PHP
 install -o root -g www-data -m 640 config.php /var/www/html/maia/config.php
-mkdir /var/www/cache
-chown www-data:maia /var/www/cache
+mkdir -p /var/www/cache
+chown www-data:"$(acct_or maia www-data)" /var/www/cache
 chmod 775 /var/www/cache
 
 stage "Restarting the web server"
 apachectl restart
+fi
 
 ok "stage 2 complete"
 
@@ -255,12 +310,30 @@ stage "Setting up Postfix"
 # call postfix setup script
 systemctl enable postfix
 systemctl start postfix
+# (the web interface alone: Postfix only sends its mail, with no
+# content_filter, and listens on this host alone)
+if has_part scan; then
 postfix-setup.sh
+else
+postfix-setup.sh --web-only
+fi
 systemctl restart postfix
 
-host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
+host=$(tmpl HOST)
+
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
 
 stage "The install is done. What to do next:"
+
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
+# where filtered mail goes, and how a domain is added (installer-lib.sh)
+maia_routing_summary
 
 echo	"any other site specific MTA configuration can be applied now - "
 echo
@@ -273,6 +346,13 @@ echo
 echo    "If configtest.pl passes, check the web configuration at"
 echo    " http://$host/maia/admin/configtest.php"
 echo
+# with mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses
+if [ "$(delivery)" = local ]; then
+echo    "if everything passes, register the first administrator by logging in at"
+echo    " http://${host}/maia/login.php?super=register"
+echo    "with a mailbox's address and password: an account on this host."
+else
 echo    "if everything passes, and you are creating a database for the"
 echo    "first time, i.e. no existing database, create the initial maia user"
 echo    "by visiting http://$host/maia/internal-init.php"
@@ -281,6 +361,7 @@ echo    "maia will send your login credentials to the email addess you"
 echo    "supplied in the internal-init form. Use those credentials to"
 echo    "log into the url below (note the "super=register" arg)"
 echo    " http://${host}/maia/login.php?super=register"
+fi
 echo
 echo	"There have been reports of the admin having to log in with"
 echo 	"super=register more than once before the admin option appears"
@@ -289,7 +370,10 @@ echo
 echo	"You can achieve the same thing by setting the user_level to S in" 
 echo	"the maia_users table for the admin user"
 echo
-echo    "You will also need to set up cron jobs to maintain your system"
-echo    "See docs/cronjob.txt for more info"
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
 echo
+else
+next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
+fi
 

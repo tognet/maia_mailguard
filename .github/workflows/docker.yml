@@ -33,6 +33,7 @@ on:
       - 'files/*.sql'
       - 'files/*.cf'
       - 'files/htmlpurifier-*'
+      - 'files/composer/**'
       - '.github/workflows/docker.yml'
   push:
     branches: [maiad-hardening]
@@ -45,6 +46,7 @@ on:
       - 'files/*.sql'
       - 'files/*.cf'
       - 'files/htmlpurifier-*'
+      - 'files/composer/**'
       - '.github/workflows/docker.yml'
   workflow_dispatch:
     inputs:

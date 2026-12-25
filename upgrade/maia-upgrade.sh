@@ -1,6 +1,6 @@
 #!/bin/sh
-# maia-upgrade.sh: upgrades the Maia Mailguard 1.05 install on this host to
-# the version in this source tree. See docs/upgrade.txt.
+# maia-upgrade.sh: upgrades the Maia Mailguard install on this host (1.05 or
+# later) to the version in this source tree. See docs/upgrade.txt.
 #
 # The installers run it when they find Maia installed already, instead of
 # installing over it. It can also be run by itself, as root, from the top of
@@ -9,8 +9,20 @@
 #   sh upgrade/maia-upgrade.sh              upgrade, after asking
 #   sh upgrade/maia-upgrade.sh --installed  only say whether Maia is installed
 #                                           here: exit 0 if it is, 1 if not
+#   sh upgrade/maia-upgrade.sh --show-roles only show the roles found on this
+#                                           host: mail server, scanner, web
+#                                           interface, database, maintenance
+#                                           jobs (./install --show-roles, and
+#                                           the installer's first screen)
 #   sh upgrade/maia-upgrade.sh --find       only show where the files of a Linux
 #                                           install from before 1.05 seem to be
+#   sh upgrade/maia-upgrade.sh --rescue      start over instead, for an installer
+#                                           run with --rescue (upgrade/rescue.sh)
+#   sh upgrade/maia-upgrade.sh --cron       only set Maia's maintenance jobs up,
+#                                           as the installers do, on the one
+#                                           host that is to run them: they
+#                                           are shown, and it asks first
+#                                           (./install --cron)
 #
 # What it does, in this order:
 #
@@ -40,19 +52,20 @@
 # home stay as they are.
 #
 # A web interface whose config.php is from before 1.05 is upgraded, with its
-# config.php converted (upgrade/convert-config.php): in its own folder for a
-# 1.05 install, in a new folder at the same place for one laid out before
-# 1.05, and where 1.05 has it for the FreeBSD package's.
+# config.php converted (upgrade/convert-config.php): in its own folder for an
+# install of 1.05 or later, in a new folder at the same place for one laid
+# out before 1.05, and where a new install puts it for the FreeBSD package's.
 #
 # Maia 1.0.4 from the FreeBSD package (security/maia) is upgraded too, with
 # more to it: the package is saved and removed, the packages it depends on are
-# kept, the packages 1.05 needs are installed, and its files move to the 1.05
-# places, with links left at the old ones. See upgrade/freebsd-package.sh.
+# kept, the packages this version needs are installed, and its files move to
+# this version's places, with links left at the old ones. See
+# upgrade/freebsd-package.sh.
 #
 # So is a Linux install from before 1.05, laid out by hand: each of its paths
-# is confirmed first (or given in installer.tmpl), and its files move to the
-# 1.05 places, with links left at the old ones; maiad.service takes over from
-# its service. See upgrade/linux-legacy.sh.
+# is confirmed first (or given in installer.tmpl), and its files move to
+# this version's places, with links left at the old ones; maiad.service takes
+# over from its service. See upgrade/linux-legacy.sh.
 #
 # Unattended (MAIA_INSTALL_UNATTENDED=1): nothing is asked. installer.tmpl
 # has to have a line UPGRADE, a line UPGRADE_DB too when the database
@@ -70,7 +83,7 @@ if [ ! -f "${OS}/scripts/installer-lib.sh" ] || [ ! -f upgrade/shipped-checksums
 fi
 . "./${OS}/scripts/installer-lib.sh"
 
-# Where a 1.05 install has its files, and where they come from in the tree.
+# Where an install has its files, and where they come from in the tree.
 case "$OS" in
 linux)
     conf_dir=/etc/maia
@@ -84,6 +97,14 @@ linux)
     # maiad's place before it moved to /usr/local/sbin; now a link there
     maiad_old=/var/lib/maia/maiad
     cfg_tpl=linux/cfg_tpl
+    # Arch puts the programs of Perl packages (cpanm, sa-update, sa-learn)
+    # in /usr/bin/vendor_perl and the like, where only a login shell's PATH
+    # looks: without them here, a Perl module that is missing cannot be
+    # installed ("cpanm: command not found")
+    if [ -d /usr/bin/vendor_perl ]; then
+        PATH=$PATH:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl
+        export PATH
+    fi
     ;;
 freebsd)
     conf_dir=/usr/local/etc/maia-mailguard
@@ -151,7 +172,7 @@ scripts_src=${OS}/maia_scripts
 
 # A web interface's config.php from before 1.05, which connects to the
 # database with a PEAR DB string ("mysql://user:password@...") in
-# $maia_sql_dsn, where 1.05's has a PDO one ("mysql:host=...")
+# $maia_sql_dsn, where one from 1.05 or later has a PDO one ("mysql:host=...")
 legacy_web_config() {
     grep -E "^[[:space:]]*[\$]maia_sql_dsn[[:space:]]*=[[:space:]]*['\"][a-z0-9]+://" "$1" >/dev/null 2>&1
 }
@@ -447,6 +468,21 @@ shipped() {
         count_kept=$((count_kept + 1))
     fi
 }
+# removed_theme_ours DIR NAME: DIR, a theme folder this version does not have,
+# is as Maia shipped it as php/themes/NAME and no one has used it here:
+# every file in it is a version Maia shipped there, and nothing has been
+# compiled in it (Smarty compiles a theme's templates when a page is shown
+# with it, and the upgrade empties compiled/ each time).
+removed_theme_ours() {
+    [ -n "$(find "$1/compiled" -type f 2>/dev/null | head -n 1)" ] && return 1
+    [ -n "$(find "$1" ! -type f ! -type d | head -n 1)" ] && return 1
+    ( cd "$1" && find . -type f ! -path './compiled/*' ) | sed 's|^\./||' >"$tmp/theme-files"
+    [ -s "$tmp/theme-files" ] || return 1
+    while read -r _f; do
+        grep -q -x -F "$(sha256_of "$1/$_f") php/themes/$2/$_f" upgrade/shipped-checksums.txt || return 1
+    done <"$tmp/theme-files"
+    return 0
+}
 # config TEMPLATE TARGET: this version of a configuration file, made for this
 # host, goes beside it as .pkgnew where it differs.
 config() {
@@ -525,6 +561,48 @@ clamd_reach() {
         warn "$_tb could not be put in the $_cg group: clamd cannot read the mail maiad"
         warn "unpacks there, and every message is scanned by clamscan instead"
     fi
+}
+
+# web_alias_maia: on FreeBSD, the web interface at http://HOST/maia/, as on
+# the other platforms, through an Alias in Apache's Includes/maia.conf. The
+# installers before 1.0.6 made a link to its directory in Apache's document
+# root instead, maia-mailguard, and the address with it: the Alias is added,
+# the link goes, and an Includes/php.conf that names the link is replaced
+# with this version's. rollback.sh puts all three back as they were.
+web_alias_maia() {
+    _inc=/usr/local/etc/apache24/Includes
+    _wd=/usr/local/www/apache24/data
+    [ -d "$_inc" ] || return 0
+    [ -f "$_inc/maia.conf" ] && return 0
+    . ./freebsd/scripts/web-packages.sh
+    # (an Alias for /maia that is there already, as the maia package's
+    # message said to make one, is the site's: left as it is)
+    _oa=$(apache_other_alias)
+    if [ -n "$_oa" ]; then
+        echo "The web interface: /maia is an Alias already, in $(echo $_oa), which is left as it is."
+        return 0
+    fi
+    make_backup
+    put freebsd/etc/maia.conf "$_inc/maia.conf" && echo "$_inc/maia.conf" >>"$backup/new.txt"
+    [ "$web_path" = /usr/local/www/maia-mailguard ] \
+        || sed -i '' "s|/usr/local/www/maia-mailguard|$web_path|g" "$_inc/maia.conf"
+    if [ -L "$_wd/maia-mailguard" ] && [ "$(real_dir "$_wd/maia-mailguard")" = "$(real_dir "$web_path")" ]; then
+        keep_copy "$_wd/maia-mailguard"
+        rm -f "$_wd/maia-mailguard"
+    fi
+    if [ -f "$_inc/php.conf" ] && grep -q 'apache24/data/maia-mailguard"' "$_inc/php.conf"; then
+        keep_copy "$_inc/php.conf"
+        put freebsd/etc/php.conf "$_inc/php.conf" && echo "$_inc/php.conf" >>"$backup/replaced.txt"
+    fi
+    ok "the web interface is at http://HOST/maia/ now, as on the other platforms: an Alias"
+    ok "in $_inc/maia.conf (it was at /maia-mailguard/, through a link)"
+    if [ -e "$_wd/maia" ] || [ -L "$_wd/maia" ]; then
+        warn "$_wd/maia is no longer served: /maia is Maia's web interface now, in"
+        warn "$web_path. Move it away if it could be taken for Maia's files."
+    fi
+    apache_checks
+    service apache24 status >/dev/null 2>&1 && service apache24 reload >/dev/null 2>&1
+    return 0
 }
 
 # rollback_start: how rollback.sh starts what ran before the upgrade, and
@@ -661,6 +739,9 @@ on_exit() {
             fi
         fi
     fi
+    # --rescue, stopped while it reinstalled the database server's packages:
+    # what kept them from starting it goes (upgrade/rescue.sh)
+    [ "${rescue_policy_rc:-0}" = 1 ] && rm -f /usr/sbin/policy-rc.d
     rm -rf "$tmp"
 }
 trap on_exit EXIT
@@ -678,6 +759,70 @@ if [ "$OS" = netbsd ]; then
     scripts_src=$tmp/pkgsrc-perl/scripts
 fi
 
+# --cron: Maia's maintenance jobs, set up as the installers set them up
+# (cron_jobs_setup, in installer-lib.sh): for a host that has the scripts and
+# no cron job that runs them, as every install from before 1.0.6 is, or to
+# move them here from another host. The account is the one maiad runs as
+# here, or this system's for Maia; the scripts are where they are here.
+#
+# One host only may run them, so it shows which jobs they are, says what
+# two hosts with them do, and asks, with no for Enter. Not when they are
+# here already, which it says; and not unattended, where --cron is the
+# answer.
+if [ "${1:-}" = --cron ]; then
+    [ "$(id -u)" = 0 ] || { fail "this has to run as root"; exit 1; }
+    if [ "$has_scripts" != 1 ]; then
+        fail "Maia's scripts are not on this host ($scripts_dir): there is nothing for cron to run"
+        exit 1
+    fi
+    stage "Maia's maintenance jobs"
+    _du=$(setting "$conf_dir/maiad.conf" daemon_user 2>/dev/null) || _du=
+    id "$_du" >/dev/null 2>&1 || _du=
+    cron_values
+    [ -n "$_du" ] && cron_account=$_du
+    cron_scripts=$scripts_dir
+    if cron_lines "$cron_account" | grep -q -e "^[^#]*$cron_scripts/" -e '^# begin_maia_cron'; then
+        echo "This host runs them already, from the crontab of $cron_account."
+    else
+        echo "These go in the crontab of the account $cron_account on this host:"
+        echo
+        echo "  process-quarantine.pl         every hour    trains Bayes with what users confirmed"
+        echo "  stats-snapshot.pl             every hour    the statistics, for the web interface"
+        echo "  expire-quarantine-cache.pl    every night   removes old unconfirmed spam"
+        echo "  load-sa-rules.pl              every night   SpamAssassin's rules, into the database"
+        echo "  send-quarantine-digests.pl    twice a day   mails each user their quarantine's digest"
+        echo "  send-quarantine-reminders.pl  once a week   the reminder mail: commented out, and"
+        echo "                                              off until its # is taken away"
+        echo
+        echo "and sa-update, each night, in root's crontab."
+        echo
+        echo "${c_warn}ONE host of a Maia Mailguard runs these jobs, and no other.${c_off} With them on"
+        echo "two hosts, every user gets each digest and each reminder twice, and the"
+        echo "quarantine is worked through twice. If another host runs them now, take"
+        echo "them out of its crontab first: the lines between '# begin_maia_cron' and"
+        echo "'# end_maia_cron' (docs/cronjob.txt)."
+        echo
+        if [ "$UNATTENDED" != 1 ]; then
+            ask "Set them up on this host? (y/N)"
+            read -r answer || answer=
+            [ -t 0 ] || echo
+            case "$answer" in
+            y | Y | yes | Yes | YES) ;;
+            *)
+                echo "Nothing was changed: the maintenance jobs are not set up on this host."
+                exit 1
+                ;;
+            esac
+        fi
+    fi
+    cron_jobs_setup "$cron_account" "$scripts_dir" || exit 1
+    # (sa-update, for the rules load-sa-rules.pl reads; maiad restarted when
+    # it fetched new ones, where this host scans)
+    if [ "$has_scanner" = 1 ]; then cron_rules_setup restart; else cron_rules_setup; fi
+    cron_summary
+    exit 0
+fi
+
 # --find: what the upgrade would take a Linux install from before 1.05 to
 # be, before asking (tests/linux/legacy-upgrade-and-test.sh checks it)
 if [ "${1:-}" = --find ]; then
@@ -689,8 +834,27 @@ if [ "${1:-}" = --find ]; then
     exit 0
 fi
 
+# --rescue: starting over, for an installer run with --rescue: what Maia has
+# here is moved aside and its database cleared, once confirmed, and the
+# installer goes on as on a new host (upgrade/rescue.sh)
+if [ "${1:-}" = --rescue ]; then
+    . ./upgrade/rescue.sh
+    # (it ends with exit, always: here, it did not run. OpenBSD's ksh goes
+    # on after a syntax error in a file read with ".", and the installer
+    # would then install as on a new host, with nothing moved)
+    fail "upgrade/rescue.sh did not run to its end: the installer stops here"
+    exit 1
+fi
+
 # ------------------------------------------------------------ 1. what is here
 
+# (--show-roles: only the roles are shown, once they are found below; what
+# is said on the way there goes nowhere, and nothing is asked)
+show_roles=0
+if [ "${1:-}" = --show-roles ] || [ "${1:-}" = --showroles ]; then
+    show_roles=1
+    exec 3>&1 >/dev/null
+fi
 stage "Maia Mailguard is installed on this host already"
 if [ "$(id -u)" != 0 ]; then
     fail "the upgrade has to run as root"
@@ -703,8 +867,8 @@ from_package=0; pkg_gone=0
 if [ "$old_package" = 1 ] || [ "$old_layout" = 1 ]; then
     if [ $((has_scanner + has_web + has_scripts)) -gt 0 ]; then
         fail "This host has both Maia 1.0.4 from the package (/usr/local/etc/maia) and"
-        fail "Maia 1.05 ($conf_dir, $web_dir). Remove the one not in use by hand first:"
-        fail "nothing was changed."
+        fail "Maia 1.05 or later ($conf_dir, $web_dir). Remove the one not in use by"
+        fail "hand first: nothing was changed."
         exit 1
     fi
     . ./upgrade/freebsd-package.sh
@@ -731,7 +895,7 @@ if [ "$legacy" = 1 ]; then
         exit 1
     fi
     legacy_find
-    legacy_confirm
+    [ "$show_roles" = 1 ] || legacy_confirm
     [ -n "$lg_web" ] && web_left=$lg_web
     lg_user=; lg_group=; lg_pid=; lg_running_pid=
     [ -n "$lg_maiad_conf" ] && legacy_daemon_settings
@@ -769,6 +933,30 @@ for f in "$db_file" "$scan_conf" "${web_here:+$web_here/config.php}"; do
     [ -n "$f" ] && [ -f "$f" ] && { db_file=$f; break; }
 done
 roles_find
+# --show-roles: the five roles, as found here, and no more (why each is
+# taken to be so is in the upgrade's own list, roles_confirm's)
+if [ "$show_roles" = 1 ]; then
+    exec 1>&3
+    _row() { printf '  %-20s %s\n' "$1" "$2"; }
+    _row "mail server (mx)" "$( [ "$role_mx" = 1 ] && echo yes || echo no)"
+    _row "scanner (scan)" "$(role_state scan)"
+    _row "web interface" "$(role_state web)"
+    if [ -n "$db_file" ] && _db=$(db_describe "$db_file"); then
+        case "$_db" in
+        *" on localhost"|*" on 127.0.0.1"|*" on ::1") _row database "here: $_db" ;;
+        *) _row database "elsewhere: $_db" ;;
+        esac
+    else
+        _row database "unknown: no configuration here names it"
+    fi
+    _row "maintenance (cron)" "$(role_state cron)"
+    case "$(role_state scan) $(role_state web) $(role_state cron)" in
+    *dormant*) echo "  (dormant: its files are here, and it is not in use)" ;;
+    esac
+    [ "$from_package" = 1 ] && echo "  It is Maia 1.0.4, from the FreeBSD package."
+    [ "$from_legacy" = 1 ] && echo "  Its files are laid out as before 1.05."
+    exit 0
+fi
 roles_confirm
 
 if [ "$UNATTENDED" = 1 ] && ! in_tmpl UPGRADE; then
@@ -822,8 +1010,9 @@ fi
 
 # What is converted, and where it goes: a Linux install from before 1.05
 # gets this version's web interface at the same place, in a new folder, and
-# the package's goes where 1.05 has it, with a link left at its old place.
-# A 1.05 one whose config.php is the older kind keeps its folder.
+# the package's goes where a new install puts it, with a link left at its old
+# place. One of 1.05 or later whose config.php is the older kind keeps its
+# folder.
 conv_from=; conv_to=; conv_fresh=0
 if [ "$old_web" = convert ]; then
     conv_from=$web_left; conv_to=$web_left
@@ -885,7 +1074,7 @@ fi
 web_cfg=
 convert_now() {
     if ! legacy_web_config "$conv_from/config.php"; then
-        # (one that connects as 1.05 does already is kept as it is)
+        # (one that connects as this version does already is kept as it is)
         cp "$conv_from/config.php" "$tmp/config.php.new"
         echo "its config.php connects as this version does already: it is kept as it is" >"$tmp/convert.log"
         web_cfg=$tmp/config.php.new
@@ -1390,8 +1579,12 @@ if [ -n "$conv_from" ]; then
         ( cd php && find . -type f ) | sed 's|^\./||' | sort >"$tmp/web"
         ( cd "$old" && find . -type f ! -name '.*' ! -path './config.php' ! -path '*/compiled/*' ) \
             | sed 's|^\./||' | sort | comm -23 - "$tmp/web" >"$backup/web-not-carried.txt"
+        # (a theme Maia shipped there, as it shipped it and unused, is not
+        # the site's: see removed_theme_ours)
         for t in "$old"/themes/*/; do
-            [ -d "$t" ] && [ ! -d "php/themes/$(basename "$t")" ] && basename "$t"
+            t=${t%/}
+            [ -d "$t" ] && [ ! -d "php/themes/$(basename "$t")" ] || continue
+            removed_theme_ours "$t" "$(basename "$t")" || basename "$t"
         done >"$tmp/old-themes"
         old_cfg=$old/config.php
     else
@@ -1453,6 +1646,22 @@ if [ "$has_web" = 1 ]; then
         *)        program "php/$f" "$web_path/$f" ;;
         esac
     done <"$tmp/web"
+    # a theme an earlier version shipped and this one does not (dgm, removed
+    # in 1.0.6) moves to the backup folder when no one has changed or used
+    # it here; rollback.sh puts it back. One that was changed or used stays,
+    # and its PHP files are named below as not part of this version.
+    for theme in "$web_path"/themes/*/; do
+        theme=${theme%/}
+        [ -d "$theme" ] && [ ! -d "php/themes/$(basename "$theme")" ] || continue
+        removed_theme_ours "$theme" "$(basename "$theme")" || continue
+        make_backup
+        mkdir -p "$backup/moved$web_path/themes"
+        if mv "$theme" "$backup/moved$theme"; then
+            echo "$theme" >>"$backup/moved.txt"
+            basename "$theme" >>"$tmp/themes-moved"
+            ok "$theme, a theme this version no longer has, is now $backup/moved$theme"
+        fi
+    done
     # a theme new in this version gets the folder Smarty compiles it in,
     # like the others: in a new folder, like the old folder's, or else as
     # the installers make them (the daemon account's, the web server's
@@ -1506,6 +1715,8 @@ fi
 
 # maiad's work folder, where clamd cannot read it (FreeBSD; see clamd_reach)
 [ "$OS" = freebsd ] && [ "$has_scanner" = 1 ] && [ -f "$conf_dir/maiad.conf" ] && clamd_reach
+# the web interface at /maia/ (FreeBSD; see web_alias_maia)
+[ "$OS" = freebsd ] && [ "$has_web" = 1 ] && web_alias_maia
 
 [ "$from_legacy" = 1 ] && legacy_service
 
@@ -1631,6 +1842,19 @@ filter_left() {
     echo "Where this host has the web interface alone, take the filter out (the web"
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
+}
+# cron_left: where this host has Maia's scripts and the web interface, and
+# no cron job runs the scripts, as the installers before 1.0.6 left it:
+# said, with how to set the jobs up. They run on one host only, the web
+# interface's as a rule: a host that only scans is told nothing.
+cron_left() {
+    [ "$has_scripts" = 1 ] && [ "$has_web" = 1 ] && [ "${found_cron:-0}" = 0 ] || return 0
+    echo
+    echo "Cron does not run Maia's scripts here ($scripts_dir): the quarantine, the"
+    echo "rules and the statistics are kept up to date by them (docs/cronjob.txt)."
+    echo "They run on one host only. If no other host runs them, the installer's cron"
+    echo "jobs are set up here with:"
+    echo "  ./install --cron"
 }
 # netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's
 # since 1.0.6), root's PATH finds NetBSD's own postconf, postqueue and
@@ -1822,6 +2046,7 @@ if [ "$backup_made" = 0 ]; then
     imap_left
     exchange_left
     netbsd_postfix_left
+    cron_left
     if [ -s "$tmp/pending" ]; then
         echo
         warn "These are still waiting for their .pkgnew to be merged in:"
@@ -1834,7 +2059,7 @@ fi
 write_rollback
 
 if [ "$from_legacy" = 1 ]; then
-    echo "Maia's files are in the 1.05 places now; links are left at the old ones."
+    echo "Maia's files are in this version's places now; links are left at the old ones."
     if [ -n "$lg_service" ] && [ "$lg_service" != maiad.service ] && [ "$has_scanner" = 1 ]; then
         [ "$role_scan" = 1 ] && echo "maiad.service starts maiad; $lg_service is disabled." \
             || echo "$lg_service is disabled, and maiad.service is not enabled."
@@ -1842,6 +2067,10 @@ if [ "$from_legacy" = 1 ]; then
 fi
 if [ "$old_web" = move ]; then
     echo "The web interface from before 1.05 is in $backup/moved$web_left now."
+fi
+if [ -s "$tmp/themes-moved" ]; then
+    echo "Themes this version no longer has, as shipped and unused here, are in"
+    echo "$backup/moved$web_path/themes now: $(tr '\n' ' ' <"$tmp/themes-moved")"
 fi
 if [ "$web_converted" = 1 ]; then
     echo "The web interface in $web_path is this version's now, with a config.php"
@@ -1868,6 +2097,7 @@ clamd_socket_left
 imap_left
 exchange_left
 netbsd_postfix_left
+cron_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
 if [ "$from_package" = 1 ]; then

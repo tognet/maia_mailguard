@@ -15,7 +15,11 @@ or, from the top of the source tree, as root:
 
   sh installers/netbsd.sh
 
-The installer asks a few questions, then puts everything on one machine:
+The installer asks its questions, as menus when the package p5-Curses-UI
+is installed, which it offers to install first (see
+installer-questions.txt). It can put everything on one machine,
+or the mail server and scanner, or the web interface, of a Maia Mailguard
+on several hosts. Everything on one machine is:
 ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface with
 Apache and PHP 8.3, and, when asked to, MariaDB with Maia's database, and
 Postfix from pkgsrc, which takes over from NetBSD's own and hands mail to
@@ -155,6 +159,26 @@ After pkgsrc's Perl moves to a new version, the driver has to be built
 again: configtest.pl then reports DBD::mysql missing, and running the
 installer again (which upgrades the install) builds it.
 
+
+Which MariaDB
+-------------
+
+pkgsrc has more than one MariaDB release under the same package names,
+mariadb-client and mariadb-server (11.4 and 11.8 as this is written), and
+only one client can be installed. It builds what uses MySQL against one of
+them, Postfix's MySQL tables (postfix-mysql) among it, while "pkgin install
+mariadb-client" picks the newest.
+
+The installer installs the release those packages are built for, the
+client and the server both: it asks pkgin what postfix-mysql needs. On
+NetBSD 10.2 and 11.1 that is MariaDB 11.4.
+
+An install made before this has the newest server with the other
+release's client, as installing postfix-mysql replaced the client. It
+works, and the installer leaves it as it is: a server's data does not go
+back to an earlier release. A MariaDB package that is installed already is
+never replaced.
+
 The PostgreSQL driver, p5-DBD-postgresql, is pkgsrc's package.
 
 
@@ -194,7 +218,20 @@ After a pkgsrc upgrade of one of those packages, compare its script in
   /etc/postfix is not carried over: set it again in /usr/pkg/etc/postfix.
   Postfix hands mail to maiad on 127.0.0.1:10024 and takes it back on
   127.0.0.1:10025, as on the other platforms (the maia_config lines in
-  /usr/pkg/etc/postfix/master.cf).
+  /usr/pkg/etc/postfix/master.cf). Its module for lookups in Maia's
+  database, postfix-mysql or postfix-pgsql, is installed with it.
+- Where filtered mail goes: with the answer "s" to the installer's
+  question (DELIVERY=server), on to another mail server, and Postfix
+  takes the domains it receives mail for, and each one's transport, from
+  Maia's database. Further domains are added in the web interface. See
+  mail-routing.txt.
+- With the answer "l" (DELIVERY=local), mail for the domain is delivered
+  to mailboxes on this host: its system accounts, each one's mail in
+  ~/Maildir. The installer installs Dovecot (dovecot, whose rc.d script
+  the installer puts in /etc/rc.d) for IMAP and POP3, and sets up
+  Postfix's port 587 for mail programs, with a TLS certificate signed by
+  itself in /etc/maia/tls, for you to replace with a real one. See
+  mail-routing.txt.
 
   Mind root's PATH: NetBSD's /root/.profile puts the base system first
   (/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin), so postconf,
@@ -277,7 +314,8 @@ itself after asking its questions:
   MAIAPASS=the-database-password
   WEBSRV=mx.example.com
   DB_INSTALL
-  RELAY=smtp.example.com
+  DELIVERY=server
+  NEXTHOP=mail.example.com
 
   HOST      the short host name
   FQDN      the fully qualified host name
@@ -289,9 +327,35 @@ itself after asking its questions:
   WEBSRV    the name the web interface is reached at
 
 DB_INSTALL, a line by itself, installs MariaDB here and creates the
-database. Leave it out when the database is on another server. RELAY
-names a relay host for outgoing mail; leave it out when none is needed.
+database. Leave it out when the database is on another server.
+PARTS, which the installer's questions write, names the parts on this
+host: PARTS=mx scan installs the mail server and its scanner without the
+web interface, PARTS=web the web interface alone, and cron with either
+adds the maintenance jobs, which one host only runs (see
+installer-questions.txt). It can be left out, for a host with all three,
+which gets the maintenance jobs too when it has DB_INSTALL.
 ROOTPASS, if MariaDB's root account has a password, gives it.
+
+DELIVERY says where filtered mail goes: local, to mailboxes on this host,
+its system accounts, with Dovecot for IMAP and POP3 and Postfix's port
+587; server, on to another mail server that has the mailboxes, NEXTHOP
+(its name or address, with :PORT when it is not 25); or none, Postfix's
+routing left as it is, for you to set (also when the line is left out).
+With DELIVERY=local or server, Postfix reads the domains it takes mail
+for, and where each one's mail goes, from Maia's database, and the
+installer adds DOMAIN there with its transport: local:, or NEXTHOP.
+Further domains are added in the web interface. With DELIVERY=local,
+TLS_CERT and TLS_KEY can name a certificate and its key that are there
+already; without them the installer makes one signed by itself, in
+/etc/maia/tls, for you to replace with a real one. Where this host has a
+mail setup of its own (its own dovecot.conf, TLS certificate, delivery or
+submission service), MAIL_SETUP=keep, the default, leaves it as it is, and
+MAIL_SETUP=replace moves it aside for Maia's. See mail-routing.txt.
+
+For a database on another server, DBTYPE is mysql for MariaDB or MySQL
+(also when the line is left out) or pgsql for PostgreSQL, and DBPORT the
+server's port when it is not the type's own (3306, 5432). DB_INSTALL
+installs MariaDB only: a PostgreSQL database is always on another server.
 
 Without DB_INSTALL, the installer checks, once Perl's database drivers are
 installed, that the details reach the database on the other server, before
@@ -300,6 +364,17 @@ answers there, the host name is unknown, the password is refused, no such
 database), and asks for the details again; unattended, it stops, unless
 installer.tmpl has a line DB_LATER, for a database that is set up after
 the install (configtest.pl checks it then).
+
+Once the details reach it, the installer checks that the database has
+Maia's tables. When it has none of them, it loads them
+(files/maia-mysql-linux.sql or files/maia-pgsql.sql) when installer.tmpl
+has a line DB_LOAD_TABLES=yes, which the installer's questions write for
+a new Maia Mailguard on a database server there is already. Without that
+line it asks whether to load them, and stops if the answer is no;
+unattended, it stops. A database with some of
+Maia's tables but not all of them stops the install: nothing is loaded
+over them. When the install stops there, nothing has been changed in the
+database.
 
   MAIA_INSTALL_UNATTENDED=1 sh installers/netbsd.sh </dev/null
 
@@ -322,6 +397,15 @@ Then set up the web interface at http://HOST/maia/internal-init.php, and
 register its first administrator at
 http://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date:
-docs/cronjob.txt has a crontab; on NetBSD the account is _maia
-(crontab -u _maia -e), and sa-update is /usr/pkg/bin/sa-update.
+Cron jobs keep the quarantine, the rules and the statistics up to date,
+and send users the digest of their quarantine. They run on one host only.
+On the host that has the maintenance jobs (the one with everything, or
+the one the installer's questions were told runs them), the installer
+sets them up: Maia's scripts in the crontab of the _maia account
+(crontab -u _maia -l), between two marker lines, and in root's sa-update,
+each night, which restarts maiad when it fetched new rules. The weekly
+reminder mail is there too, commented out. A crontab that runs Maia's
+scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
+move the jobs to another host later, run ./install --cron
+there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
+each does.

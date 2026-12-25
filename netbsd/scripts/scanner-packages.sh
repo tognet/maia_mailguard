@@ -43,6 +43,9 @@ install_scanner_packages() {
   install_mysql_driver || warn "configtest.pl lists what maiad and the scripts miss"
   install_razor || warn "configtest.pl lists what maiad and the scripts miss"
 
+  # (a host with the maintenance jobs and no scanner has Maia's scripts, and
+  # needs no more than the above: has_part, installer-lib.sh)
+  has_part scan || return 0
   stage "Installing maiad's helper programs"
   # 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip).
   # (Not rar: pkgsrc's is RARLAB's Linux program, which would bring Linux
@@ -65,13 +68,17 @@ install_mysql_driver() {
     ok "DBD::mysql $(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION') is here already"
     return 0
   fi
-  pkgin_all mariadb-client p5-DBI p5-Devel-CheckLib p5-App-cpanminus || return 1
+  # (the client of the MariaDB release pkgsrc's other packages need:
+  # pkgin_mariadb, packages-lib.sh)
+  pkgin_mariadb mariadb-client || return 1
+  pkgin_all p5-DBI p5-Devel-CheckLib p5-App-cpanminus || return 1
   if ! command -v cc >/dev/null 2>&1; then
     fail "there is no C compiler to build DBD::mysql with: the base system's"
     fail "comp set is not installed (sysinst can add it)"
     return 1
   fi
-  if cpanm --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 \
+  cpanm --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
+  if step_wait "DBD::mysql, built from CPAN" $! \
       && perl -MDBD::mysql -e 1 2>/dev/null; then
     ok "DBD::mysql 4.052 is built and installed"
     rm -f /tmp/dbd-mysql-build.log
@@ -100,7 +107,8 @@ install_razor() {
     fail "is not installed (sysinst can add it)"
     return 1
   fi
-  if cpanm --notest "$razor_dist" >/tmp/razor-build.log 2>&1 \
+  cpanm --notest "$razor_dist" >/tmp/razor-build.log 2>&1 </dev/null &
+  if step_wait "Razor, built from CPAN" $! \
       && perl -MRazor2::Client::Agent -e 1 2>/dev/null; then
     ok "Razor2::Client::Agent 2.88 is built and installed"
     rm -f /tmp/razor-build.log

@@ -10,8 +10,18 @@ name: linux-installers
 #
 # Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
 # rocky-9, rocky-10 and ubuntu-24; fedora-44 and fedora-45, which are
-# installers/fedora.sh on Fedora 44 and 45; and debian-13-web-only, which
-# installs the web interface alone, with tests/linux/web-only-and-test.sh.
+# installers/fedora.sh on Fedora 44 and 45; debian-13-pgsql, which is
+# installers/debian-13.sh with its database on a PostgreSQL server
+# (MAIA_TEST_DB=pgsql); and some of Maia's parts on a host, with
+# tests/parts-and-test.sh: debian-13-web and rocky-10-web install the web
+# interface alone, -web-cron the web interface with the maintenance jobs,
+# -mx-scan the mail server with its scanner, and any other system does
+# when its installer changed.
+# Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
+# sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
+# leaves Postfix's routing as it was, with an installer.tmpl that has none of
+# the lines for it; the others deliver it to mailboxes on the host, with
+# IMAP, POP3 and port 587 (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh).
 # Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
 # subscription; and debian-11, whose long-term support ended on 31 August
 # 2026 and whose packages the mirrors no longer all serve.
@@ -22,6 +32,8 @@ name: linux-installers
 # checks the result. See tests/linux/upgrade-and-test.sh. The
 # "upgrade-legacy" job does the same from an install laid out as before
 # 1.05: tests/linux/legacy-upgrade-and-test.sh.
+#
+# An installer's --rescue is tested by rescue.yml.
 #
 # Only changes to the Linux installers and the files they share start it:
 # pull requests into maiad-hardening and pushes to it. A change to one
@@ -43,6 +55,15 @@ on:
       - 'linux/cfg_tpl/**'
       - 'linux/packages/**'
       - 'tests/linux/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   push:
@@ -56,6 +77,15 @@ on:
       - 'linux/cfg_tpl/**'
       - 'linux/packages/**'
       - 'tests/linux/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/linux-installers.yml'
   workflow_dispatch:
@@ -63,9 +93,10 @@ on:
       installer:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
-          centos-10 debian-12 debian-13 debian-13-web-only fedora-44
-          fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras),
-          and upgrade for the upgrade test; or all
+          centos-10 debian-12 debian-13 debian-13-pgsql fedora-44
+          fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras; any
+          of them with -web, -web-cron or -mx-scan for some of Maia's parts,
+          such as rocky-10-web), and upgrade for the upgrade test; or all
         type: string
         default: 'all'
 
@@ -96,9 +127,20 @@ jobs:
           CHOSEN: ${{ inputs.installer }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 debian-13-web-only fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
-          # the installer a test runs: fedora-44 and fedora-45 run fedora.sh
-          installer_of() { case "$1" in fedora-*) echo fedora ;; *) echo "$1" ;; esac; }
+          systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
+          # some of Maia's parts (tests/parts-and-test.sh): the web interface
+          # alone, and the mail server with its scanner, on Debian 13 and
+          # Rocky Linux 10; on another system when its own installer changed,
+          # or when asked for by name (rocky-9-web, arch-mx-scan...)
+          parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
+          all="$systems debian-13-pgsql $parts"
+          # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
+          # debian-13-pgsql debian-13.sh (against PostgreSQL), rocky-10-web
+          # rocky-10.sh
+          installer_of() {
+            _i=${1%-pgsql}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
+            case "$_i" in fedora-*) echo fedora ;; *) echo "$_i" ;; esac
+          }
           upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$CHOSEN" = all ]; then
@@ -115,9 +157,15 @@ jobs:
                   list="$list fedora-44 fedora-45"
                   continue
                 fi
+                _system=${installer%-web-cron}; _system=${_system%-web}; _system=${_system%-mx-scan}
                 case " $all " in
                   *" $installer "*) list="$list $installer" ;;
-                  *) echo "::error::there is no tested installer named $installer"; exit 1 ;;
+                  *)
+                    case " $systems " in
+                      *" $_system "*) list="$list $installer" ;;
+                      *) echo "::error::there is no tested installer named $installer"; exit 1 ;;
+                    esac
+                    ;;
                 esac
               done
             fi
@@ -127,7 +175,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(frontend/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/parts-and-test\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
@@ -139,7 +187,18 @@ jobs:
                 fi
               done
             fi
-            if echo "$changed" | grep -q -E '^(upgrade/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            # an installer that changed: some of Maia's parts with it too
+            # (the later Fedora for fedora.sh)
+            for system in $systems; do
+              [ "$system" = fedora-44 ] && continue
+              file=$(installer_of "$system")
+              if echo "$changed" | grep -q -x -e "installers/$file.sh" -e "linux/packages/$file.sh"; then
+                for target in "$system-web" "$system-web-cron" "$system-mx-scan"; do
+                  case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
+                done
+              fi
+            done
+            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi
           fi
@@ -160,16 +219,34 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The runner's AppArmor (Ubuntu 24.04's) has a profile for unix_chkpwd,
+      # PAM's helper that checks a password, which attaches to the test
+      # system's unix_chkpwd too, by its path: it denies the helper the
+      # capabilities it needs to read /etc/shadow where that is mode 000 (the
+      # RHEL family, Fedora), and every login through PAM there, Dovecot's,
+      # would fail, as on no real host of theirs. It is unloaded here, on the
+      # runner, which is thrown away after the job.
+      - name: The runner's AppArmor profile for unix_chkpwd, unloaded
+        run: |
+          if sudo grep -q '^unix-chkpwd ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            printf 'unix-chkpwd' | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+            echo "unloaded the runner's unix-chkpwd profile"
+          else
+            echo "the runner has no unix-chkpwd profile loaded"
+          fi
+
       - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
-          case "${{ matrix.installer }}" in
+          system="${{ matrix.installer }}"
+          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}
+          case "$system" in
             almalinux-9)  image=almalinux:9 ;;
             almalinux-10) image=almalinux:10 ;;
             arch)         image=archlinux:latest ;;
             centos-10)    image=quay.io/centos/centos:stream10 ;;
             debian-12)    image=debian:12 ;;
             debian-13)    image=debian:13 ;;
-            debian-13-web-only) image=debian:13 ;;
+            debian-13-pgsql) image=debian:13 ;;
             fedora-44)    image=fedora:44 ;;
             fedora-45)    image=fedora:45 ;;
             rocky-9)      image=rockylinux/rockylinux:9 ;;
@@ -182,13 +259,33 @@ jobs:
       - name: Install with its installer, then send mail through it
         run: |
           installer="${{ matrix.installer }}"
-          # fedora-44 and fedora-45: installers/fedora.sh
-          case "$installer" in fedora-*) installer=fedora ;; esac
-          echo "installers/$installer.sh"
+          # fedora-44 and fedora-45: installers/fedora.sh; debian-13-pgsql:
+          # installers/debian-13.sh, with its database PostgreSQL's
+          db=mysql
           case "$installer" in
-            # the web interface alone: tests/linux/web-only-and-test.sh
-            *-web-only) docker exec -w /root/maia maia-test bash tests/linux/web-only-and-test.sh ;;
-            *) docker exec -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            fedora-*) installer=fedora ;;
+            *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
+          esac
+          # where filtered mail goes: on to another mail server
+          # (DELIVERY=server) with PostgreSQL; as it was, with no line for it
+          # in installer.tmpl, on Debian 12; to mailboxes here (local) on the
+          # others
+          case "${{ matrix.installer }}" in
+            *-pgsql) delivery=server ;;
+            debian-12) delivery=none ;;
+            *) delivery=local ;;
+          esac
+          echo "installers/$installer.sh, database: $db, filtered mail: $delivery"
+          case "${{ matrix.installer }}" in
+            # some of Maia's parts: tests/parts-and-test.sh
+            *-web|*-web-cron|*-mx-scan)
+              target="${{ matrix.installer }}"
+              case "$target" in *-web-cron) what=web-cron ;; *-web) what=web ;; *) what=mx-scan ;; esac
+              installer=${target%-$what}
+              case "$installer" in fedora-*) installer=fedora ;; esac
+              docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"
+              ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

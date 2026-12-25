@@ -47,15 +47,16 @@ install_scanner_packages() {
   #
   yum install -y perl-App-cpanminus
 
-  cpanm forks
-  cpanm IP::Country::Fast
-  cpanm Convert::TNEF
-  cpanm Convert::UUlib
-  cpanm Data::UUID
-  cpanm IO::Stringy
-  cpanm MIME::Parser
-  cpanm Template
-  cpanm Crypt::Blowfish
+  cpan_modules \
+    forks \
+    IP::Country::Fast \
+    Convert::TNEF \
+    Convert::UUlib \
+    Data::UUID \
+    IO::Stringy \
+    MIME::Parser \
+    Template \
+    Crypt::Blowfish
 }
 
 install_web_packages() {

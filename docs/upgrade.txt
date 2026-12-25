@@ -1,16 +1,21 @@
-Upgrading Maia Mailguard 1.05
-=============================
+Upgrading Maia Mailguard
+========================
 
-To upgrade a host that has Maia Mailguard 1.05, run the installer for its
-system from the top of the new source tree, as for an install (./install
-runs it):
+To upgrade a host that has Maia Mailguard 1.05 or later, run the installer
+for its system from the top of the new source tree, as for an install
+(./install runs it):
 
   bash installers/debian-12.sh          (FreeBSD: sh installers/freebsd-15.sh,
                                          OpenBSD: sh installers/openbsd.sh,
                                          NetBSD: sh installers/netbsd.sh)
 
 The installer finds Maia installed already and upgrades it instead of
-installing over it. It goes no further than the upgrade: the questions of
+installing over it. Run from a terminal, it first shows which of Maia's
+parts it found here (the mail server, the scanner, the web interface, the
+database, the maintenance jobs) and asks what it is here for: to upgrade
+what is here, to start over, or to leave, which changes nothing (see
+installer-questions.txt; ./install --show-roles shows that list by
+itself). It goes no further than the upgrade: the questions of
 an install are not asked, and only what this version needs that is missing
 here is installed (see "What this version needs"). The upgrade can also be
 run by itself, the same way:
@@ -21,6 +26,10 @@ Maia 1.0.4 installed from the FreeBSD package (security/maia) is upgraded
 the same way, with more to it: see "From the FreeBSD package" below. So is
 a Linux install laid out as before 1.05: see "From a Linux install from
 before 1.05".
+
+To install as on a new host instead, with what is there moved aside and
+Maia's database cleared, run the installer with --rescue: see "Starting
+over" below.
 
 
 What it does
@@ -86,6 +95,12 @@ What it does
    Maia shipped them: their checksum is one of those in
    upgrade/shipped-checksums.txt. One that was changed on this host is kept,
    and this version's goes beside it as <file>.pkgnew.
+
+   A theme an earlier version shipped and this one does not (dgm, removed
+   in 1.0.6) moves to the backup folder, for rollback.sh to put back, when
+   every file in it is as Maia shipped it and nothing was compiled in it,
+   so that no one has used it. A theme that was changed or used stays where
+   it is, as does a theme of the site's own.
 
    For every .pkgnew, the difference from the file in use is saved under
    diffs/ in the backup folder. Merge what you want of the .pkgnew into the
@@ -191,8 +206,13 @@ to a host whose maiad is dormant, maiad is set to start and started; taken
 from one whose maiad runs, maiad is stopped and no longer set to start. web
 decides what is done with a web interface from before 1.05 (see below).
 cron changes nothing the upgrade does, beyond counting as a use of the
-FreeBSD package (see below): cron jobs are never added or removed
-(docs/cronjob.txt has the ones to set up). A role can only be given for a
+FreeBSD package (see below): the upgrade adds and removes no cron job.
+Maia's cron jobs run on one host only, the web interface's as a rule.
+Where the scripts and the web interface are here and cron runs none of the
+scripts, as an install from before 1.0.6 is unless they were added by hand,
+the upgrade says so at its end; ./install --cron then sets the installers'
+cron jobs up (docs/cronjob.txt), for the account maiad runs as, once it
+has shown them and asked, and changes nothing else. A role can only be given for a
 part that is here.
 
 When Postfix hands mail to maiad on this host and maiad will not run, the
@@ -267,8 +287,8 @@ that PHP.
 Where this system has no installer, or a package can not be installed,
 what is missing is listed. Then an install from before 1.05 stops, having
 changed nothing, if maiad or the scripts need it; the web interface is left
-as it is; and on a 1.05 host maiad and the scripts are upgraded all the
-same, with configtest.pl listing what is missing at the end.
+as it is; and on a host with 1.05 or later maiad and the scripts are
+upgraded all the same, with configtest.pl listing what is missing at the end.
 
 Without PHP's command line, the upgrade offers to install the web
 interface's packages, which bring it (unattended, it does). Declined, the
@@ -312,15 +332,16 @@ connect, leaves the web interface as it is.
     folder, and this version is installed at the same place, in a new
     folder with the old one's owner and mode. Only its dotfiles (.htaccess
     and the like) come across; the rest stays in the backup folder: the
-    old themes this version does not have are listed, and the other files
-    in web-not-carried.txt there. The themes' compiled folders get the
+    old themes this version does not have are listed (not one Maia shipped,
+    as it shipped it and unused), and the other files in
+    web-not-carried.txt there. The themes' compiled folders get the
     owner and mode the old ones had;
-  - from the FreeBSD package, this version goes where 1.05 has it,
+  - from the FreeBSD package, this version goes where a new install puts it,
     /usr/local/www/maia-mailguard, and /usr/local/www/maia becomes a link
     to it, so that the web server serves it where it served the old one;
-  - on a 1.05 host whose config.php is still the older kind, the folder
-    stays, its config.php is replaced by the converted one, and its code is
-    upgraded as usual.
+  - on a host with 1.05 or later whose config.php is still the older
+    kind, the folder stays, its config.php is replaced by the converted
+    one, and its code is upgraded as usual.
   The old config.php is in the backup folder, with the difference
   (diffs/.../config.php.converted.diff) and what the conversion did
   (config.php-conversion.txt). Like any config.php, the converted one gets
@@ -332,9 +353,10 @@ connect, leaves the web interface as it is.
   Enter does, to move it to the backup folder, from which rollback.sh would
   put it back, or to upgrade it all the same, as one in use.
 
-A web interface left as it is somewhere else than where 1.05 has it is
-recorded (upgrade-web-left, in /etc/maia or /usr/local/etc/maia-mailguard),
-so that running the upgrade again finds it, and finishes it.
+A web interface left as it is somewhere else than where a new install puts
+it is recorded (upgrade-web-left, in /etc/maia or
+/usr/local/etc/maia-mailguard), so that running the upgrade again finds
+it, and finishes it.
 
 
 From the FreeBSD package
@@ -347,13 +369,13 @@ a repository, and pkg upgrade does not update Maia. From then on Maia is
 updated from its source tree, by this upgrade. The upgrade says all this,
 and what follows, before it asks.
 
-Its roles are found as for 1.05 (see "Roles"), in the package's places.
-When web is one of them, that is, a web server here serves the package's
-web interface (/usr/local/www/maia), it is upgraded as "A web interface
-from before 1.05" says; if it can not be, the upgrade stops and changes
-nothing, since removing the package removes the web interface too. A host
-that has none of the roles is left alone. They can be corrected, if what
-was found is not right.
+Its roles are found as for 1.05 and later (see "Roles"), in the package's
+places. When web is one of them, that is, a web server here serves the
+package's web interface (/usr/local/www/maia), it is upgraded as "A web
+interface from before 1.05" says; if it can not be, the upgrade stops and
+changes nothing, since removing the package removes the web interface too.
+A host that has none of the roles is left alone. They can be corrected, if
+what was found is not right.
 
 Before it asks, it checks what pkg would do with the package lines it is
 going to run, with pkg's dry run (pkg install -n):
@@ -392,7 +414,7 @@ packages installed before and after each package line, and names any that
 pkg removed besides maia (they are listed in packages-removed.txt in the
 backup folder).
 
-Then, besides what an upgrade of 1.05 does:
+Then, besides what an upgrade of 1.05 or later does:
 
 - It saves the package in the backup folder with pkg create, copies its
   folders there, and marks the packages the maia package depends on
@@ -472,7 +494,7 @@ this version needs"); where this system has no installer, the upgrade
 lists it and stops, having changed nothing: install it, then run the
 upgrade again.
 
-Besides what an upgrade of 1.05 does, it then:
+Besides what an upgrade of 1.05 or later does, it then:
 
 - moves the daemon's configuration and maia.conf, as they are, to
   /etc/maia/maiad.conf and /etc/maia/maia.conf, with .pkgnew files beside
@@ -585,14 +607,239 @@ Without these lines the upgrade stops having changed nothing. The other
 lines of installer.tmpl are not needed for an upgrade.
 
 
-An install that stopped half way
---------------------------------
+Starting over
+-------------
 
-Running an installer again on a host where an install stopped half way now
-finds Maia there and upgrades what is there instead of installing. To
-install from the start, move the configuration away first (/etc/maia and
-/var/www/html/maia/config.php; on FreeBSD /usr/local/etc/maia-mailguard and
-/usr/local/www/maia-mailguard/config.php).
+For a host whose Maia Mailguard, or the mail setup around it, is past
+upgrading, or where an install stopped half way (which the installer
+otherwise finds and upgrades), run the installer with --rescue:
+
+  ./install --rescue        (or an installer by itself:
+                             bash installers/debian-12.sh --rescue)
+
+It is for a site that does not need what Maia has kept here, such as its
+quarantine, its users and their settings. It is not one of the installer's
+questions: it comes before them, by this option alone (or from the first
+screen on a host that has Maia Mailguard, "Start over").
+
+It shows what is here first: Maia's folders, the database server on this
+host with every database in it and its size, and what there is of Postfix,
+Dovecot, ClamAV, SpamAssassin, the installer's cron jobs and the web
+server. Then it shows a list to tick, with menus a box of lines to tick
+with the space bar, as plain text a yes or no for each line:
+
+  [x] Maia's folders
+  [x] The database server
+  [x]    Maia's database and account alone
+  [x] Postfix
+  [x] Dovecot
+  [x] ClamAV
+  [x] SpamAssassin
+  [x] The installer's cron jobs
+  [ ] Web server (Apache)
+
+Every line is there whether anything of it was found or not, with what was
+found beside it: a host in trouble may have lost a package, or its
+settings. All are ticked as the list comes but the web server's, and the
+database server's where it holds other databases than Maia's. Nothing
+changes until the list is answered, what --rescue is going to do has been
+shown, and "rescue" is typed (not y). Then, for what is ticked:
+
+- Maia's folders: its configuration, scripts, templates and web interface
+  move to /var/backups/maia-rescue-DATE, with a README.txt that says what
+  came from where. The TLS certificate and key in the configuration
+  folder's tls/, which Postfix and Dovecot use with mailboxes on this host,
+  stay where they are. maiad stops. The maia package from before 1.05, on
+  FreeBSD, is removed. Left unticked, Maia is upgraded after --rescue, as
+  without it.
+- The database server on this host is started over, empty: stopped
+  whatever it takes, its data folder renamed beside itself with every
+  database in it, and started once to see that it does (below). It is
+  ticked as the list comes when it holds Maia's database alone, or cannot
+  be used as it is. With other databases in it, it is not; ticked all the
+  same, --rescue names them and asks for a second word, "erase all
+  databases".
+- Maia's database and its account alone are dropped from that server, when
+  root can log in to it as the installers do: without a password, through
+  the Unix socket or with root's /root/.my.cnf, or with installer.tmpl's
+  ROOTPASS (which the OpenBSD and NetBSD installers use). The other
+  databases there stay, and so does the server. With the server's own line
+  ticked, this one goes with it. A dump of Maia's database to the backup
+  folder is offered first; the default is no.
+- Postfix, Dovecot, ClamAV and SpamAssassin, each: its service is stopped,
+  its settings move to the backup folder (/etc/postfix, /etc/dovecot,
+  /etc/clamav, /etc/spamassassin, or where this system has them), and its
+  packages that are installed are removed, and installed as on a new host,
+  which puts the packages' own settings in their place. The install that
+  follows sets them up as on a new host. A package that is not installed
+  is installed by the installer, if this host is to have it.
+- The installer's cron jobs, Maia's maintenance jobs and sa-update: the
+  lines between its markers are taken out of the crontabs that have them.
+  Each crontab as it was is kept in the backup folder.
+- The web server: Apache's settings, the same way (/etc/apache2,
+  /etc/httpd, /usr/local/etc/apache24, /usr/pkg/etc/httpd; on OpenBSD
+  /etc/httpd.conf, with no package to remove). Every site this web
+  server serves is in those settings, which is why its line is not ticked
+  as the list comes. On Debian and Ubuntu the backup folder's
+  apache2-enabled.txt has what was enabled.
+
+What --rescue never touches: mailboxes, the mail in Postfix's queue, a
+database on another host, and a PostgreSQL database. ClamAV's signatures
+and SpamAssassin's rules are kept: their folders are renamed out of the
+way of the packages' removal (/var/lib/clamav.maia-rescue, say), and back
+when the packages are installed. So are Apache's logs on Debian and
+Ubuntu.
+
+Where Postfix's own settings name mail domains beside this host's names
+(in mydestination, virtual_mailbox_domains, virtual_alias_domains or
+relay_domains, or the files those name), --rescue lists them and warns:
+with the settings moved aside, this host takes mail for none of them. Add
+each in Maia's web interface after the install, for this host to take its
+mail again, and put back by hand what delivered it: a virtual table that
+maps its addresses to accounts or mailboxes, or whatever delivery it had.
+The old settings are in the backup folder, and the domains in its
+README.txt.
+
+How the packages are removed and installed:
+
+- First of all, before anything changes, the packages of every line that
+  is ticked are downloaded. If one cannot be, --rescue stops with nothing
+  changed: without it, what it removes could not be installed again.
+- They are removed by themselves, below what works out dependencies:
+  nothing that needs them goes with them, and nothing is put in their
+  place (apt would install another mail server for a Postfix that is
+  removed). On Debian and Ubuntu with dpkg --remove --force-depends, on
+  the RHEL family with rpm -e --nodeps, on Arch with pacman -Rdd, on
+  FreeBSD with pkg delete -f, on OpenBSD with pkg_delete, on NetBSD with
+  pkg_delete -f.
+- On Debian and Ubuntu they are removed, not purged: a purge is what
+  deletes the mail in Postfix's queue, and the accounts. Apache's own
+  package alone is purged, as only a first install of it enables its
+  modules.
+- They are installed as the installer installs them (apt-get install, dnf
+  install, pacman -S, pkg install, pkg_add, pkgin install). On Debian and
+  Ubuntu with dpkg's --force-confmiss, as dpkg remembers the settings of
+  a package that was removed and would not put back a file that is gone;
+  Postfix's answers to its package's questions are forgotten, so that it
+  writes main.cf as on a new host; Dovecot gets its links to the system's
+  certificate, and Apache its PHP module, which only a first install
+  makes.
+
+If a package cannot be removed or installed, --rescue stops there, and the
+installer does not go on. It says which line it stopped at, with its
+packages, what was done before it and which lines were not reached. That
+line's settings are in the backup folder by then. Once the package manager
+can install the packages, run the installer with --rescue again: it
+installs what the run that stopped had removed (kept in
+/var/backups/maia-rescue-unfinished), as on a new host, and goes on with
+the lines that were not reached.
+
+Dovecot's settings as its package puts them are not taken for a mail setup
+of the host's own afterwards ("An existing mail setup" in
+mail-routing.txt), which the installer would ask to keep: --rescue notes
+their checksum beside them (dovecot.conf.maia-rescue).
+
+Then the installer asks its questions, as on a new host. For Maia's
+database to be made again on this host, answer y to "install a local maia
+db server?".
+
+The database server cannot be used as it is, and its line comes ticked,
+when:
+
+- it does not start, or root cannot log in to it without a password (with
+  the password in /root/.my.cnf, it can, and only Maia's database goes);
+- its data folder is here but no server is installed;
+- on FreeBSD, a MariaDB, Percona or other MySQL client is installed: Maia's
+  Perl driver from the packages (p5-DBD-mysql) is built against MySQL 8.4's
+  client, mysql84-client, which pkg cannot install beside another;
+- on Debian and Ubuntu, MySQL's or Percona's server is installed and Maia's
+  database is to be here: the installers make it on MariaDB's server,
+  which apt-get cannot install beside them.
+
+On a host with such packages the installer stops before it changes
+anything, without --rescue too (on Debian and Ubuntu once "install a local
+maia db server?" is answered y, or installer.tmpl has DB_INSTALL), and says
+what pkg or apt-get would remove.
+
+Its data folder (/var/lib/mysql on Linux, /var/db/mysql on FreeBSD,
+/var/mysql on OpenBSD, /var/db/mariadb on NetBSD) is renamed beside
+itself, to <folder>.maia-rescue-DATE, with every database in it, and an empty one
+made in its place; the server, or the installer, makes its system tables
+when it starts. The conflicting packages are removed, with what depends on
+them (they are listed first): on FreeBSD with pkg delete, and what they left
+in /usr/local/etc/mysql goes to the backup folder, and the installer then
+installs mysql84-server; on Debian and Ubuntu with apt-get purge, and the
+installer then installs mariadb-server. To have the old data back: stop the server, move the new
+data folder away and rename the old one back.
+
+A server that cannot be used may still run, or keep being restarted:
+mysqld_safe restarts one that crashes, as one with damaged data may do
+each time it starts. --rescue stops it whatever it takes: as the system
+stops it; then what restarts it (mysqld_safe, mariadbd-safe); then the
+server by signal, as found by its program and by its files open in the data
+folder (SIGTERM, a clean shutdown; after a minute SIGKILL). It does so
+whether it sees it running or not: a service that keeps restarting it is
+between two starts at times. A server in a FreeBSD jail or a Linux
+container is not touched, nor one started with another data folder
+(--datadir): a second server on the host, or a desktop program's own. Its
+socket files, and MySQL 8's lock files beside them, are removed, but for a
+socket that a server still answers on, which is another's. The new data
+folder is the server's own account's (mysql, _mysql on OpenBSD, mariadb on
+NetBSD), mode 750, whatever the old one was.
+
+The data folder is the one the server's service starts it with: the
+server's own answer when root logs in; else on FreeBSD and NetBSD the
+rc.d script's (rc.conf's mysql_dbdir or mariadb_datadir, or its default),
+which it gives on the command line whatever the option files say; else the
+option files' datadir, or the system's default. To see what the server
+holds, --rescue starts it when it is not running, and waits 3 minutes at
+most.
+
+For the same server again (no packages removed), its settings move aside to
+the backup folder too, with the packages' own put back. On Linux,
+/etc/mysql, /etc/my.cnf and /etc/my.cnf.d, and the packages that have them
+are reinstalled for theirs. On FreeBSD, /usr/local/etc/mysql (or rc.conf's
+mysql_confdir), /etc/my.cnf and /etc/mysql, and the packages' own files and
+folders go back: for MySQL 8.4 my.cnf.sample and the keyring folder, as pkg
+makes no my.cnf for it. On OpenBSD, /etc/my.cnf and /etc/mysql, and
+/etc/my.cnf becomes the package's example. On NetBSD, /usr/pkg/etc/my.cnf,
+/etc/my.cnf and /etc/mysql, and none come back: pkgsrc's MariaDB has no
+settings of its own. A setting that stopped
+the old server would stop the new one, and MariaDB's, left on a host that
+has MySQL 8.4 now, are settings it does not know. They stay where the data
+folder is not the system's own, which only they may give, or (Linux) where
+no package has them; so does an option file rc.conf names (mysql_optfile).
+Then the server is started once on the new, empty data folder, to see now
+that it does (5 minutes at most for the start, which makes its system
+tables first on some systems, and a minute and a half more for it to
+answer), and stopped again. (Not where nothing can make the server's
+system tables at that moment, which --rescue says: on NetBSD, mariadb-
+install-db needs my_print_defaults, which pkgsrc has in MariaDB 11.8's
+client package and in 11.4's server package, and a host with 11.8's
+server and 11.4's client, as the installer's Postfix package leaves it,
+has it in neither. The installer's packages bring it back before it
+starts the server.) A folder its settings put its socket in
+is made first where missing: FreeBSD's MariaDB packages use /var/run/mysql,
+which their rc.d script makes, MySQL's /tmp, and MySQL 8.4's script makes
+none. If it does not start even so, what stops it
+is not its data: the install stops there, with the end of its log. When
+--rescue lists the server, it says too when its program does not run at all
+(a package to reinstall first) or the disk is nearly full.
+
+Unattended, --rescue or MAIA_INSTALL_RESCUE=1 stands for the list as it
+comes and for typing "rescue". The database server is started over only
+where it cannot be used as it is, and only with
+MAIA_INSTALL_RESCUE_DBSERVER=erase (without it, that case stops having
+changed nothing); where it can be used, Maia's database alone is dropped.
+MAIA_INSTALL_RESCUE_DUMP=1 asks for the dump, MAIA_INSTALL_RESCUE_APACHE=1
+ticks the web server's line, and MAIA_INSTALL_RESCUE_KEEP names the lines
+to leave alone, as the list has them: maia, dbserver, maiadb, postfix,
+dovecot, clamav, spamassassin, cron (MAIA_INSTALL_RESCUE_KEEP="postfix
+dovecot"). installer.tmpl has an install's lines, with DB_INSTALL for the
+database to be made again here.
+
+A Linux install laid out as before 1.05 is not cleared: --rescue stops, and
+sh upgrade/maia-upgrade.sh --find shows where its files are.
 
 
 For developers

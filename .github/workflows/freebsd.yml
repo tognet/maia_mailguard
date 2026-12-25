@@ -12,19 +12,26 @@ name: freebsd
 # few files as a site would, upgrades it with this version's installer and
 # checks the result. See tests/freebsd/upgrade-and-test.sh. The
 # "upgrade-package" job does the same from a stand-in for Maia 1.0.4's
-# FreeBSD package: tests/freebsd/package-upgrade-and-test.sh.
+# FreeBSD package: tests/freebsd/package-upgrade-and-test.sh. The
+# installer's --rescue is tested by rescue.yml. The "install-pgsql" job
+# installs on FreeBSD 15 with Maia's database on a PostgreSQL server, which
+# the test sets up and the installer reaches as one on another server
+# (MAIA_TEST_DB=pgsql in tests/freebsd/install-and-test.sh). Where filtered
+# mail goes is in Maia's table of domains: the "install" job delivers it to
+# mailboxes on the host, with IMAP, POP3 and port 587
+# (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh); "install-pgsql" sends
+# it on to another mail server (MAIA_TEST_DELIVERY=server).
 #
-# Releases: "15" is the newest FreeBSD 15 the action has (15.2 now); 15.1 is
-# tested beside it, by name, until its end of life on 31 March 2027: then
-# '15.1' goes from the lists below (FreeBSD's 15.1 release schedule).
+# Releases: "15" is the newest FreeBSD 15 the action has (15.2 now). FreeBSD
+# 15.1 and 14 have the same ports and packages, so they are tested only by a
+# run started by hand, as when a site on one of them reports a problem.
 #
-# Pull requests into maiad-hardening and pushes to it test both, and the
-# upgrade on both when they change it (upgrade/), the FreeBSD installers or
-# their scripts, the FreeBSD tests or this file. Pull requests into other
-# branches start nothing. FreeBSD 14 has the same ports and packages, so it
-# is tested only by a run started by hand: that tests one release, the
-# newest 15 unless another is chosen, or all, and the install, the upgrade
-# (on 15 and 15.1) or both.
+# Pull requests into maiad-hardening and pushes to it test the install on 15,
+# and the upgrade on 15 when they change it (upgrade/), the FreeBSD
+# installers or their scripts, the FreeBSD tests or this file. Pull requests
+# into other branches start nothing. A run started by hand tests one release,
+# the newest 15 unless another is chosen, or all, and the install, the
+# upgrade (on 15 or 15.1, or on both for "all"; 14 has none) or both.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -36,6 +43,15 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   push:
@@ -48,6 +64,15 @@ on:
       - 'maia_templates/**'
       - 'php/**'
       - 'tests/freebsd/**'
+      - 'tests/parts-and-test.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
+      - 'tests/found-screen.sh'
+      - 'tests/smtp-*.py'
+      - 'tests/mailboxes-test.sh'
+      - 'tests/mail-logins.py'
+      - 'tests/mail-setup-own-test.sh'
       - 'upgrade/**'
       - '.github/workflows/freebsd.yml'
   workflow_dispatch:
@@ -81,8 +106,8 @@ jobs:
       matrix:
         # "15" and "14" are the newest 15.x and 14.x the action has. A run
         # started by hand tests the release chosen for it, or all of them
-        # for "all"; every other run tests 15 and 15.1.
-        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15", "15.1"]' || (inputs.release == 'all' && '["15", "15.1", "14"]' || format('["{0}"]', inputs.release))) }}
+        # for "all"; every other run tests 15.
+        release: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["15"]' || (inputs.release == 'all' && '["15", "15.1", "14"]' || format('["{0}"]', inputs.release))) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -109,9 +134,49 @@ jobs:
 
       - name: Install on a fresh FreeBSD, then send mail through it
         uses: vmactions/freebsd-vm@v1
+        env:
+          MAIA_TEST_DELIVERY: local
         with:
           release: ${{ matrix.release }}
           copyback: false
+          envs: 'MAIA_TEST_DELIVERY'
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/front-end.sh || exit 1
+            sh tests/freebsd/install-and-test.sh
+
+  # The install with the database on a PostgreSQL server, on 15
+  install-pgsql:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.test != 'upgrade' }}
+    name: FreeBSD 15, PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      MAIA_TEST_DB: pgsql
+      MAIA_TEST_DELIVERY: server
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in the install job
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install on a fresh FreeBSD, with PostgreSQL, then send mail through it
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          envs: 'MAIA_TEST_DB MAIA_TEST_DELIVERY'
           prepare: |
             pkg install -y python3
           run: |
@@ -123,6 +188,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       upgrade: ${{ steps.pick.outputs.upgrade }}
+      parts: ${{ steps.pick.outputs.parts }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -140,11 +206,62 @@ jobs:
             [ "$CHOSEN" != install ] && upgrade=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             upgrade=true
-          elif echo "$changed" | grep -q -E '^(upgrade/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/found-screen\.sh$|\.github/workflows/freebsd\.yml$)'; then
             upgrade=true
           fi
-          echo "the upgrade: $upgrade"
+          # some of Maia's parts on a host (the "parts" job): when what
+          # decides them changed
+          parts=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            [ "$CHOSEN" != upgrade ] && parts=true
+          elif [ -z "${changed:-}" ]; then
+            parts=true
+          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|tests/parts-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
+            parts=true
+          fi
+          echo "the upgrade: $upgrade; some of the parts: $parts"
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  # A host with some of Maia's parts (PARTS in installer.tmpl): the web
+  # interface alone, and the mail server with its scanner, each on a fresh
+  # FreeBSD 15 with its database on a server of the test's:
+  # tests/parts-and-test.sh
+  parts:
+    needs: which
+    if: ${{ needs.which.outputs.parts == 'true' }}
+    name: FreeBSD 15, ${{ matrix.what }} only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [web, web-cron, mx-scan]
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in the install job
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Install some of Maia's parts on a fresh FreeBSD, and check them
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/parts-and-test.sh installers/freebsd-15.sh ${{ matrix.what }}
 
   upgrade:
     needs: which
@@ -155,9 +272,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
-        # upgrade test)
-        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
+        # 15, or the one chosen for a run started by hand, or both for "all"
+        # (14 has no upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || (github.event_name == 'workflow_dispatch' && inputs.release == 'all' && '["15", "15.1"]' || '["15"]')) }}
     env:
       # The earlier version: einheit's master before the installers' shared
       # messages and the upgrade, with the FreeBSD installers' unattended mode.
@@ -210,9 +327,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 15 and 15.1, or the one chosen for a run started by hand (14 has no
-        # upgrade test)
-        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || '["15", "15.1"]') }}
+        # 15, or the one chosen for a run started by hand, or both for "all"
+        # (14 has no upgrade test)
+        release: ${{ fromJSON((github.event_name == 'workflow_dispatch' && (inputs.release == '15' || inputs.release == '15.1')) && format('["{0}"]', inputs.release) || (github.event_name == 'workflow_dispatch' && inputs.release == 'all' && '["15", "15.1"]' || '["15"]')) }}
     env:
       # The earlier version, made into a stand-in for the maia-1.0.4_12
       # package: see tests/freebsd/package-upgrade-and-test.sh.
