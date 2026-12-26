@@ -38,7 +38,10 @@ install_scanner_packages() {
   apt-get install -y libgeoip2-perl
   apt-get install -y razor
   apt-get install -y libmail-spf-perl
-  apt-get install -y spamassassin
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place, under /usr/local: linux/scripts/spamassassin-source.sh)
+  perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null \
+    || apt-get install -y spamassassin
   stage "Installing Perl modules from CPAN"
   #
   #

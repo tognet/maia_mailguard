@@ -104,6 +104,16 @@ How
                as they are, or replace, which moves them aside for Maia's.
                See "An existing mail setup" in mail-routing.txt.
 
+   SPAMASSASSIN  source: SpamAssassin's release that files/spamassassin.pin
+               names is built from Apache's own download and installed
+               under /usr/local, and the system's package of SpamAssassin
+               is removed. On Debian 12 and 13, Ubuntu 24.04 and the RHEL
+               9 family only, whose packages are behind. Without the line,
+               or with package, the system's package is installed: an
+               unattended install does not replace it unasked, though the
+               install with questions offers to. See
+               spamassassin-source.txt.
+
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the
    installer adds MAILDOMAIN there with its transport: local:, or

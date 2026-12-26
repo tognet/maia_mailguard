@@ -17,6 +17,12 @@ name: linux-installers
 # interface alone, -web-cron the web interface with the maintenance jobs,
 # -mx-scan the mail server with its scanner, and any other system does
 # when its installer changed.
+# SpamAssassin: an unattended install keeps the system's package, which the
+# tests above have. debian-12-sa-source, debian-13-sa-source,
+# ubuntu-24-sa-source and rocky-9-sa-source ask for the release that
+# files/spamassassin.pin names, built from Apache's own download, in the
+# package's place (MAIA_TEST_SA=source, SPAMASSASSIN=source in
+# installer.tmpl). A change to the pin alone tests these.
 # Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
 # sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
 # leaves Postfix's routing as it was, with an installer.tmpl that has none of
@@ -57,6 +63,7 @@ on:
       - 'tests/linux/**'
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
+      - 'files/spamassassin.pin'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -79,6 +86,7 @@ on:
       - 'tests/linux/**'
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
+      - 'files/spamassassin.pin'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -133,12 +141,15 @@ jobs:
           # Rocky Linux 10; on another system when its own installer changed,
           # or when asked for by name (rocky-9-web, arch-mx-scan...)
           parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
-          all="$systems debian-13-pgsql $parts"
+          # SpamAssassin from its own release, on four of the systems that
+          # files/spamassassin.pin names
+          sasource="debian-12-sa-source debian-13-sa-source ubuntu-24-sa-source rocky-9-sa-source"
+          all="$systems debian-13-pgsql $parts $sasource"
           # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
           # debian-13-pgsql debian-13.sh (against PostgreSQL), rocky-10-web
           # rocky-10.sh
           installer_of() {
-            _i=${1%-pgsql}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
+            _i=${1%-pgsql}; _i=${_i%-sa-source}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
             case "$_i" in fedora-*) echo fedora ;; *) echo "$_i" ;; esac
           }
           upgrade=false
@@ -185,6 +196,12 @@ jobs:
                 if echo "$changed" | grep -q -x -e "installers/$file.sh" -e "linux/packages/$file.sh"; then
                   list="$list $installer"
                 fi
+              done
+            fi
+            # the pin: SpamAssassin from its own release, where that is tested
+            if echo "$changed" | grep -q -x 'files/spamassassin.pin'; then
+              for target in $sasource; do
+                case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
               done
             fi
             # an installer that changed: some of Maia's parts with it too
@@ -238,7 +255,7 @@ jobs:
       - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
           system="${{ matrix.installer }}"
-          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}
+          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}; system=${system%-sa-source}
           case "$system" in
             almalinux-9)  image=almalinux:9 ;;
             almalinux-10) image=almalinux:10 ;;
@@ -262,9 +279,12 @@ jobs:
           # fedora-44 and fedora-45: installers/fedora.sh; debian-13-pgsql:
           # installers/debian-13.sh, with its database PostgreSQL's
           db=mysql
+          sa=package
           case "$installer" in
             fedora-*) installer=fedora ;;
             *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
+            # SpamAssassin from its own release, in the package's place
+            *-sa-source) installer=${installer%-sa-source}; sa=source ;;
           esac
           # where filtered mail goes: on to another mail server
           # (DELIVERY=server) with PostgreSQL; as it was, with no line for it
@@ -272,10 +292,10 @@ jobs:
           # others
           case "${{ matrix.installer }}" in
             *-pgsql) delivery=server ;;
-            debian-12) delivery=none ;;
+            debian-12 | debian-12-sa-source) delivery=none ;;
             *) delivery=local ;;
           esac
-          echo "installers/$installer.sh, database: $db, filtered mail: $delivery"
+          echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa"
           case "${{ matrix.installer }}" in
             # some of Maia's parts: tests/parts-and-test.sh
             *-web|*-web-cron|*-mx-scan)
@@ -285,7 +305,7 @@ jobs:
               case "$installer" in fedora-*) installer=fedora ;; esac
               docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"
               ;;
-            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

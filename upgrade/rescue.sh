@@ -1073,6 +1073,17 @@ for _it in $rescue_items; do
         _fi="no package of it here"
     fi
     if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fi="OpenBSD's own"; fi
+    # SpamAssassin from its own release, under /usr/local, in place of the
+    # system's package (linux/scripts/spamassassin-source.sh): no package
+    # would put its settings back, so it is left as it is, settings and all
+    # (Linux alone: the BSDs' own packages are under /usr/local too)
+    if [ "$_it" = spamassassin ] && [ "$OS" = linux ] && [ -f /etc/maia/spamassassin-source ] \
+            && perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null; then
+        : >"$tmp/rescue-set-$_it"
+        : >"$tmp/rescue-pkg-$_it"
+        : >"$tmp/rescue-add-$_it"
+        _fi="installed from its own release, under /usr/local: left as it is, with its settings"
+    fi
     if [ -s "$tmp/rescue-set-$_it" ]; then
         _fs="settings in $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
     else

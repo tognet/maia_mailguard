@@ -32,6 +32,7 @@
 # database, mx, scan, web, cron, separated by spaces.
 
 . ./frontend/ui.sh
+. ./frontend/sa-pin.sh
 
 # --------------------------------------------------------------------------
 # The questions
@@ -219,6 +220,40 @@ Keep it as it is, and Maia sets up only what it leaves to it; or move it aside (
 fi
 fi
 
+# SpamAssassin: on a system whose own package of it is behind
+# (files/spamassassin.pin), a host that gets it (one with the scanner, or
+# with the maintenance jobs) is offered the pinned release, built here from
+# Apache's own download, in place of the package; yes as it comes. Not
+# where another package installed here needs the system's.
+sa=
+case " $parts " in
+*" scan "* | *" cron "*)
+    if sa_source_offered; then
+        _sav=$(sa_pin VERSION)
+        _sap=$(sa_package_version)
+        _saneed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
+        if [ -n "$_saneed" ]; then
+            ui_note "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON). This system's own package of it is ${_sap:-an earlier release}.
+
+The installer would install $_sav itself in place of the package, but other packages installed here need the system's package: $_saneed. So SpamAssassin stays the system's package, which the system updates." || leave
+            sa=package
+        else
+            ui_yesno "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON). This system's own package of it is ${_sap:-an earlier release}.
+
+The installer can install $_sav itself, from Apache's own download, in place of the system's package:
+- It is built on this host and installed under /usr/local, with the Perl modules of the system's packages.
+- The system's package of SpamAssassin is removed. The system's updates no longer cover SpamAssassin.
+- A newer release comes with a newer Maia Mailguard: running its installer again installs it.
+
+With no, the system's package is installed, and the system updates it.
+
+Install SpamAssassin $_sav from its own release?" yes
+            case $? in 0) sa=source ;; 1) sa=package ;; *) leave ;; esac
+        fi
+    fi
+    ;;
+esac
+
 # --------------------------------------------------------------------------
 # The summary, and the one yes that starts the install
 # --------------------------------------------------------------------------
@@ -268,12 +303,19 @@ $_wd: kept where it is, and no longer served" ;;
 move) _maillines="$_maillines
 $_wd: moved aside, to /usr/local/www/apache24/maia.moved" ;;
 esac
+case "$sa" in
+source) _saline="
+SpamAssassin: $(sa_pin VERSION), from its own release; the system's package of it is removed" ;;
+package) _saline="
+SpamAssassin: the system's package" ;;
+*) _saline= ;;
+esac
 summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more host for a Maia Mailguard that works already." )
 
 On this host: $(part_words)
 Database: $_dbline
 This host: $fqdn
-Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline
+Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline$_saline
 
 The install takes a while (packages, ClamAV's signatures, SpamAssassin's rules), and says what it is doing at each step.
 
@@ -306,6 +348,7 @@ fi
         [ -n "$web_maia" ] && echo "WEB_MAIA=$web_maia"
         [ -n "$nexthop" ] && echo "NEXTHOP=$nexthop"
         [ -n "$mail_setup" ] && echo "MAIL_SETUP=$mail_setup"
+        [ -n "$sa" ] && echo "SPAMASSASSIN=$sa"
         echo "PARTS=$parts"
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"
