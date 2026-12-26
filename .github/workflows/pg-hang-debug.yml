@@ -40,7 +40,7 @@ jobs:
                   echo "--- stack of $p: $(ps -o command= -p $p | cut -c1-120)"; procstat -kk $p 2>&1 | cut -c1-260 | tail -n 4
                   procstat -f $p 2>&1 | grep -E ' (s|p|f) ' | cut -c1-150 | head -20
               done
-              [ "$shown" -lt 2 ] || { echo "######## seen enough, ending the suite ########"; pkill -f tests/run.sh; exit 0; }
+              [ "$shown" -lt 2 ] || { echo "######## seen enough, ending the suite ########"; pkill -f tests/run.sh; sleep 5; pkill -f "podman run"; pkill -f "podman exec"; sleep 20; pkill tee; exit 0; }
               sleep 45
           done
           W
@@ -77,8 +77,6 @@ jobs:
             FREEBSD_RELEASE=$(uname -r | sed 's/-.*//')
             export FREEBSD_RELEASE
             : > /tmp/suite.out
-            sh watch.sh /tmp/suite.out > /tmp/watch.out 2>&1 &
+            sh watch.sh /tmp/suite.out 2>&1 &
             timeout --foreground -k 60 4200 sh tests/freebsd/suite.sh postgres 2>&1 | tee /tmp/suite.out
             touch /tmp/suite.out.done
-            echo "######################## the watcher ########################"
-            cat /tmp/watch.out
