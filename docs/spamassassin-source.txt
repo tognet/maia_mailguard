@@ -106,10 +106,59 @@ upgrade (running its installer on the host) installs it over the one that
 is there, unasked. An older source tree does not take a host back: where
 the release on the host is newer than the pin's, it is left as it is.
 
-A package installed later that needs the system's SpamAssassin brings the
-package back, beside the release. Perl then still loads the release, and
-the package's own programs in /usr/bin would run with it: remove one of
-the two.
+On Debian and Ubuntu, do not purge what is left of the removed package
+(dpkg lists it as "rc": apt-get purge spamassassin, or a clean-up of all
+such packages, apt purge '~c'). The purge deletes the package's settings
+files in /etc/spamassassin and all of /var/lib/spamassassin, which the
+release uses now, and SpamAssassin then scores next to nothing. To mend a
+host where that happened, run the installer with --rescue, with
+SpamAssassin's line alone ticked.
+
+
+Installed twice
+---------------
+
+A package installed later that needs the system's SpamAssassin
+(spamass-milter, say) brings the system's package back, beside the
+release. maiad then still uses the release, which Perl finds first, while
+the package's programs in /usr/bin (spamassassin, sa-update, sa-learn) use
+the package's older one: rules that /usr/bin/sa-update fetches are not the
+ones maiad reads. configtest.pl warns of it, and so does the upgrade.
+
+- To keep the release: run the upgrade with its questions. It offers to
+  remove the package, and keeps SpamAssassin's settings and rules as it
+  does. Do not remove it with the package manager alone: Debian's and
+  Ubuntu's package deletes /var/lib/spamassassin as it goes, with the
+  release's rules in it, and the RHEL family's takes settings files along.
+- To have the system's package alone: the way back, below.
+- Where another package needs the system's, the upgrade does not offer to
+  remove it. Both can stay: Maia uses the release, and the other package
+  the system's.
+
+
+Starting over (--rescue)
+------------------------
+
+With SpamAssassin's line ticked, --rescue removes the release from
+/usr/local, moves its settings to the backup folder, and installs the
+release this version of Maia names, with the release's own settings, as on
+a new host. The rules stay. The release is downloaded and built before
+anything changes, and if it cannot be installed in the end, the one that
+was there is put back. A system's package beside it goes too, unless
+another package needs it.
+
+It leaves SpamAssassin as it is where the release on the host is newer
+than the one this version of Maia names, or where it installs none on this
+system. With the line unticked too, the host still counts as one that has
+the release: the installer does not ask again.
+
+
+When the system's package has caught up
+---------------------------------------
+
+A system leaves the pin's list then. A host there that has a release keeps
+it, but no newer Maia updates it any more: the upgrade says so, and names
+the way back to the package, which the system updates.
 
 
 The way back to the system's package

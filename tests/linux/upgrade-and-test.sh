@@ -443,6 +443,39 @@ then
     MAIA_TEST_INSTALLED=1 MAIA_TEST_SA=source bash tests/linux/install-and-test.sh "$installer" \
         || fail "install-and-test.sh found problems, above"
 
+    note "the system's package of SpamAssassin installed again beside the release"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y spamassassin >/tmp/sa-second.log 2>&1 \
+        || { fail "the package could not be installed:"; tail -n 10 /tmp/sa-second.log; }
+    echo "SpamAssassin $(sa_perl); the system's package installed: $(sa_pkg_here)"
+    # (as the account maiad runs as, which can read maia.conf)
+    su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl </dev/null >/tmp/configtest-second.log 2>&1
+    grep '^SpamAssassin ' /tmp/configtest-second.log
+    grep -q "^SpamAssassin .*WARNING : installed more than once: maiad uses $sa_pinned (/usr/local/.*(/usr/share/perl5) too" /tmp/configtest-second.log \
+        && ok "configtest.pl warns of it" || fail "configtest.pl does not warn that SpamAssassin is installed twice"
+    printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+    MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-second.log 2>&1 \
+        && ok "an unattended upgrade ran to its end" || fail "an unattended upgrade stopped with status $?"
+    sed -n '/SpamAssassin is installed twice/,/package-back/p' /tmp/upgrade-second.log
+    grep -q "warning: SpamAssassin is installed twice here: $sa_pinned from its own release" /tmp/upgrade-second.log \
+        && [ "$(sa_pkg_here)" = 1 ] && ok "it warns of it too, and leaves both" || fail "it does not warn of it, or removed the package unasked"
+    # (its questions: the roles, Enter; the package, Enter, which is yes;
+    # and whether to go ahead, y)
+    rm -f installer.tmpl
+    printf '\n\ny\n' | MAIA_INSTALLER=$installer sh upgrade/maia-upgrade.sh >/tmp/upgrade-second-ask.log 2>&1 \
+        && ok "the upgrade with its questions ran to its end" \
+        || { fail "the upgrade with its questions stopped with status $?:"; tail -n 20 /tmp/upgrade-second-ask.log; }
+    grep -i -e "system's package" -e 'installed twice' /tmp/upgrade-second-ask.log
+    [ "$(sa_pkg_here)" = 0 ] && [ ! -e /usr/bin/sa-update ] && grep -q "Remove the system's package" /tmp/upgrade-second-ask.log \
+        && ok "it asked, and removed the package" || fail "it did not ask, or did not remove the package"
+    ls -d /var/lib/spamassassin/4.*/updates_spamassassin_org >/dev/null 2>&1 && [ -f /etc/mail/spamassassin/clamav.cf ] \
+        && [ -f /etc/spamassassin/v403.pre ] && /usr/local/bin/spamassassin --lint >/tmp/sa-second-lint.log 2>&1 \
+        && ok "the release has its rules and settings still" \
+        || { fail "the release's rules or settings went with the package:"; ls -la /var/lib/spamassassin /etc/mail/ 2>&1; head -n 10 /tmp/sa-second-lint.log; }
+    case "$(sa_perl)" in
+    "$sa_pinned /usr/local/"*) ok "SpamAssassin is $sa_pinned, under /usr/local, alone" ;;
+    *) fail "SpamAssassin is $(sa_perl)" ;;
+    esac
+
     # (of the upgrade that put the release in the package's place; the one
     # after it only moved it on to a newer release)
     note "rollback.sh puts the system's package of SpamAssassin back"

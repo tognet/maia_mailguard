@@ -1096,10 +1096,12 @@ fi
 # as it comes; unattended, it switches only with SPAMASSASSIN=source in
 # installer.tmpl: with no one to show it to, the less intrusive of the two.
 # A dormant part gets neither.
-sa_do=; sa_from=; sa_to=; sa_needed=; sa_done=
+sa_do=; sa_from=; sa_to=; sa_needed=; sa_done=; sa_second=0
 if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_scripts)) -gt 0 ] \
         && [ $((role_scan + role_cron)) -gt 0 ]; then
     . ./linux/scripts/spamassassin-source.sh
+    # (its work folder goes with this script's own, however it ends)
+    sa_tmp=$tmp
     if [ "$UNATTENDED" = 1 ] && ! sa_tmpl_check; then
         fail "nothing was changed"
         exit 1
@@ -1109,6 +1111,18 @@ if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_script
         if sa_source_here; then
             sa_from=$(sa_perl_version | cut -d ' ' -f 1)
             sa_older "$sa_from" "$sa_to" && sa_do=move
+            # the system's package as well, installed again since: it can
+            # go, but not with the package manager alone, which on Debian
+            # takes the release's rules along
+            if sa_package_installed && [ "$UNATTENDED" != 1 ] && [ -z "$(sa_package_needed_by)" ]; then
+                stage "SpamAssassin"
+                echo "SpamAssassin is installed twice on this host: $sa_from from its own release,"
+                echo "under /usr/local, which maiad uses, and the system's package, $(sa_package_version),"
+                echo "whose programs in /usr/bin use the package's. Nothing here needs the package."
+                ask "Remove the system's package, and keep SpamAssassin's settings and rules? (Y/n)"
+                read -r answer || answer=
+                case "$answer" in [nN]*) ;; *) sa_second=1 ;; esac
+            fi
         elif sa_package_installed; then
             sa_from=$(sa_package_version)
             sa_needed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
@@ -1409,7 +1423,9 @@ if [ "$sa_do" = switch ]; then
         && echo "    package. Maia does not use it."
 elif [ "$sa_do" = move ]; then
     echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
-elif [ -n "$sa_needed" ] && { sa_older "$sa_from" "$sa_to" || [ "$(tmpl SPAMASSASSIN)" = source ]; }; then
+fi
+[ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside its own release, is removed"
+if [ -z "$sa_do" ] && [ -n "$sa_needed" ] && { sa_older "$sa_from" "$sa_to" || [ "$(tmpl SPAMASSASSIN)" = source ]; }; then
     echo "  - SpamAssassin stays the system's package${sa_from:+ ($sa_from)}: $sa_to from its own release"
     echo "    would take its place, but other packages here need it ($sa_needed)"
 fi
@@ -1585,6 +1601,12 @@ if [ -n "$sa_do" ]; then
     else
         warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
     fi
+fi
+
+if [ "$sa_second" = 1 ]; then
+    stage "Removing the system's package of SpamAssassin"
+    make_backup
+    sa_second_package_out || warn "SpamAssassin is still installed twice here"
 fi
 
 if [ "$upgrade_db" = 1 ]; then
@@ -1960,6 +1982,38 @@ filter_left() {
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
 }
+# sa_left: SpamAssassin here is a release of its own, and the system's
+# package is here as well; or this version of Maia no longer installs one on
+# this system. Said, not changed: something on this host installed the
+# package, and the release works.
+sa_left() {
+    command -v sa_source_here >/dev/null 2>&1 && sa_source_here || return 0
+    _sv=$(sa_perl_version | cut -d ' ' -f 1)
+    if sa_package_installed; then
+        _sn=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
+        echo
+        warn "SpamAssassin is installed twice here: $_sv from its own release, under"
+        warn "/usr/local, which maiad uses, and the system's package, $(sa_package_version)."
+        if [ -n "$_sn" ]; then
+            echo "Other packages here need the system's ($_sn), and use that one."
+            echo "To have only the system's package:"
+            echo "  sh linux/scripts/spamassassin-package-back.sh"
+        else
+            echo "To keep the release alone, run this upgrade with its questions: it offers to"
+            echo "remove the package. (Removing it with the package manager would delete the"
+            echo "release's rules too.) To have only the system's package again:"
+            echo "  sh linux/scripts/spamassassin-package-back.sh"
+        fi
+    elif ! sa_source_offered; then
+        echo
+        warn "SpamAssassin $_sv here was installed from its own release, and this version of"
+        warn "Maia does not update it on this system, whose own package keeps up now."
+        echo "To have the system's package, which the system updates:"
+        echo "  sh linux/scripts/spamassassin-package-back.sh"
+        echo "and restart maiad."
+    fi
+    return 0
+}
 # cron_left: where this host has Maia's scripts and the web interface, and
 # no cron job runs the scripts, as the installers before 1.0.6 left it:
 # said, with how to set the jobs up. They run on one host only, the web
@@ -2163,6 +2217,7 @@ if [ "$backup_made" = 0 ]; then
     imap_left
     exchange_left
     netbsd_postfix_left
+    sa_left
     cron_left
     if [ -s "$tmp/pending" ]; then
         echo
@@ -2224,6 +2279,7 @@ clamd_socket_left
 imap_left
 exchange_left
 netbsd_postfix_left
+sa_left
 cron_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."

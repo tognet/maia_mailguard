@@ -8,7 +8,9 @@ name: rescue
 # OpenBSD 8.0 and NetBSD 11.1, and from MySQL's server on Ubuntu 24.04
 # (--from-mysql: the installer stops before apt-get would remove it); on
 # FreeBSD 15 from a MariaDB server, which the installer stops for too:
-# tests/freebsd/rescue-and-test.sh.
+# tests/freebsd/rescue-and-test.sh. On Debian 13 and Rocky Linux 9 also from
+# an install with SpamAssassin's own release in the place of the system's
+# package (MAIA_TEST_SA=source, docs/spamassassin-source.txt).
 #
 # Pull requests into maiad-hardening and pushes to it run it when they change
 # --rescue itself, the installers' shared library, these tests or this file;
@@ -19,6 +21,7 @@ on:
     branches: [maiad-hardening]
     paths:
       - 'upgrade/rescue.sh'
+      - 'linux/scripts/spamassassin-*.sh'
       - '*/scripts/installer-lib.sh'
       - 'tests/rescue-and-test.sh'
       - 'tests/freebsd/rescue-and-test.sh'
@@ -27,6 +30,7 @@ on:
     branches: [maiad-hardening]
     paths:
       - 'upgrade/rescue.sh'
+      - 'linux/scripts/spamassassin-*.sh'
       - '*/scripts/installer-lib.sh'
       - 'tests/rescue-and-test.sh'
       - 'tests/freebsd/rescue-and-test.sh'
@@ -47,7 +51,7 @@ concurrency:
 
 jobs:
   linux:
-    name: rescue (${{ matrix.installer }}${{ matrix.from && format(', from {0}', matrix.from) || '' }})
+    name: rescue (${{ matrix.installer }}${{ matrix.from && format(', from {0}', matrix.from) || '' }}${{ matrix.sa && ', SpamAssassin from its own release' || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -63,6 +67,12 @@ jobs:
           - installer: ubuntu-24
             image: ubuntu:24.04
             from: MySQL
+          - installer: debian-13
+            image: debian:13
+            sa: source
+          - installer: rocky-9
+            image: rockylinux/rockylinux:9
+            sa: source
     steps:
       - uses: actions/checkout@v5
 
@@ -74,7 +84,8 @@ jobs:
           if [ -n "${{ matrix.from }}" ]; then
             docker exec -w /root/maia maia-test sh tests/rescue-and-test.sh --from-mysql "${{ matrix.installer }}"
           else
-            docker exec -w /root/maia maia-test sh tests/rescue-and-test.sh "${{ matrix.installer }}"
+            docker exec -w /root/maia -e "MAIA_TEST_SA=${{ matrix.sa || 'package' }}" maia-test \
+              sh tests/rescue-and-test.sh "${{ matrix.installer }}"
           fi
 
   freebsd:

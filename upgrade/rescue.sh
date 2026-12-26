@@ -37,6 +37,11 @@
 #                 or installed, --rescue stops there (rescue_gave_up).
 #                 Mailboxes and the mail in Postfix's queue are not touched;
 #                 ClamAV's signatures and SpamAssassin's rules are kept.
+#                 A SpamAssassin that is a release of its own, which the
+#                 installer put in the place of the system's package
+#                 (linux/scripts/spamassassin-source.sh), is removed too,
+#                 and the pinned release installed as on a new host: it is
+#                 downloaded and built before anything changes.
 #   cron          Maia's maintenance jobs, and the installer's sa-update,
 #                 are taken out of the crontabs they are in.
 #   apache        The web server's settings, with every other site's on
@@ -1053,6 +1058,35 @@ rescue_cron_accounts() {
     return 0
 }
 
+# SpamAssassin from its own release, under /usr/local, in place of the
+# system's package (linux/scripts/spamassassin-source.sh). (Linux alone: the
+# BSDs' own packages are under /usr/local too.)
+#
+# rescue_sa: release (it is removed, and the pinned release installed as on
+# a new host), or keep (it is left, and rescue_sa_why says why), or nothing
+# (the system's package, as any other). rescue_sa_has: its version, nothing
+# where a --rescue that stopped had removed it.
+rescue_sa=; rescue_sa_has=; rescue_sa_to=; rescue_sa_why=
+if [ "$OS" = linux ] && [ -f /etc/maia/spamassassin-source ]; then
+    . ./linux/scripts/spamassassin-source.sh
+    # (its work folder goes with this script's own, however it ends)
+    sa_tmp=$tmp
+    rescue_sa_to=$(sa_pin VERSION)
+    if sa_source_here; then
+        rescue_sa_has=$(sa_perl_version | cut -d ' ' -f 1)
+        rescue_sa=release
+        if ! sa_source_offered; then
+            rescue_sa=keep
+            rescue_sa_why="this version of Maia installs no release of its own on this system"
+        elif sa_older "$rescue_sa_to" "$rescue_sa_has"; then
+            rescue_sa=keep
+            rescue_sa_why="it is newer than the $rescue_sa_to this version of Maia installs"
+        fi
+    elif ! sa_package_installed && sa_source_offered; then
+        rescue_sa=release
+    fi
+fi
+
 # What is here of each
 for _it in $rescue_items; do
     rescue_item_settings "$_it" >"$tmp/rescue-set-$_it"
@@ -1073,22 +1107,26 @@ for _it in $rescue_items; do
         _fi="no package of it here"
     fi
     if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fi="OpenBSD's own"; fi
-    # SpamAssassin from its own release, under /usr/local, in place of the
-    # system's package (linux/scripts/spamassassin-source.sh): no package
-    # would put its settings back, so it is left as it is, settings and all
-    # (Linux alone: the BSDs' own packages are under /usr/local too)
-    if [ "$_it" = spamassassin ] && [ "$OS" = linux ] && [ -f /etc/maia/spamassassin-source ] \
-            && perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null; then
-        : >"$tmp/rescue-set-$_it"
-        : >"$tmp/rescue-pkg-$_it"
+    # (a release has no packages; one of the system's that is here beside it
+    # goes too, unless another package needs it)
+    if [ "$_it" = spamassassin ] && [ -n "$rescue_sa" ]; then
         : >"$tmp/rescue-add-$_it"
-        _fi="installed from its own release, under /usr/local: left as it is, with its settings"
+        if [ "$rescue_sa" = keep ]; then
+            : >"$tmp/rescue-set-$_it"
+            : >"$tmp/rescue-pkg-$_it"
+            _fi="$rescue_sa_has from its own release, left as it is"
+        else
+            { sa_package_installed && [ -z "$(sa_package_needed_by)" ]; } || : >"$tmp/rescue-pkg-$_it"
+            _fi="installed, $rescue_sa_has from its own release"
+            [ -n "$rescue_sa_has" ] || _fi="its own release, removed by a --rescue that stopped"
+        fi
     fi
     if [ -s "$tmp/rescue-set-$_it" ]; then
         _fs="settings in $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
     else
         _fs="no settings found"
     fi
+    if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then _fs="its settings stay too"; fi
     eval "rescue_found_$_it=\"\$_fi, \$_fs\""
     echo "$(rescue_item_name "$_it"): $_fi; $_fs"
     if [ "$_it" = postfix ]; then
@@ -1263,7 +1301,21 @@ fi
 for _it in $rescue_items; do
     rescue_has "$_it" || continue
     _nm=$(rescue_item_name "$_it")
-    if [ -s "$tmp/rescue-set-$_it" ]; then
+    if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then
+        echo "- $_nm: $rescue_sa_has, from its own release, is left as it is, with its"
+        echo "  settings: $rescue_sa_why."
+        echo "  (sh linux/scripts/spamassassin-package-back.sh installs the system's package"
+        echo "  in its place.)"
+    elif [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
+        nothing=0
+        [ -s "$tmp/rescue-set-$_it" ] \
+            && echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir" \
+            || echo "- $_nm: no settings of it are here"
+        [ -n "$rescue_sa_has" ] && echo "  removes $rescue_sa_has, installed from its own release, from /usr/local"
+        [ -s "$tmp/rescue-pkg-$_it" ] \
+            && echo "  removes the system's package, which is here beside it"
+        echo "  installs $rescue_sa_to from its own release, as on a new host"
+    elif [ -s "$tmp/rescue-set-$_it" ]; then
         nothing=0
         echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir"
         if [ -s "$tmp/rescue-add-$_it" ]; then
@@ -1591,6 +1643,17 @@ stage "Starting over"
 # mirror that cannot be reached is found out while nothing has changed
 for _it in $rescue_items; do
     rescue_has "$_it" || continue
+    if [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
+        if sa_source_prepare; then
+            ok "SpamAssassin: release $rescue_sa_to is downloaded and built, to install after what is here is removed"
+            continue
+        fi
+        fail "Nothing changed: without it, what --rescue removes could not be installed again."
+        echo "  When it can be downloaded and built, run the installer with --rescue again;"
+        echo "  or leave that line unticked (unattended: MAIA_INSTALL_RESCUE_KEEP=$_it)."
+        [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
+        exit 1
+    fi
     [ -s "$tmp/rescue-add-$_it" ] || continue
     _nm=$(rescue_item_name "$_it")
     _pk=$(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')
@@ -1650,6 +1713,16 @@ if [ "$do_maia" = 1 ]; then
             rescue_note "$conf_dir/tls, the TLS certificate and key, stayed where it was."
         else
             fail "could not put the TLS certificate and key back in $conf_dir/tls: they are in $rescue_dir/moved$conf_dir/tls"
+            exit 1
+        fi
+    fi
+    # (the record of a SpamAssassin that is a release of its own: without
+    # it, the installer would take this host for one that has the package)
+    if [ -n "$rescue_sa" ] && [ -f "$rescue_dir/moved/etc/maia/spamassassin-source" ]; then
+        if install -d -m 755 /etc/maia && cp -p "$rescue_dir/moved/etc/maia/spamassassin-source" /etc/maia/; then
+            rescue_note "/etc/maia/spamassassin-source, which says which SpamAssassin the installer installed, is there again."
+        else
+            fail "could not put /etc/maia/spamassassin-source back: it is in $rescue_dir/moved/etc/maia"
             exit 1
         fi
     fi
@@ -1779,11 +1852,15 @@ fi
 rescue_gave_up() {
     _gn=$(rescue_item_name "$1")
     _gp=$(tr '\n' ' ' <"$tmp/rescue-add-$1" | sed 's/ $//')
-    {
-        [ -f "$rescue_unfinished" ] && awk -v it="$1" '$1 != it' "$rescue_unfinished"
-        echo "$1 $_gp"
-    } >"$tmp/rescue-unfinished"
-    cat "$tmp/rescue-unfinished" >"$rescue_unfinished"
+    # (a release of SpamAssassin's own has no packages to install again: its
+    # record, /etc/maia/spamassassin-source, tells the next --rescue)
+    if [ -n "$_gp" ]; then
+        {
+            [ -f "$rescue_unfinished" ] && awk -v it="$1" '$1 != it' "$rescue_unfinished"
+            echo "$1 $_gp"
+        } >"$tmp/rescue-unfinished"
+        cat "$tmp/rescue-unfinished" >"$rescue_unfinished"
+    fi
     _left=
     _seen=0
     for _g in $rescue_items; do
@@ -1792,18 +1869,30 @@ rescue_gave_up() {
     done
     rescue_has cron && _left="$_left, the installer's cron jobs"
     echo
-    fail "--rescue stops at $_gn: its packages could not be $2."
-    echo "  Its packages: $_gp"
+    if [ -n "$_gp" ]; then
+        fail "--rescue stops at $_gn: its packages could not be $2."
+        echo "  Its packages: $_gp"
+    else
+        fail "--rescue stops at $_gn: its own release could not be $2."
+    fi
     echo "  Its settings are in $rescue_dir/moved, and the lines before it are done."
     rescue_item_data "$1" | while read -r _dd; do
         [ -d "$_dd.maia-rescue" ] && echo "  What was in $_dd is kept in $_dd.maia-rescue."
     done
     [ -n "$_left" ] && echo "  Not reached: ${_left#, }."
-    echo "  The installer does not go on. Once the package manager can install them,"
-    echo "  run the installer with --rescue again: it installs these packages as on a"
-    echo "  new host, and goes on with the lines that were not reached."
-    rescue_note "--rescue STOPPED at $_gn: its packages could not be $2: $_gp"
-    rescue_note "Run the installer with --rescue again; it installs them as on a new host."
+    if [ -n "$_gp" ]; then
+        echo "  The installer does not go on. Once the package manager can install them,"
+        echo "  run the installer with --rescue again: it installs these packages as on a"
+        echo "  new host, and goes on with the lines that were not reached."
+        rescue_note "--rescue STOPPED at $_gn: its packages could not be $2: $_gp"
+        rescue_note "Run the installer with --rescue again; it installs them as on a new host."
+    else
+        echo "  The installer does not go on. Once what is said above is solved, run the"
+        echo "  installer with --rescue again: it installs the release as on a new host,"
+        echo "  and goes on with the lines that were not reached."
+        rescue_note "--rescue STOPPED at $_gn: its own release could not be $2."
+        rescue_note "Run the installer with --rescue again; it installs it as on a new host."
+    fi
     [ -n "$_left" ] && rescue_note "Not reached: ${_left#, }."
     exit 1
 }
@@ -1813,7 +1902,8 @@ rescue_gave_up() {
 # installed as on a new host
 for _it in $rescue_items; do
     rescue_has "$_it" || continue
-    [ -s "$tmp/rescue-set-$_it" ] || [ -s "$tmp/rescue-add-$_it" ] || continue
+    [ -s "$tmp/rescue-set-$_it" ] || [ -s "$tmp/rescue-add-$_it" ] \
+        || { [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; } || continue
     _nm=$(rescue_item_name "$_it")
     rescue_item_stop "$_it"
     if [ "$_it" = apache ] && [ -d /etc/apache2 ]; then
@@ -1842,6 +1932,22 @@ for _it in $rescue_items; do
             exit 1
         fi
     done <"$tmp/rescue-set-$_it"
+    if [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
+        if [ -s "$tmp/rescue-pkg-$_it" ]; then
+            # (Debian's package deletes the rules as it is removed)
+            rescue_data_aside "$_it"
+            # shellcheck disable=SC2046
+            rescue_remove "$_it" $(cat "$tmp/rescue-pkg-$_it") \
+                || rescue_gave_up "$_it" "put in place of the system's package, which could not be removed"
+            rescue_data_back "$_it"
+            ok "$_nm: the system's package, which was here beside it, is removed"
+        fi
+        echo "Installing, as on a new host: SpamAssassin $rescue_sa_to, from its own release"
+        sa_source_put || rescue_gave_up "$_it" "installed"
+        rescue_item_stop "$_it"
+        ok "$_nm: installed as on a new host, from its own release, with the release's own settings"
+        rescue_note "$_nm ${rescue_sa_has:+$rescue_sa_has }was removed, and $rescue_sa_to installed from its own release as on a new host, with the release's own settings."
+    fi
     if [ -s "$tmp/rescue-add-$_it" ]; then
         _pk=$(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')
         # (signatures, rules and logs: out of the way of the removal)
