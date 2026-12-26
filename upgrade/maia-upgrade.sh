@@ -74,6 +74,14 @@
 # ROLES= corrects the roles found, and a line OLD_WEB=move or OLD_WEB=upgrade
 # moves an unused web interface from before 1.05 to the backup folder, or
 # upgrades it.
+#
+# On a Linux system whose own package of SpamAssassin is behind
+# (files/spamassassin.pin), the upgrade offers to install the pinned
+# release itself in the package's place, as the installers do for a new
+# host (linux/scripts/spamassassin-source.sh): it asks, with yes as the
+# answer as it comes; unattended, a line SPAMASSASSIN=source asks for it,
+# and without one the package stays. A host that has a release installed
+# this way already moves to the pinned one when that is newer, unasked.
 set -u
 
 OS=$(uname | tr '[:upper:]' '[:lower:]')
@@ -1069,6 +1077,59 @@ if [ "$from_package" = 0 ] && [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((r
     fi
 fi
 
+# SpamAssassin from its own release, on a system whose own package of it
+# is behind (files/spamassassin.pin, linux/scripts/spamassassin-source.sh).
+# sa_do: switch (the system's package gives way to the pinned release),
+# move (a release installed this way gives way to the pinned, newer one),
+# or nothing. A host that has the package is asked, with yes as the answer
+# as it comes; unattended, it switches only with SPAMASSASSIN=source in
+# installer.tmpl: with no one to show it to, the less intrusive of the two.
+# A dormant part gets neither.
+sa_do=; sa_from=; sa_to=; sa_needed=; sa_done=
+if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_scripts)) -gt 0 ] \
+        && [ $((role_scan + role_cron)) -gt 0 ]; then
+    . ./linux/scripts/spamassassin-source.sh
+    if [ "$UNATTENDED" = 1 ] && ! sa_tmpl_check; then
+        fail "nothing was changed"
+        exit 1
+    fi
+    if sa_source_offered; then
+        sa_to=$(sa_pin VERSION)
+        if sa_source_here; then
+            sa_from=$(sa_perl_version | cut -d ' ' -f 1)
+            sa_older "$sa_from" "$sa_to" && sa_do=move
+        elif sa_package_installed; then
+            sa_from=$(sa_package_version)
+            sa_needed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
+            if [ -n "$sa_needed" ]; then
+                : # said below: the package cannot be removed
+            elif [ "$UNATTENDED" = 1 ]; then
+                # (asked for by name: also where the package is no older)
+                [ "$(tmpl SPAMASSASSIN)" = source ] && sa_do=switch
+            elif ! sa_older "$sa_from" "$sa_to"; then
+                : # the system's package has caught up with the pin
+            else
+                stage "SpamAssassin"
+                echo "SpamAssassin does Maia's spam scoring. Its current release is $sa_to, which"
+                echo "$(sa_pin REASON). This system's own package of it,"
+                echo "installed here, is ${sa_from:-an earlier release}."
+                echo
+                echo "The upgrade can install $sa_to itself, from Apache's own download, in place"
+                echo "of the system's package:"
+                echo "  - it is built on this host and installed under /usr/local, with the Perl"
+                echo "    modules of the system's packages, and the settings SpamAssassin has here"
+                echo "  - the system's package of SpamAssassin is removed: the system's updates no"
+                echo "    longer cover SpamAssassin"
+                echo "  - a newer release comes with a newer Maia Mailguard: its upgrade installs it"
+                echo "With no, the system's package stays, and the system updates it."
+                ask "Install SpamAssassin $sa_to from its own release? (Y/n)"
+                read -r answer || answer=
+                case "$answer" in [nN]*) ;; *) sa_do=switch ;; esac
+            fi
+        fi
+    fi
+fi
+
 # convert_now: the config.php the converted web interface will have, made
 # in the temporary folder ($web_cfg), or why it can not be ($web_hold)
 web_cfg=
@@ -1327,6 +1388,17 @@ elif [ "$old_web" = leave ]; then
 elif [ -n "$conv_from" ] && [ -n "$web_hold" ]; then
     echo "  - the web interface from before 1.05, $conv_from, is left as it is: $web_hold"
 fi
+if [ "$sa_do" = switch ]; then
+    echo "  - SpamAssassin $sa_to is installed from its own release, under /usr/local, in"
+    echo "    place of the system's package${sa_from:+ ($sa_from)}, which is removed. maia.conf's"
+    echo "    \$sa_learn and a nightly sa-update in root's crontab are pointed at it."
+    echo "    rollback.sh does not undo this."
+elif [ "$sa_do" = move ]; then
+    echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
+elif [ -n "$sa_needed" ] && { sa_older "$sa_from" "$sa_to" || [ "$(tmpl SPAMASSASSIN)" = source ]; }; then
+    echo "  - SpamAssassin stays the system's package${sa_from:+ ($sa_from)}: $sa_to from its own release"
+    echo "    would take its place, but other packages here need it ($sa_needed)"
+fi
 echo "  - configuration files are not changed: where this version's defaults differ,"
 echo "    its version goes beside them as <file>.pkgnew"
 loose=
@@ -1475,6 +1547,23 @@ if [ "$has_scanner" = 1 ] && [ "$scan_running" = 1 ]; then
     fi
     _port=$(setting "$scan_conf" inet_socket_port)
     port_free "${_port:-10024}" || warn "port ${_port:-10024} is still in use: maiad's last processes have not ended"
+fi
+
+# SpamAssassin from its own release, while maiad is stopped: a maiad that
+# runs has the old release's code loaded, and would read the new one's. If
+# it cannot be built, nothing has changed; if it cannot be installed, the
+# system's package is installed again. Either way the upgrade goes on.
+if [ -n "$sa_do" ]; then
+    # (maia.conf's $sa_learn is set: a copy of the file as it was is kept,
+    # beside what rollback.sh puts back, not among it: rollback.sh leaves
+    # SpamAssassin as it is, and so the setting that goes with it)
+    make_backup
+    [ -f "$conf_dir/maia.conf" ] && cp -p "$conf_dir/maia.conf" "$backup/maia.conf.before-spamassassin"
+    if sa_source_install; then
+        sa_done=$sa_do
+    else
+        warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
+    fi
 fi
 
 if [ "$upgrade_db" = 1 ]; then
@@ -2089,6 +2178,15 @@ if [ "$web_converted" = 1 ]; then
     fi
     echo "What the web interface needs was checked with PHP's command line. The web"
     echo "server's PHP may differ: its admin/configtest.php page shows what that PHP has."
+fi
+if [ "$sa_done" = switch ]; then
+    echo "SpamAssassin is $sa_to now, installed from its own release under /usr/local; the"
+    echo "system's package of it is removed. docs/spamassassin-source.txt says what that"
+    echo "changes for this host. rollback.sh does not put the package back."
+elif [ "$sa_done" = move ]; then
+    echo "SpamAssassin, installed from its own release, moved from $sa_from to $sa_to."
+elif [ -n "$sa_do" ]; then
+    warn "SpamAssassin $sa_to could not be installed from its own release: it is as it was."
 fi
 say_web_left
 filter_left

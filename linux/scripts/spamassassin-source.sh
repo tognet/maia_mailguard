@@ -13,7 +13,8 @@
 # unless installer.tmpl has SPAMASSASSIN=source: with no one to show it to,
 # the installer does the less intrusive of the two.
 #
-#   sa_source_wanted     installer.tmpl asks for it (SPAMASSASSIN=source)
+#   sa_source_wanted     installer.tmpl asks for it (SPAMASSASSIN=source),
+#                        or the host has a release installed this way
 #   sa_source_install    the release is downloaded and checked, built, and
 #                        installed under /usr/local in place of the
 #                        system's package, which is removed
@@ -37,8 +38,15 @@
 #    loads the handler that reads HTML mail).
 # 6. It installs the rules released with it, and then runs sa-update for
 #    the current ones.
-# 7. It points maia.conf's $sa_learn at /usr/local/bin/sa-learn, and leaves
-#    /etc/maia/spamassassin-source, which says which release this is.
+# 7. It points maia.conf's $sa_learn at /usr/local/bin/sa-learn, and a
+#    nightly /usr/bin/sa-update in root's crontab at /usr/local/bin's, and
+#    leaves /etc/maia/spamassassin-source, which says which release this is.
+#
+# On a host that has a release installed this way already, the same steps
+# install the pinned release over it when that is newer: there is no
+# package to remove then. An older pin leaves a newer release as it is.
+# The upgrade does both too, for a host that has Maia already
+# (upgrade/maia-upgrade.sh).
 #
 # If the build fails, nothing has changed and the system's package stays.
 # If the install fails after the package was removed, the package is
@@ -49,11 +57,15 @@
 
 . ./frontend/sa-pin.sh
 
-sa_marker=/etc/maia/spamassassin-source
-
-# sa_source_wanted: installer.tmpl asks for the pinned release
+# sa_source_wanted: installer.tmpl asks for the pinned release, or the host
+# has a release installed this way already and installer.tmpl says nothing
+# of it: it stays one, and moves to the pinned release when that is newer
 sa_source_wanted() {
-  [ "$(tmpl SPAMASSASSIN)" = source ]
+  case "$(tmpl SPAMASSASSIN)" in
+  source) return 0 ;;
+  '') sa_source_here ;;
+  *) return 1 ;;
+  esac
 }
 
 # sa_confdir: the folder of SpamAssassin's settings on this system
@@ -69,10 +81,6 @@ sa_confdir() {
   fi
 }
 
-# sa_perl_version: the version of the SpamAssassin Perl finds, and where
-sa_perl_version() {
-  perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}, "\n"' 2>/dev/null
-}
 
 # sa_package_installed: the system's package of SpamAssassin is installed
 sa_package_installed() {
@@ -192,12 +200,8 @@ sa_source_install() {
   _conf=$(sa_confdir)
   stage "Installing SpamAssassin $_ver from its own release"
 
-  case "$(tmpl SPAMASSASSIN)" in
-  source) ;;
-  *) fail "installer.tmpl: SPAMASSASSIN=source is what asks for this"; return 1 ;;
-  esac
   if ! sa_source_offered; then
-    fail "installer.tmpl: SPAMASSASSIN=source is for $(sa_pin SYSTEMS), and this is $(sa_system)"
+    fail "SpamAssassin from its own release is for $(sa_pin SYSTEMS), and this is $(sa_system)"
     return 1
   fi
   if [ -z "$_ver" ] || [ -z "$(sa_pin SHA256)" ] || [ -z "$_rules" ] || [ -z "$(sa_pin RULES_SHA256)" ]; then
@@ -208,11 +212,18 @@ sa_source_install() {
     command -v "$_need" >/dev/null 2>&1 || { fail "$_need is needed to build SpamAssassin, and is not installed"; return 1; }
   done
 
-  # here already, and no package beside it
-  if [ "$(sa_perl_version | cut -d ' ' -f 1)" = "$_ver" ] && ! sa_package_installed \
-      && [ -x /usr/local/bin/spamassassin ]; then
-    ok "SpamAssassin $_ver is installed from its own release already"
-    return 0
+  # here already, and no package beside it; or a newer release is: the
+  # pin of an older source tree does not take a host back
+  _have=$(sa_perl_version | cut -d ' ' -f 1)
+  if sa_source_here && ! sa_package_installed && [ -x /usr/local/bin/spamassassin ]; then
+    if [ "$_have" = "$_ver" ]; then
+      ok "SpamAssassin $_ver is installed from its own release already"
+      return 0
+    elif ! sa_older "$_have" "$_ver"; then
+      ok "SpamAssassin $_have is installed from its own release, which is newer than this source tree's $_ver: left as it is"
+      return 0
+    fi
+    echo "SpamAssassin $_have, installed from its own release, moves to $_ver."
   fi
 
   _others=$(sa_package_needed_by)
@@ -297,8 +308,12 @@ sa_source_install() {
     warn "the rules released with SpamAssassin $_ver could not be installed:"
     tail -n 5 "$_work/rules.log" | sed 's/^/  /'
   fi
-  quietly_ok=0 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" /usr/local/bin/sa-update \
-    || warn "sa-update could not fetch the current rules now: the nightly job tries again"
+  # (sa-update's status is 1 when there are no newer rules than the host has)
+  quietly_ok=0 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" /usr/local/bin/sa-update
+  case $? in
+  0 | 1) ;;
+  *) warn "sa-update could not fetch the current rules now: the nightly job tries again" ;;
+  esac
   if ! /usr/local/bin/spamassassin --lint >"$_work/lint.log" 2>&1; then
     warn "spamassassin --lint has something to say about the settings in $_conf:"
     head -n 10 "$_work/lint.log" | sed 's/^/  /'
@@ -311,6 +326,17 @@ sa_source_install() {
     grep -q '^\$sa_learn = ' "$_mc" \
       && sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '/usr/local/bin/sa-learn';|" "$_mc"
   done
+
+  # root's crontab: a nightly sa-update set up while the system's package
+  # was here names /usr/bin/sa-update, which went with the package
+  if crontab -u root -l 2>/dev/null | grep -q '^[^#]*/usr/bin/sa-update'; then
+    if crontab -u root -l 2>/dev/null | sed '/^[^#]/s|/usr/bin/sa-update|/usr/local/bin/sa-update|g' >"$_work/crontab" \
+        && crontab -u root "$_work/crontab"; then
+      ok "root's crontab runs /usr/local/bin/sa-update each night now"
+    else
+      warn "root's crontab still runs /usr/bin/sa-update, which is gone: change it to /usr/local/bin/sa-update"
+    fi
+  fi
 
   mkdir -p "$(dirname "$sa_marker")"
   {

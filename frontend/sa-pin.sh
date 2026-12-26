@@ -10,7 +10,12 @@
 # system's package. Everywhere else the system's package keeps up, and is
 # what is installed.
 
-sa_pin_file=./files/spamassassin.pin
+# (MAIA_SPAMASSASSIN_PIN: another pin, in the same form, for a site that
+# moves to a release ahead of this source tree, and for the tests)
+sa_pin_file=${MAIA_SPAMASSASSIN_PIN:-./files/spamassassin.pin}
+
+# the installer's record of a release it installed, on the host
+sa_marker=/etc/maia/spamassassin-source
 
 # sa_pin NAME: the value of NAME in the pin; nothing when it has none
 sa_pin() {
@@ -69,4 +74,27 @@ sa_package_needed_by() {
     rpm -q --whatrequires spamassassin 2>/dev/null | grep -v -e '^no package requires' -e '^spamassassin-'
   fi
   return 0
+}
+
+# sa_perl_version: the version of the SpamAssassin Perl finds, and where
+sa_perl_version() {
+  perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}, "\n"' 2>/dev/null
+}
+
+# sa_source_here: SpamAssassin on this host is a release the installer
+# installed, under /usr/local, in the package's place (its record says so,
+# and that is where Perl finds it)
+sa_source_here() {
+  [ -f "$sa_marker" ] || return 1
+  case "$(sa_perl_version | cut -d ' ' -f 2)" in
+  /usr/local/*) return 0 ;;
+  esac
+  return 1
+}
+
+# sa_older HAVE THAN: release HAVE is older than release THAN (also when
+# HAVE is not known)
+sa_older() {
+  [ -n "$1" ] || return 0
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
 }
