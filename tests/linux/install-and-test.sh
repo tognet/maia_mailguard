@@ -39,6 +39,10 @@ set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
 delivery=${MAIA_TEST_DELIVERY:-none}
+# With MAIA_TEST_SA=source, installer.tmpl asks for SpamAssassin from its own
+# release (SPAMASSASSIN=source, files/spamassassin.pin) in place of the
+# system's package, which is what an unattended install gets without it
+sa_mode=${MAIA_TEST_SA:-package}
 daemon_user=${MAIA_TEST_USER:-maia}
 maiad_tmp=${MAIA_TEST_TMP:-/var/lib/maia/tmp}
 
@@ -251,6 +255,7 @@ DB_INSTALL
 TMPL
         delivery_lines
     fi
+    [ "$sa_mode" = source ] && echo "SPAMASSASSIN=source" >>installer.tmpl
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
@@ -398,6 +403,73 @@ ps -e -o user:12,args | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ariadbd' -e '[m]ys
 note "PHP"
 php -m 2>/dev/null | grep -i -x mcrypt >/dev/null && echo "PHP's command line has the mcrypt extension" \
     || echo "PHP's command line has no mcrypt extension (configtest.php below says what the web interface uses)"
+
+# SpamAssassin: the system's package, as an unattended install leaves it; or
+# the release files/spamassassin.pin names, in its place (MAIA_TEST_SA=source)
+note "SpamAssassin"
+sa_pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+sa_has=$(perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}' 2>/dev/null)
+if command -v dpkg-query >/dev/null 2>&1; then
+    sa_pkg=$(dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^install ok installed')
+    sa_conf=/etc/spamassassin
+elif command -v rpm >/dev/null 2>&1; then
+    sa_pkg=$(rpm -q spamassassin 2>/dev/null | grep -c '^spamassassin-[0-9]')
+    sa_conf=/etc/mail/spamassassin
+else
+    sa_pkg=$(pacman -Q spamassassin 2>/dev/null | grep -c '^spamassassin ')
+    sa_conf=/etc/mail/spamassassin
+fi
+echo "SpamAssassin $sa_has; the system's package installed: $sa_pkg"
+if [ "$sa_mode" = source ]; then
+    case "$sa_has" in
+    "$sa_pinned /usr/local/"*) ok "SpamAssassin is the pinned release, $sa_pinned, under /usr/local" ;;
+    *) fail "SpamAssassin is not the pinned release ($sa_pinned) under /usr/local: $sa_has" ;;
+    esac
+    [ "$sa_pkg" = 0 ] && [ ! -e /usr/bin/spamassassin ] && [ ! -e /usr/bin/sa-update ] \
+        && ok "the system's package of SpamAssassin is removed" \
+        || fail "the system's package of SpamAssassin is still here"
+    grep -q 'downloaded Mail-SpamAssassin-.*tar.gz from https://[a-z.]*apache.org/.*its checksum is the pinned one' /tmp/install.log \
+        && ok "the release came from Apache's own site, with the pinned checksum" \
+        || fail "the install log does not show the release downloaded from Apache with the pinned checksum"
+    # (the settings folder is the system's, with the settings files the
+    # release adds: v403.pre loads the handler that reads HTML mail)
+    [ -f "$sa_conf/local.cf" ] && [ -f "$sa_conf/init.pre" ] && [ -f "$sa_conf/v403.pre" ] \
+        && [ -f /etc/mail/spamassassin/local.cf ] \
+        && ok "its settings are in $sa_conf, with the release's own v403.pre" \
+        || { fail "SpamAssassin's settings folder is not as expected:"; ls -la "$sa_conf" /etc/mail 2>&1 | head -n 30; }
+    /usr/local/bin/spamassassin -D --lint 2>&1 | grep -q 'registered Mail::SpamAssassin::Handler::HTML' \
+        && ok "the handler that reads HTML mail is loaded" || fail "the HTML handler is not loaded"
+    if /usr/local/bin/spamassassin --lint >/tmp/sa-lint.log 2>&1; then
+        ok "spamassassin --lint has nothing to say"
+    else
+        fail "spamassassin --lint:"; head -n 15 /tmp/sa-lint.log
+    fi
+    ls -d /var/lib/spamassassin/4.*/updates_spamassassin_org >/dev/null 2>&1 \
+        && ok "its rules are in /var/lib/spamassassin" || { fail "no rules in /var/lib/spamassassin:"; ls -la /var/lib/spamassassin 2>&1; }
+    grep -q "^\$sa_learn = '/usr/local/bin/sa-learn';" /etc/maia/maia.conf 2>/dev/null \
+        && ok "maia.conf's \$sa_learn is /usr/local/bin/sa-learn" || fail "maia.conf's \$sa_learn is not /usr/local/bin/sa-learn"
+    grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
+        && ok "/etc/maia/spamassassin-source says which release it is" || fail "/etc/maia/spamassassin-source is missing or wrong"
+    if command -v crontab >/dev/null 2>&1; then
+        crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
+            && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
+    fi
+    # (the Perl modules the package needed stay, though nothing holds them)
+    if command -v apt-get >/dev/null 2>&1; then
+        _gone=$(apt-get -s autoremove 2>/dev/null | grep '^Remv ' | grep -i -e 'perl' | head -n 5)
+    else
+        _gone=$(dnf -q --assumeno autoremove 2>&1 | grep -i '^ *perl-' | head -n 5)
+    fi
+    [ -z "$_gone" ] && ok "a clean-up of unused packages would take none of the Perl modules" \
+        || { fail "a clean-up of unused packages would take Perl modules:"; echo "$_gone"; }
+else
+    case "$sa_has" in
+    *" /usr/local/"*) fail "SpamAssassin is under /usr/local, though installer.tmpl did not ask for it: $sa_has" ;;
+    *) [ "$sa_pkg" = 1 ] && [ ! -e /etc/maia/spamassassin-source ] \
+        && ok "SpamAssassin is the system's package: an unattended install does not replace it unasked" \
+        || fail "SpamAssassin is not the system's package: $sa_has" ;;
+    esac
+fi
 
 note "configtest.pl"
 su -s /bin/sh "$daemon_user" -c /var/lib/maia/scripts/configtest.pl >/tmp/configtest.log 2>&1
@@ -997,6 +1069,25 @@ if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+# the way back from SpamAssassin's own release to the system's package,
+# last: what is tested above is the release
+if [ "$sa_mode" = source ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the system's package of SpamAssassin again (linux/scripts/spamassassin-package-back.sh)"
+    grep -v '^#' /etc/maia/spamassassin-source
+    systemctl stop maiad 2>/dev/null
+    if sh linux/scripts/spamassassin-package-back.sh >/tmp/sa-back.log 2>&1; then
+        ok "it ran to its end"
+    else
+        fail "it stopped with status $?"
+    fi
+    sed 's/^/  /' /tmp/sa-back.log
+    sh tests/linux/spamassassin-package-back-test.sh /tmp/sa-back.log || fail "the way back to the package, above"
+    systemctl start maiad
+    for _ in $(seq 1 60); do (exec 3<>/dev/tcp/127.0.0.1/10024) 2>/dev/null && break; sleep 1; done
+    (exec 3<>/dev/tcp/127.0.0.1/10024) 2>/dev/null && ok "maiad starts with the package's SpamAssassin, and answers" \
+        || { fail "maiad does not answer with the package's SpamAssassin:"; journalctl --no-pager -q -u maiad -n 30 | cut -c1-200; }
 fi
 
 if [ "$failures" -gt 0 ]; then

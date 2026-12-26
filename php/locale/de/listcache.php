@@ -80,7 +80,7 @@
     $lang['text_toggle'] = 'Umschalten';
     $lang['button_ham']    = 'Kein-Spam';
     $lang['button_spam']   = 'Spam';
-    $lang['button_delete'] = 'Unbestimmt';
+    $lang['button_delete'] = 'Löschen';
     $lang['button_resend'] = 'Erneut zustellen';
 
     $lang['text_messages_confirmed'] = "%d E-Mails wurden als Spam bestätigt";
@@ -98,11 +98,13 @@
     $lang['button_deliver'] = "Release";
     $lang['button_confirm_items'] = 'Bestätige den Status dieser E-Mails';   // no number in it yet: this language's own wording of the button
 
-    // Not translated yet
-    $lang['button_ns_delete'] = 'Not sure - Delete';
-    $lang['button_report']   = 'Report';
-    $lang['button_report_spam']   = 'Report Spam';
-    $lang['button_rescue']   = 'Rescue Message';
+    // The buttons for one list or one mail
+    $lang['button_ns_delete'] = 'Unbestimmt - Löschen';
+    $lang['button_confirm_ham'] = 'Kein-Spam bestätigen';
+    $lang['button_confirm_spam'] = 'Spam bestätigen';
+    $lang['button_report'] = 'Melden';
+    $lang['button_report_spam'] = 'Spam melden';
+    $lang['button_rescue'] = 'E-Mail wiederherstellen';
 
     // Personalized filter training, after confirming a list in the
     // redesigned themes (a Bayes database for each account)

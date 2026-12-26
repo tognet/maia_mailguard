@@ -99,5 +99,7 @@
     $lang['link_whitelist'] = 'Always allow sender';
     $lang['link_toggle_header'] = "Full Headers";
     $lang['text_smtp_sender'] = "SMTP sender";
+    $lang['link_toggle_smtp_sender'] = "Toggle SMTP sender";
+    $lang['link_resend'] = "Lever opnieuw af";
 
 ?>

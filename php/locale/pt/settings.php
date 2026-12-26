@@ -148,10 +148,14 @@
     $lang['tab_addresses'] = $lang['header_addresses'];
     $lang['tab_misc_settings'] = $lang['header_miscellaneous'];
     $lang['tab_change_login'] = $lang['header_login_info'];
+    $lang['tab_grant_admin'] = "Adicionar Administrador";
+    $lang['tab_revoke_admin'] = "Administradores do Domínio";
+
+    // As on the administrator's page of a user.
+    $lang['header_add_email'] = "Adicionar Novo Endereço/Alias de Email";
 
     // Not translated yet.
     $lang['button_transport'] = "Set SMTP Transport";
-    $lang['header_add_email'] = "Add New Email Address/Alias";
     $lang['header_transport'] = "Set SMTP Transport Host";
     $lang['tab_domain_settings'] = "Thresholds";
     $lang['tab_transport'] = "Domain Transport";

@@ -110,6 +110,7 @@ sub delete_mail_item($$$);
 sub disconnect_from_database($$$);
 sub do_exit($);
 sub do_learn($$$$$);
+sub sa_learn_warning($);
 sub do_report($$$$$);
 sub dump_settings();
 sub dump_warnings($);
@@ -1154,6 +1155,7 @@ sub learn_for_account($$$$$$) {
 			$pms->finish();
 		}
 		if (!$ignore) {
+			local $SIG{__WARN__} = \&sa_learn_warning;
 			$learned = $plugin->learn_message({ isspam => ($isspam ? 1 : 0),
 			                                    msg => $mail_obj, id => undef });
 		}
@@ -1205,6 +1207,21 @@ sub prepare_message($$$) {
 }
 
 
+# Handles Perl's warnings while SpamAssassin learns a message: all are given
+# as always but one. SpamAssassin 4.0.3's TxRep plugin, when a message is
+# learned as the opposite of what it was learned as before, records its
+# result under the name of the rule being run, and while learning there is
+# none. The message is learned as it should be, but Perl warns of an
+# uninitialized $rule a dozen times for each, which cron would mail. (4.0.2
+# and older give the name themselves and do not warn.)
+sub sa_learn_warning($) {
+	my ($text) = @_;
+
+	return if $text =~ m{^Use of uninitialized value \$rule in .* at \S*Mail/SpamAssassin/(?:PerMsgStatus|Conf)\.pm line \d+};
+	warn $text;
+}
+
+
 # Train the Bayes engine explicitly with the contents of
 # a single e-mail, forcing it to recognize the mail as
 # spam or ham.
@@ -1226,6 +1243,7 @@ sub do_learn($$$$$) {
        set_bayes_user($wid, $sa, $bayes_site_user) if $per_user_bayes;
        my $mail_obj = prepare_message($wid, $timer, $msg);
 	   fatal($wid, "Failed to prepare message") if (!$mail_obj);
+       local $SIG{__WARN__} = \&sa_learn_warning;
        $learner = $sa->learn($mail_obj, undef, $isspam, 0);
        $learned = $learner->did_learn();
        $learner->finish();

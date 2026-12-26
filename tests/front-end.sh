@@ -616,4 +616,81 @@ if [ -n "$python" ]; then
 fi
 cd "$work" || exit 2
 
+# 17. SpamAssassin from its own release (frontend/sa-pin.sh, the question in
+#     questions.sh, and sa_tmpl_check in linux/scripts/spamassassin-source.sh).
+#     The pin is one of the test's own, in this folder: without one, as in
+#     the tests above, nothing is asked.
+cp_pin() { mkdir -p files && sed "s/^SYSTEMS=.*/SYSTEMS=$1/" "$tree/files/spamassassin.pin" >files/spamassassin.pin; }
+here=$(. ./frontend/sa-pin.sh; sa_system)
+pinned=$(sed -n 's/^VERSION=//p' "$tree/files/spamassassin.pin")
+case "$(sed -n 's/^SHA256=//p' "$tree/files/spamassassin.pin"):$(sed -n 's/^RULES_SHA256=//p' "$tree/files/spamassassin.pin")" in
+????????????????????????????????????????????????????????????????:????????????????????????????????????????????????????????????????)
+    [ -n "$pinned" ] && ok "files/spamassassin.pin names a release ($pinned) and two SHA-256 checksums" \
+        || fail "files/spamassassin.pin names no release" ;;
+*) fail "files/spamassassin.pin does not have two SHA-256 checksums" ;;
+esac
+# (a system the pin does not name: nothing is asked, and no line is written)
+cp_pin "no-such-system-1"
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+[ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && ! grep -q '^SPAMASSASSIN=' installer.tmpl && ! shown "from its own release" \
+    && ok "a system the pin does not name: SpamAssassin is not asked about" \
+    || { fail "SpamAssassin was asked about on a system the pin does not name (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+# (which of two releases is the older one)
+( . ./frontend/sa-pin.sh
+  sa_older 4.0.1 4.0.3 && sa_older 3.4.6 4.0.3 && sa_older 4.0.3 4.0.10 && sa_older "" 4.0.3 \
+      && ! sa_older 4.0.3 4.0.3 && ! sa_older 4.0.10 4.0.3 && ! sa_older 4.1.0 4.0.3 ) \
+    && ok "sa_older: 4.0.1 and 3.4.6 are older than 4.0.3, 4.0.3 than 4.0.10, and an unknown one than any" \
+    || fail "sa_older does not tell which release is the older"
+if [ -z "$here" ]; then
+    echo "skip - the question about SpamAssassin: no /etc/os-release here to name this system by"
+elif [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
+    echo "skip - the question about SpamAssassin: another package here needs the system's package"
+elif ( . ./frontend/sa-pin.sh; sa_source_here ); then
+    echo "skip - the question about SpamAssassin: this host has a release from the installer already"
+    # (it stays one, unasked)
+    cp_pin "no-such-system-1 $here"
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && ! shown "Install SpamAssassin $pinned from its own release?" \
+        && shown "from its own release, as now" \
+        && ok "a host that has a release from the installer: not asked, and it stays one (SPAMASSASSIN=source)" \
+        || { fail "a host that has a release from the installer (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
+elif ( . ./frontend/sa-pin.sh; _p=$(sa_package_version); [ -n "$_p" ] && ! sa_older "$_p" "$pinned" ); then
+    echo "skip - the question about SpamAssassin: the system's package here is no older than the pin's release"
+else
+    cp_pin "no-such-system-1 $here"
+    # (yes as it comes)
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install SpamAssassin $pinned from its own release?" \
+        && shown "SpamAssassin: $pinned, from its own release" && shown "no longer cover SpamAssassin" \
+        && ok "a system the pin names: the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
+        || { fail "the question about SpamAssassin, answered with Enter (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nn\nyes\n'
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=package' && shown "SpamAssassin: the system's package" \
+        && ok "answered with no: SPAMASSASSIN=package" \
+        || { fail "the question about SpamAssassin, answered with no (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
+    # (the web interface alone, without the maintenance jobs: no SpamAssassin
+    # goes on that host)
+    answers '2\n2\n\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
+    [ "$status" = 0 ] && has 'PARTS=web' && ! grep -q '^SPAMASSASSIN=' installer.tmpl && ! shown "from its own release" \
+        && ok "the web interface alone: SpamAssassin is not asked about" \
+        || { fail "SpamAssassin was asked about for the web interface alone (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+    # installer.tmpl's line, as an unattended install has it
+    check() {
+        ( UNATTENDED=1; . ./linux/scripts/installer-lib.sh; . ./linux/scripts/spamassassin-source.sh; sa_tmpl_check ) >out 2>&1
+    }
+    echo "SPAMASSASSIN=source" >installer.tmpl
+    check && ok "SPAMASSASSIN=source is taken on a system the pin names" || { fail "SPAMASSASSIN=source was refused here:"; cat out; }
+    echo "SPAMASSASSIN=sauce" >installer.tmpl
+    check && fail "SPAMASSASSIN=sauce was taken" || ok "SPAMASSASSIN=sauce is refused"
+    : >installer.tmpl
+    check && ok "no SPAMASSASSIN line is fine: the system's package" || { fail "no SPAMASSASSIN line was refused:"; cat out; }
+    cp_pin "no-such-system-1"
+    echo "SPAMASSASSIN=source" >installer.tmpl
+    check && fail "SPAMASSASSIN=source was taken on a system the pin does not name" \
+        || ok "SPAMASSASSIN=source is refused on a system the pin does not name"
+    echo "SPAMASSASSIN=package" >installer.tmpl
+    check && ok "SPAMASSASSIN=package is taken anywhere" || { fail "SPAMASSASSIN=package was refused:"; cat out; }
+fi
+rm -rf files installer.tmpl
+
 exit $failed

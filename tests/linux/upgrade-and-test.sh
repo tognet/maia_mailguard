@@ -87,15 +87,26 @@ systemctl is-active -q maiad && ok "its maiad runs" || fail "its maiad does not 
 
 note "changes a site would make"
 echo "<!-- this site's own change -->" >>/var/lib/maia/templates/digest.tpl
-theme_file=themes/ocean_surf/templates/login.tpl
+# (one of the few files of the theme that the redesign still has)
+theme_file=themes/ocean_surf/name
 echo "<!-- this site's own change -->" >>"/var/www/html/maia/$theme_file"
 echo "# this site's own setting" >>/etc/maia/maia.conf
 echo "changed digest.tpl, $theme_file and maia.conf"
 # a theme of the site's own, which this version does not have either
 mkdir -p /var/www/html/maia/themes/site_theme/templates
-cp "/var/www/html/maia/$theme_file" /var/www/html/maia/themes/site_theme/templates/login.tpl
+cp "/var/www/html/maia/themes/ocean_surf/templates/login.tpl" /var/www/html/maia/themes/site_theme/templates/login.tpl
 echo "Site theme" >/var/www/html/maia/themes/site_theme/name
 echo "added a theme of its own, site_theme"
+echo '<?php // a page of the site' >"/var/www/html/maia/site-page.php"
+echo "added a page of its own, site-page.php"
+# files an earlier version had and this one has not (upgrade/old-files.sh): an
+# old page; and a template of each theme, which is taken out of this tree
+# here, as no version yet has dropped a file of a theme it still has
+echo '<?php // an old page' >"/var/www/html/maia/admin/dblib.php"
+old_tpl=templates/domainsettings.tpl
+rm -f "php/themes/ocean_surf/$old_tpl" "php/themes/desert_sand/$old_tpl"
+echo "<!-- this site's own change -->" >>"/var/www/html/maia/themes/ocean_surf/$old_tpl"
+echo "added admin/dblib.php, and changed ocean_surf's $old_tpl, which this version does not have"
 # the dgm theme, which the earlier version has and this one does not: the
 # upgrade moves it to the backup folder, as no one has changed or used it
 had_dgm=0
@@ -203,14 +214,27 @@ if [ "$had_dgm" = 1 ]; then
         && grep -q -x /var/www/html/maia/themes/dgm "$backup/moved.txt" \
         && ok "themes/dgm, which this version no longer has, is in the backup folder now, for rollback.sh" \
         || fail "themes/dgm is not moved to the backup folder"
-    grep -q 'are not part of this version' /tmp/upgrade.log \
-        && fail "the upgrade names files of the web interface as not part of this version" \
-        || ok "the upgrade names no file of the web interface as not part of this version"
 else
     echo "skip - the earlier version has no dgm theme"
 fi
 [ -f /var/www/html/maia/themes/site_theme/templates/login.tpl ] && [ ! -e "$backup/moved/var/www/html/maia/themes/site_theme" ] \
     && ok "the site's own theme, site_theme, stays where it is" || fail "the site's own theme, site_theme, was moved"
+[ ! -e "/var/www/html/maia/admin/dblib.php" ] && [ -f "$backup/moved/var/www/html/maia/admin/dblib.php" ] \
+    && grep -q -x "/var/www/html/maia/admin/dblib.php" "$backup/moved.txt" \
+    && ok "admin/dblib.php, a page this version no longer has, is in the backup folder now, for rollback.sh" \
+    || fail "admin/dblib.php is not moved to the backup folder"
+[ ! -e "/var/www/html/maia/themes/desert_sand/$old_tpl" ] && [ -f "$backup/moved/var/www/html/maia/themes/desert_sand/$old_tpl" ] \
+    && ok "so is desert_sand's $old_tpl, which was as Maia shipped it" \
+    || fail "desert_sand's $old_tpl is not moved to the backup folder"
+# listed_after TEXT: the files the end of the upgrade lists under TEXT
+listed_after() { sed -n "/$1/,\$p" /tmp/upgrade.log | sed 1d | sed '/^  /!q' | sed -n 's/^  //p' | tr '\n' ' '; }
+grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl" \
+    && [ "$(listed_after 'this version no longer has them:')" = "themes/ocean_surf/$old_tpl " ] \
+    && ok "ocean_surf's, which was changed, stays where it is, and is named" \
+    || fail "ocean_surf's changed $old_tpl is gone, or not named: $(listed_after 'this version no longer has them:')"
+[ -f "/var/www/html/maia/site-page.php" ] && [ "$(listed_after 'are not part of this version')" = "site-page.php " ] \
+    && ok "the site's own page stays, and is the one file named as not part of this version" \
+    || fail "the site's own page is gone, or is not the one file named as not part of this version: $(listed_after 'are not part of this version')"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
 # maiad's size limit, 1 MB on an install from before 1.0.6, is below
@@ -242,6 +266,19 @@ role_shown /tmp/upgrade-again.log cron 'in use\*' 'cron does not run them'
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
+
+# (SpamAssassin: docs/spamassassin-source.txt. The system's package stays
+# unless installer.tmpl asks: neither upgrade above had the line)
+sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^install ok installed'; }
+sa_perl() { perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}' 2>/dev/null; }
+if grep -q " $installer " <<SYSTEMS
+ $(sed -n 's/^SYSTEMS=//p' files/spamassassin.pin) 
+SYSTEMS
+then
+    [ "$(sa_pkg_here)" = 1 ] && [ ! -e /etc/maia/spamassassin-source ] \
+        && ok "SpamAssassin is still the system's package: an unattended upgrade does not replace it unasked" \
+        || fail "SpamAssassin is no longer the system's package, though installer.tmpl did not ask: $(sa_perl)"
+fi
 
 note "with the database server stopped, the upgrade says why it can not reach it"
 db_unit=
@@ -278,6 +315,11 @@ modes | cmp -s - /tmp/modes.before && ok "the configuration files have their own
     && ok "digest.tpl is as the site left it, without the .pkgnew" || fail "digest.tpl is not as the site left it"
 cmp -s "$old/linux/extras/maiad.service" /etc/systemd/system/maiad.service \
     && ok "maiad.service is the earlier version's again" || fail "maiad.service is not the earlier version's"
+[ "$(cat "/var/www/html/maia/admin/dblib.php" 2>/dev/null)" = '<?php // an old page' ] \
+    && cmp -s "$old/php/themes/desert_sand/$old_tpl" "/var/www/html/maia/themes/desert_sand/$old_tpl" \
+    && grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl" && [ -f "/var/www/html/maia/site-page.php" ] \
+    && ok "admin/dblib.php and desert_sand's $old_tpl are back, and the files that stayed are still there" \
+    || fail "admin/dblib.php or a $old_tpl is not back as it was"
 if [ "$had_dgm" = 1 ]; then
     cmp -s "$old/php/themes/dgm/code/smarty.php" /var/www/html/maia/themes/dgm/code/smarty.php \
         && [ -d /var/www/html/maia/themes/dgm/compiled ] \
@@ -285,6 +327,136 @@ if [ "$had_dgm" = 1 ]; then
 fi
 for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
 systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+
+# SpamAssassin from its own release (docs/spamassassin-source.txt), on a
+# system files/spamassassin.pin names. The earlier version is back, with the
+# system's package: the upgrade is run once more with SPAMASSASSIN=source,
+# and an earlier release as its pin (tests/linux/spamassassin-older.pin,
+# from Apache's archive), then again with this version's pin, which has to
+# move the host on to its release without being asked.
+if grep -q " $installer " <<SYSTEMS
+ $(sed -n 's/^SYSTEMS=//p' files/spamassassin.pin) 
+SYSTEMS
+then
+    sa_pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+    sa_older=$(sed -n 's/^VERSION=//p' tests/linux/spamassassin-older.pin)
+    # a nightly sa-update as an earlier installer set it up, by its path
+    # (the earlier version's install may have left the host without cron)
+    command -v crontab >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y cron >/dev/null 2>&1
+    if command -v crontab >/dev/null 2>&1 && ! crontab -u root -l 2>/dev/null | grep -q sa-update; then
+        { crontab -u root -l 2>/dev/null; echo "3 3 * * *	/usr/bin/sa-update > /dev/null"; } | crontab -u root -
+    fi
+
+    note "a SPAMASSASSIN line that is neither source nor package stops the upgrade"
+    _before=$(backups)
+    printf 'UPGRADE\nUPGRADE_DB\nSPAMASSASSIN=newest\n' >installer.tmpl
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-bad.log 2>&1; then
+        fail "the upgrade ran to its end with SPAMASSASSIN=newest"
+    else
+        ok "the upgrade stops"
+    fi
+    grep 'SPAMASSASSIN' /tmp/upgrade-sa-bad.log | head -n 3
+    grep -q 'SPAMASSASSIN=newest, where it can be source or package' /tmp/upgrade-sa-bad.log \
+        && [ "$(backups)" = "$_before" ] && [ "$(sa_pkg_here)" = 1 ] \
+        && ok "it says what the line can be, and nothing was changed" || fail "it does not say so, or something was changed"
+
+    note "with SPAMASSASSIN=source, the upgrade installs SpamAssassin from its own release ($sa_older here, for the next upgrade to move on from)"
+    printf 'UPGRADE\nUPGRADE_DB\nSPAMASSASSIN=source\n' >installer.tmpl
+    if MAIA_SPAMASSASSIN_PIN=$new/tests/linux/spamassassin-older.pin MAIA_INSTALL_UNATTENDED=1 \
+            bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa.log 2>&1; then
+        ok "the upgrade ran to its end"
+    else
+        fail "the upgrade stopped with status $?"
+    fi
+    grep -n -i -e 'spamassassin' -e 'sa-update' -e 'sa_learn' /tmp/upgrade-sa.log | cut -c1-220 | head -n 40
+    grep -q "SpamAssassin $sa_older is installed from its own release, under /usr/local" /tmp/upgrade-sa.log \
+        && ok "it said beforehand that it would" || fail "it did not say beforehand what it would do with SpamAssassin"
+    grep -q "downloaded Mail-SpamAssassin-$sa_older.tar.gz from https://archive.apache.org/.*its checksum is the pinned one" /tmp/upgrade-sa.log \
+        && ok "the release came from Apache's archive, with the pin's checksum" \
+        || fail "the log does not show the release downloaded from Apache's archive"
+    echo "SpamAssassin $(sa_perl); the system's package installed: $(sa_pkg_here)"
+    case "$(sa_perl)" in
+    "$sa_older /usr/local/"*) ok "SpamAssassin is $sa_older, under /usr/local" ;;
+    *) fail "SpamAssassin is not $sa_older under /usr/local" ;;
+    esac
+    [ "$(sa_pkg_here)" = 0 ] && [ ! -e /usr/bin/sa-update ] && ok "the system's package of SpamAssassin is removed" \
+        || fail "the system's package of SpamAssassin is still here"
+    grep -q "^VERSION=$sa_older\$" /etc/maia/spamassassin-source 2>/dev/null \
+        && ok "/etc/maia/spamassassin-source says which release it is" || fail "/etc/maia/spamassassin-source is missing or wrong"
+    grep -q "^\$sa_learn = '/usr/local/bin/sa-learn';" /etc/maia/maia.conf \
+        && ok "maia.conf's \$sa_learn is /usr/local/bin/sa-learn" || fail "maia.conf's \$sa_learn: $(grep sa_learn /etc/maia/maia.conf)"
+    _kept=$(ls -d /var/backups/maia-upgrade-* | tail -n 1)/maia.conf.before-spamassassin
+    [ -f "$_kept" ] && grep -q "^\$sa_learn = '/usr/bin/sa-learn';" "$_kept" \
+        && ok "a copy of maia.conf as it was is in the backup folder" || fail "no copy of maia.conf as it was: $_kept"
+    if ! command -v crontab >/dev/null 2>&1; then
+        fail "no crontab here to check the nightly sa-update with"
+    else
+        crontab -u root -l 2>/dev/null | grep 'sa-update'
+        crontab -u root -l 2>/dev/null | grep -q '^[^#]*/usr/local/bin/sa-update' \
+            && ! crontab -u root -l 2>/dev/null | grep -q '^[^#]*/usr/bin/sa-update' \
+            && ok "root's nightly sa-update is /usr/local/bin's now" || fail "root's crontab does not run /usr/local/bin/sa-update"
+    fi
+    [ -f /etc/mail/spamassassin/local.cf ] && [ -f /etc/mail/spamassassin/clamav.cf ] \
+        && ok "the settings folder is where it was, with Maia's files in it" \
+        || { fail "the settings folder is not as expected:"; ls -la /etc/mail/spamassassin/ 2>&1 | head -n 20; }
+    sa_backup=$(ls -d /var/backups/maia-upgrade-* | tail -n 1)
+    [ -f "$sa_backup/spamassassin-package-back.sh" ] && ok "the backup folder has what rollback.sh needs for the way back" \
+        || fail "$sa_backup has no spamassassin-package-back.sh"
+    for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+    systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+    if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa.log; then
+        ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+    else
+        fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+    fi
+
+    note "the next upgrade moves it to this version's release, $sa_pinned, without a SPAMASSASSIN line"
+    printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-move.log 2>&1; then
+        ok "the upgrade ran to its end"
+    else
+        fail "the upgrade stopped with status $?"
+    fi
+    grep -n -i -e 'spamassassin' /tmp/upgrade-sa-move.log | cut -c1-220 | head -n 30
+    grep -q "moves from $sa_older to $sa_pinned" /tmp/upgrade-sa-move.log \
+        && grep -q "moved from $sa_older to $sa_pinned" /tmp/upgrade-sa-move.log \
+        && ok "it said it would move from $sa_older to $sa_pinned, and that it did" \
+        || fail "it did not say it moved SpamAssassin from $sa_older to $sa_pinned"
+    grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
+        && ok "/etc/maia/spamassassin-source says $sa_pinned" || fail "/etc/maia/spamassassin-source does not say $sa_pinned"
+    if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-move.log; then
+        ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+    else
+        fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+    fi
+
+    note "once more: SpamAssassin is left as it is"
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-again.log 2>&1; then
+        ok "the upgrade ran to its end"
+    else
+        fail "the upgrade stopped with status $?"
+    fi
+    grep -q 'nothing needed changing' /tmp/upgrade-sa-again.log && ! grep -q -i 'Installing SpamAssassin' /tmp/upgrade-sa-again.log \
+        && ok "nothing was changed" || { fail "the upgrade changed something:"; sed -n '/The upgrade is done/,$p' /tmp/upgrade-sa-again.log | head -n 20; }
+
+    note "the upgraded install, with SpamAssassin $sa_pinned from its own release, tested as a new one is"
+    cp /tmp/upgrade-sa-move.log /tmp/install.log
+    MAIA_TEST_INSTALLED=1 MAIA_TEST_SA=source bash tests/linux/install-and-test.sh "$installer" \
+        || fail "install-and-test.sh found problems, above"
+
+    # (of the upgrade that put the release in the package's place; the one
+    # after it only moved it on to a newer release)
+    note "rollback.sh puts the system's package of SpamAssassin back"
+    if sh "$sa_backup/rollback.sh" >/tmp/rollback-sa.log 2>&1; then
+        ok "rollback.sh ran to its end"
+    else
+        fail "rollback.sh stopped with status $?"
+    fi
+    sed 's/^/  /' /tmp/rollback-sa.log
+    sh tests/linux/spamassassin-package-back-test.sh /tmp/rollback-sa.log || fail "the way back to the package, above"
+    for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+    systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+fi
 
 echo
 if [ "$failures" -gt 0 ]; then

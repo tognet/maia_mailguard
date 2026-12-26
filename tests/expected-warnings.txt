@@ -31,6 +31,8 @@ arch	install	^shtool:echo:Warning: unable to determine terminal sequence for bol
 arch	install	^warning: [^ ]+ is up to date -- skipping$	pacman's note that --needed leaves a package that is installed already as it is
 
 # What the upgrade tests set up on purpose, and the upgrade explains
+*	upgrade	^warning: These theme files in [^ ]+ were changed here, and this version no longer has them:$	the upgrade tests change one first, and take it out of this version; the upgrade keeps the site's
+*	upgrade	^warning: These files in [^ ]+ are not part of this version; they were left there:$	the upgrade tests add a page of the site's own first; the upgrade leaves it
 *	upgrade	^warning: Kept as they are, with this version beside them as \.pkgnew:$	the upgrade tests change these files first, as a site would; the upgrade keeps the site's
 *	upgrade	^warning: (Postfix here takes messages of up to [0-9]+ bytes \(message_size_limit\),|maiad up to [0-9]+: those in between are bounced \(oversize_policy\)\.)$	the earlier version's limits (10 MB for Postfix, 1 MB for maiad), which the upgrade keeps and says how to match
 openbsd-*,netbsd-*	upgrade	^warning: (clamd's socket \(.*\) is in the _?clamav group, which maiad does not keep: it|runs in the _maia group alone\. It cannot reach clamd, and every message is|scanned by the backup scanner, clamscan, which is much slower\.)$	the upgrade tests set clamd's socket group as the installers before 1.0.6 did; the upgrade says how to fix it

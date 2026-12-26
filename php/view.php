@@ -227,6 +227,7 @@ if ($row && $contents !== false) {
 
     $smarty->assign("spamreport_rows", display_spam_report($id));
     $smarty->assign('sender_email', $sender_email);
+    $smarty->assign('headers', array());   // the raw view shows them in the message itself
     $smarty->assign("show_smtp_sender", true);
 
     // The score, and where it and the user's spam level fall on a

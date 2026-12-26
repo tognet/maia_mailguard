@@ -121,8 +121,8 @@
     $lang['text_spamtrap'] =  "Это учетная запись для почтовой ловушки?";
     $lang['text_auto_whitelist'] =  "Добавить отправителя спасенной почты в белый список?";
     $lang['text_items_per_page'] =  "Количество писем на одной странице?";
-    $lang['text_digest_interval'] = "Интервал просмотра электронной почты? (-1 для отключения, в минутах)";
-    $lang['text_domain_digest_interval'] = "Default Email Digest interval? (-1 для отключения, в минутах)";
+    $lang['text_digest_interval'] = "Интервал просмотра электронной почты? (0 для отключения, в часах)";
+    $lang['text_domain_digest_interval'] = "Default Email Digest interval? (0 для отключения, в часах)";
     $lang['text_new_login_name'] =  "Новое имя пользователя";
     $lang['text_new_password'] =  "Новый пароль";
     $lang['text_confirm_new_password'] =  "Подтверждение пароля";
@@ -150,10 +150,14 @@
     $lang['tab_addresses'] = $lang['header_addresses'];
     $lang['tab_misc_settings'] = $lang['header_miscellaneous'];
     $lang['tab_change_login'] = $lang['header_login_info'];
+    $lang['tab_grant_admin'] = "Добавить администратора";
+    $lang['tab_revoke_admin'] = "Администратор домена";
+
+    // As on the administrator's page of a user.
+    $lang['header_add_email'] = "Добавить почтовый адрес/Псевдоним";
 
     // Not translated yet.
     $lang['button_transport'] = "Set SMTP Transport";
-    $lang['header_add_email'] = "Add New Email Address/Alias";
     $lang['header_transport'] = "Set SMTP Transport Host";
     $lang['tab_domain_settings'] = "Thresholds";
     $lang['tab_transport'] = "Domain Transport";
