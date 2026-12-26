@@ -13872,6 +13872,12 @@ sub rspamd_compare_log($$) {
       defined $answer->{required} ? sprintf("%.2f",$answer->{required}) : 'x',
       $answer->{action}, $answer->{time},
       $answer->{skipped} ? ' skipped' : ''));
+    # SpamAssassin's rules for this item, each with its score, as it gave
+    # them: beside rspamd's symbols below, they let the two be compared rule
+    # by rule, and a combined score be worked out with some rules left out
+    my($tests) = $h->{spam_status};
+    do_log(2, sprintf('rspamd-compare: mail_id=%s sa-tests=%s', $id, $1))
+      if defined $tests && $tests =~ /^tests=(\S+)\z/;
   }
   do_log(2, sprintf("rspamd-compare: mail_id=%s symbols=%s", join(',',@ids),
     join(',', map { sprintf("%s(%.2f)", @$_) } @{$answer->{symbols}})));

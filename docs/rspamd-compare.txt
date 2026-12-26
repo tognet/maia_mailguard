@@ -98,10 +98,22 @@ be stored as several items, one for each group of recipients scanned
 together. There is then a line for each item, each with its own
 SpamAssassin score and the one answer rspamd gave for the message.
 
-At $log_level 2 a second line lists the symbols rspamd gave, highest score
-first:
+At $log_level 2 two more kinds of line list what each of the two found,
+rule by rule. For each item, SpamAssassin's rules with their scores, as
+SpamAssassin gave them:
+
+  rspamd-compare: mail_id=61 sa-tests=BAYES_99=3.5,SPF_FAIL=0.919,...
+
+and for the message, the symbols rspamd gave, highest score first (with
+several items for one message, their numbers are all on this line, with
+commas between them):
 
   rspamd-compare: mail_id=61 symbols=BAYES_SPAM(5.10),R_SPF_FAIL(1.00),...
+
+With both, the two can be compared rule by rule, and it can be worked out
+what a score made of both would have been with some rules left out of one
+or the other. There is no sa-tests line for an item SpamAssassin did not
+scan.
 
 When rspamd does not answer
 ---------------------------
