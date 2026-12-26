@@ -91,6 +91,7 @@
     sub get_single_value_from_db($$$);
     sub get_module_filepath($);
     sub maiad_layout_warnings($$);
+    sub spamassassin_copies();
 
     # name of this script
     my $script_name = "configtest";
@@ -373,6 +374,22 @@
             if (!@layout && -e '/usr/local/sbin/maiad');
     }
 
+    # SpamAssassin, installed more than once: maiad uses the one Perl finds
+    # first, and the programs of another (sa-update, sa-learn) use their own,
+    # so that rules are fetched for one and read by the other.  (The system's
+    # package beside a release the installer put in its place, or beside one
+    # from CPAN: docs/spamassassin-source.txt.)
+    {
+        my @copies = spamassassin_copies();
+        if (@copies > 1) {
+            my $used = shift(@copies);
+            printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "SpamAssassin",
+                   "WARNING : installed more than once: maiad uses $used, and there is " .
+                   join(" and ", @copies) . " too (docs/spamassassin-source.txt, " .
+                   "\"Installed twice\")");
+        }
+    }
+
     # sa-learn, which maiadbtool.pl --expire-bayes runs: the one $sa_learn in
     # maia.conf names, or else the one in PATH. (Arch keeps it in
     # /usr/bin/vendor_perl, not in /usr/bin.)
@@ -594,6 +611,34 @@
         }
 
         return @warnings;
+    }
+
+
+    # Returns each SpamAssassin Perl can find, as "VERSION (FOLDER)", the one
+    # it uses first.
+    sub spamassassin_copies() {
+        my (@copies, %seen);
+
+        foreach my $dir (@INC) {
+            next if ref($dir);
+            my $file = "$dir/Mail/SpamAssassin.pm";
+            my @st = stat($file) or next;
+            next if $seen{"$st[0]:$st[1]"}++;
+            my $version = "one";
+            if (open(my $fh, '<', $file)) {
+                while (my $line = <$fh>) {
+                    # (written as Perl writes its own: 4.000003 is 4.0.3)
+                    if ($line =~ /^\s*(?:our\s+)?\$VERSION\s*=\s*["']?(\d+)\.(\d{3})(\d{3})/) {
+                        $version = join(".", $1 + 0, $2 + 0, $3 + 0);
+                        last;
+                    }
+                }
+                close($fh);
+            }
+            push(@copies, "$version ($dir)");
+        }
+
+        return @copies;
     }
 
 

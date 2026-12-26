@@ -31,7 +31,21 @@
 # hand. maiad has to be restarted afterwards: it has the release's code
 # loaded (rollback.sh stops it first, and starts it at its end).
 
+#
+#   sh spamassassin-package-back.sh --release-aside FILE
+#
+# Only the first half of step 1: the release's files are put in the archive
+# FILE and removed, and no package is installed. The rules, the settings and
+# the record of the release stay. For spamassassin-source.sh, which then
+# installs another release, or FILE's again (tar -xPf FILE).
+
 marker=/etc/maia/spamassassin-source
+aside=
+if [ "${1:-}" = --release-aside ]; then
+  aside=${2:-}
+  [ -n "$aside" ] || { echo "error: --release-aside needs the name of an archive to make" >&2; exit 1; }
+  shift 2
+fi
 keep=${1:-/var/backups/maia-spamassassin-$(date +%Y%m%d-%H%M%S)}
 
 ok() { echo "ok: $*"; }
@@ -47,6 +61,7 @@ has=$(perl_has)
 case "$has" in
 *" /usr/local/"*) ;;
 *)
+  [ -n "$aside" ] && { fail "SpamAssassin here is not a release under /usr/local (${has:-none was found})"; exit 1; }
   ok "SpamAssassin here is not a release under /usr/local (${has:-none was found}): nothing to do"
   exit 0
   ;;
@@ -67,7 +82,7 @@ packages=${packages:-spamassassin}
 spamd=$(recorded SPAMD)
 
 work=$(mktemp -d /var/tmp/maia-spamassassin.XXXXXX) || exit 1
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "${work:?}"' EXIT
 trap 'exit 1' INT TERM HUP
 
 # the release's files (only ones under /usr/local are taken from its own
@@ -82,8 +97,10 @@ rules=/var/lib/spamassassin/$(echo "$version" | awk -F. '{ printf "%d.%03d%03d",
   while read -r p; do sed 's/ [a-z_]*=.*//' "$p"; echo "$p"; done <"$work/packlists"
   find /usr/local/share/spamassassin /usr/local/share/doc/spamassassin -type f 2>/dev/null
 } | grep '^/usr/local/' | sort -u >"$work/all"
-[ -d "$rules" ] && find "$rules" -type f >>"$work/all"
-echo "$marker" >>"$work/all"
+if [ -z "$aside" ]; then
+  [ -d "$rules" ] && find "$rules" -type f >>"$work/all"
+  echo "$marker" >>"$work/all"
+fi
 while read -r f; do
   if [ -f "$f" ] || [ -h "$f" ]; then echo "$f"; fi
 done <"$work/all" >"$work/files"
@@ -95,6 +112,19 @@ if ! tar -cPf "$work/release.tar" -T "$work/files" 2>"$work/tar.log"; then
   fail "SpamAssassin $version could not be kept aside: left as it is"
   sed 's/^/  | /' "$work/tar.log" | head -n 5
   exit 1
+fi
+
+# release_remove: the files listed, and the folders of its own they leave
+# empty
+release_remove() {
+  tr '\n' '\0' <"$work/files" | xargs -0 rm -f --
+  while read -r d; do rmdir "$d" 2>/dev/null; done <"$work/folders"
+}
+if [ -n "$aside" ]; then
+  cp "$work/release.tar" "$aside" || { fail "$aside could not be written: SpamAssassin $version is left as it is"; exit 1; }
+  release_remove
+  ok "SpamAssassin $version is removed from /usr/local; its files are in $aside"
+  exit 0
 fi
 
 # settings_aside: the vNNN.pre files that are not the package's, to $keep.
@@ -112,8 +142,7 @@ settings_aside() {
 
 : >"$work/moved"
 [ "$pm" = apt ] && settings_aside
-tr '\n' '\0' <"$work/files" | xargs -0 rm -f --
-while read -r d; do rmdir "$d" 2>/dev/null; done <"$work/folders"
+release_remove
 
 package_install() {
   if [ "$pm" = apt ]; then

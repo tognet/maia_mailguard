@@ -335,6 +335,11 @@ upgrade moves it to this version's release when that is the newer one.
 It is not offered where another installed package needs the system's
 package, nor for a part that is dormant.
 
+Where the system's package has come back beside the release, the upgrade
+offers to remove it again, and keeps SpamAssassin's settings and rules as
+it does; unattended, it only warns ("Installed twice" in
+spamassassin-source.txt).
+
 
 A web interface from before 1.05
 --------------------------------
@@ -718,7 +723,10 @@ shown, and "rescue" is typed (not y). Then, for what is ticked:
   packages that are installed are removed, and installed as on a new host,
   which puts the packages' own settings in their place. The install that
   follows sets them up as on a new host. A package that is not installed
-  is installed by the installer, if this host is to have it.
+  is installed by the installer, if this host is to have it. A
+  SpamAssassin that the installer put in the place of the system's package
+  is removed, and installed again from its own release (spamassassin-
+  source.txt).
 - The installer's cron jobs, Maia's maintenance jobs and sa-update: the
   lines between its markers are taken out of the crontabs that have them.
   Each crontab as it was is kept in the backup folder.
