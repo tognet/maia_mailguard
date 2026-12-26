@@ -79,13 +79,14 @@ service maiad onestatus >/dev/null 2>&1 && ok "its maiad runs" || fail "its maia
 
 note "changes a site would make"
 echo "<!-- this site's own change -->" >>"$templates/digest.tpl"
-theme_file=themes/ocean_surf/templates/login.tpl
+# (one of the few files of the theme that the redesign still has)
+theme_file=themes/ocean_surf/name
 echo "<!-- this site's own change -->" >>"$web/$theme_file"
 echo "# this site's own setting" >>"$conf/maia.conf"
 echo "changed digest.tpl, $theme_file and maia.conf"
 # a theme of the site's own, which this version does not have either
 mkdir -p "$web/themes/site_theme/templates"
-cp "$web/$theme_file" "$web/themes/site_theme/templates/login.tpl"
+cp "$web/themes/ocean_surf/templates/login.tpl" "$web/themes/site_theme/templates/login.tpl"
 echo "Site theme" >"$web/themes/site_theme/name"
 echo "added a theme of its own, site_theme"
 echo '<?php // a page of the site' >"$web/site-page.php"

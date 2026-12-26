@@ -87,13 +87,14 @@ systemctl is-active -q maiad && ok "its maiad runs" || fail "its maiad does not 
 
 note "changes a site would make"
 echo "<!-- this site's own change -->" >>/var/lib/maia/templates/digest.tpl
-theme_file=themes/ocean_surf/templates/login.tpl
+# (one of the few files of the theme that the redesign still has)
+theme_file=themes/ocean_surf/name
 echo "<!-- this site's own change -->" >>"/var/www/html/maia/$theme_file"
 echo "# this site's own setting" >>/etc/maia/maia.conf
 echo "changed digest.tpl, $theme_file and maia.conf"
 # a theme of the site's own, which this version does not have either
 mkdir -p /var/www/html/maia/themes/site_theme/templates
-cp "/var/www/html/maia/$theme_file" /var/www/html/maia/themes/site_theme/templates/login.tpl
+cp "/var/www/html/maia/themes/ocean_surf/templates/login.tpl" /var/www/html/maia/themes/site_theme/templates/login.tpl
 echo "Site theme" >/var/www/html/maia/themes/site_theme/name
 echo "added a theme of its own, site_theme"
 echo '<?php // a page of the site' >"/var/www/html/maia/site-page.php"
