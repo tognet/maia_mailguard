@@ -450,8 +450,10 @@ if [ "$sa_mode" = source ]; then
         && ok "maia.conf's \$sa_learn is /usr/local/bin/sa-learn" || fail "maia.conf's \$sa_learn is not /usr/local/bin/sa-learn"
     grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
         && ok "/etc/maia/spamassassin-source says which release it is" || fail "/etc/maia/spamassassin-source is missing or wrong"
-    crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
-        && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
+    if command -v crontab >/dev/null 2>&1; then
+        crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
+            && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
+    fi
     # (the Perl modules the package needed stay, though nothing holds them)
     if command -v apt-get >/dev/null 2>&1; then
         _gone=$(apt-get -s autoremove 2>/dev/null | grep '^Remv ' | grep -i -e 'perl' | head -n 5)
