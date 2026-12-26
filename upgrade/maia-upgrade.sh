@@ -718,8 +718,15 @@ done
 [ -f packages-unlocked.txt ] && while read -r p; do
     pkg info -e "\$p" && pkg lock -y "\$p"
 done <packages-unlocked.txt
+# SpamAssassin: the system's package again, if the upgrade put its own
+# release in its place (this needs the system's package archive)
+[ -f spamassassin-package-back.sh ] && { sh ./spamassassin-package-back.sh "\$(pwd)/spamassassin" || status=1; }
 $( [ "$OS" = linux ] && [ "$has_scanner" = 1 ] && echo 'systemctl daemon-reload' )
 $( rollback_start )
+if [ "\${status:-0}" != 0 ]; then
+    echo "put back what the upgrade replaced, but for SpamAssassin: see above"
+    exit 1
+fi
 echo "put back what the upgrade replaced"
 ROLLBACK
     chmod 700 "$backup/rollback.sh"
@@ -1392,7 +1399,10 @@ if [ "$sa_do" = switch ]; then
     echo "  - SpamAssassin $sa_to is installed from its own release, under /usr/local, in"
     echo "    place of the system's package${sa_from:+ ($sa_from)}, which is removed. maia.conf's"
     echo "    \$sa_learn and a nightly sa-update in root's crontab are pointed at it."
-    echo "    rollback.sh does not undo this."
+    echo "    rollback.sh installs the system's package again, and removes the release."
+    _spamd=$(sa_spamd_enabled | tr '\n' ' ' | sed 's/ $//')
+    [ -n "$_spamd" ] && echo "    spamd, which is set to start at boot here ($_spamd.service), goes with the" \
+        && echo "    package. Maia does not use it."
 elif [ "$sa_do" = move ]; then
     echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
 elif [ -n "$sa_needed" ] && { sa_older "$sa_from" "$sa_to" || [ "$(tmpl SPAMASSASSIN)" = source ]; }; then
@@ -1555,12 +1565,15 @@ fi
 # system's package is installed again. Either way the upgrade goes on.
 if [ -n "$sa_do" ]; then
     # (maia.conf's $sa_learn is set: a copy of the file as it was is kept,
-    # beside what rollback.sh puts back, not among it: rollback.sh leaves
-    # SpamAssassin as it is, and so the setting that goes with it)
+    # beside what rollback.sh puts back, not among it: rollback.sh sets
+    # $sa_learn back, and leaves what else changed in the file since)
     make_backup
     [ -f "$conf_dir/maia.conf" ] && cp -p "$conf_dir/maia.conf" "$backup/maia.conf.before-spamassassin"
+    sa_upgrading=1
     if sa_source_install; then
         sa_done=$sa_do
+        # (rollback.sh runs it, to have the system's package again)
+        [ "$sa_do" = switch ] && cp linux/scripts/spamassassin-package-back.sh "$backup/"
     else
         warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
     fi
@@ -1617,6 +1630,8 @@ if [ "$upgrade_db" = 1 ]; then
 fi
 
 [ "$from_legacy" = 1 ] && legacy_move
+# (its maia.conf is in this version's place only now)
+[ -n "$sa_done" ] && [ "$from_legacy" = 1 ] && sa_learn_set "$conf_dir/maia.conf"
 
 if [ "$old_web" = move ]; then
     make_backup
@@ -2182,9 +2197,10 @@ fi
 if [ "$sa_done" = switch ]; then
     echo "SpamAssassin is $sa_to now, installed from its own release under /usr/local; the"
     echo "system's package of it is removed. docs/spamassassin-source.txt says what that"
-    echo "changes for this host. rollback.sh does not put the package back."
+    echo "changes for this host. rollback.sh installs the package again."
 elif [ "$sa_done" = move ]; then
-    echo "SpamAssassin, installed from its own release, moved from $sa_from to $sa_to."
+    echo "SpamAssassin, installed from its own release, moved from $sa_from to $sa_to:"
+    echo "rollback.sh leaves it at $sa_to."
 elif [ -n "$sa_do" ]; then
     warn "SpamAssassin $sa_to could not be installed from its own release: it is as it was."
 fi

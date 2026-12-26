@@ -96,5 +96,13 @@ sa_source_here() {
 # HAVE is not known)
 sa_older() {
   [ -n "$1" ] || return 0
-  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
+  # (part by part, as numbers; sort -V is not everywhere: NetBSD has none)
+  echo "$1 $2" | awk '{
+    n = split($1, a, "."); m = split($2, b, ".")
+    for (i = 1; i <= n || i <= m; i++) {
+      if (a[i] + 0 < b[i] + 0) { older = 1; break }
+      if (a[i] + 0 > b[i] + 0) break
+    }
+    exit !older
+  }'
 }

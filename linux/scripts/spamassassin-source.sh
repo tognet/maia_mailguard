@@ -135,16 +135,40 @@ sa_keep_dependencies() {
   return 0
 }
 
+# sa_packages_here: the system's package, and those that are only parts of
+# it, that are installed, on one line
+sa_packages_here() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    for _p in spamassassin sa-compile spamd spamc; do
+      dpkg-query -W -f '${Status}\n' "$_p" 2>/dev/null | grep -q '^install ok installed' && echo "$_p"
+    done
+  elif sa_package_installed; then
+    echo spamassassin
+  fi | tr '\n' ' ' | sed 's/ $//'
+}
+
+# sa_spamd_enabled: SpamAssassin's own daemon, which Maia does not use, is
+# set to start at boot: its unit's name, or nothing
+sa_spamd_enabled() {
+  for _u in spamd spamassassin; do
+    systemctl -q is-enabled "$_u.service" 2>/dev/null && echo "$_u"
+  done
+  return 0
+}
+
+# sa_learn_set FILE: maia.conf's $sa_learn, the one maiadbtool.pl
+# --expire-bayes runs, is the release's
+sa_learn_set() {
+  [ -f "$1" ] && grep -q '^\$sa_learn = ' "$1" || return 0
+  sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '/usr/local/bin/sa-learn';|" "$1"
+}
+
 # sa_package_remove: the system's package removed, and those that are only
-# parts of it
+# parts of it ($_pkgs)
 sa_package_remove() {
   if command -v dpkg-query >/dev/null 2>&1; then
-    _rm=
-    for _p in spamassassin sa-compile spamd spamc; do
-      dpkg-query -W -f '${Status}\n' "$_p" 2>/dev/null | grep -q '^install ok installed' && _rm="$_rm $_p"
-    done
     # shellcheck disable=SC2086
-    [ -z "$_rm" ] || DEBIAN_FRONTEND=noninteractive apt-get remove -y $_rm
+    [ -z "$_pkgs" ] || DEBIAN_FRONTEND=noninteractive apt-get remove -y $_pkgs
   else
     dnf remove -y --noautoremove spamassassin
   fi
@@ -154,7 +178,8 @@ sa_package_remove() {
 # of the release that failed
 sa_package_back() {
   if command -v dpkg-query >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y spamassassin
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${_pkgs:-spamassassin}
   else
     dnf install -y spamassassin
   fi
@@ -267,6 +292,18 @@ sa_source_install() {
   # the system's package goes, and its settings stay
   mkdir "$_work/conf"
   [ -d "$_conf" ] && cp -a "$_conf/." "$_work/conf/"
+  # (what is removed is recorded with the release, for the way back,
+  # spamassassin-package-back.sh; a move to a newer release keeps the
+  # record. spamd only on a host that had Maia already: on a new one it is
+  # as the package has just set it up, and Maia does not use it)
+  _pkgs=$(sa_packages_here)
+  _spamd=
+  if [ -z "$_pkgs" ]; then
+    _pkgs=$(sed -n 's/^PACKAGES=//p' "$sa_marker" 2>/dev/null)
+    _spamd=$(sed -n 's/^SPAMD=//p' "$sa_marker" 2>/dev/null)
+  elif [ "${sa_upgrading:-0}" = 1 ]; then
+    _spamd=$(sa_spamd_enabled | tr '\n' ' ' | sed 's/ $//')
+  fi
   if sa_package_installed; then
     sa_keep_dependencies
     if ! sa_step "Removing the system's package of SpamAssassin" sa_package_remove; then
@@ -319,13 +356,10 @@ sa_source_install() {
     head -n 10 "$_work/lint.log" | sed 's/^/  /'
   fi
 
-  # maia.conf's $sa_learn: the one maiadbtool.pl --expire-bayes runs (the
-  # install's own maia.conf, before it is put in place; else the host's)
-  for _mc in ./maia.conf /etc/maia/maia.conf; do
-    [ -f "$_mc" ] || continue
-    grep -q '^\$sa_learn = ' "$_mc" \
-      && sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '/usr/local/bin/sa-learn';|" "$_mc"
-  done
+  # maia.conf's $sa_learn (the install's own maia.conf, before it is put in
+  # place; else the host's)
+  sa_learn_set ./maia.conf
+  sa_learn_set /etc/maia/maia.conf
 
   # root's crontab: a nightly sa-update set up while the system's package
   # was here names /usr/bin/sa-update, which went with the package
@@ -346,6 +380,11 @@ sa_source_install() {
     echo "# Mailguard's installer again installs the release that one has."
     echo "VERSION=$_ver"
     echo "INSTALLED=$(date +%Y-%m-%d)"
+    echo "# the system's packages that were removed for it, and spamd's unit if"
+    echo "# that was set to start at boot: spamassassin-package-back.sh installs"
+    echo "# them again"
+    echo "PACKAGES=$_pkgs"
+    echo "SPAMD=$_spamd"
   } >"$sa_marker"
   rm -rf "$_work"
   return 0

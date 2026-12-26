@@ -322,8 +322,13 @@ crontab at /usr/local/bin/sa-update; a copy of maia.conf as it was is in
 the backup folder, maia.conf.before-spamassassin. If the release cannot be
 downloaded or built, SpamAssassin is as it was, and the upgrade goes on.
 
-rollback.sh does not undo it: SpamAssassin stays the release, with
-maia.conf's $sa_learn as the upgrade set it.
+rollback.sh undoes it: it installs the system's package again, from the
+system's own package archive (the version it has then), removes the release
+from /usr/local, and sets maia.conf's $sa_learn and the nightly sa-update
+back. If the package cannot be installed, the release stays, and
+rollback.sh says so. It does not take a host back from a newer release to
+an older one: after an upgrade that only moved the release on, SpamAssassin
+stays the newer one.
 
 A host that has a release installed this way already is not asked: the
 upgrade moves it to this version's release when that is the newer one.
@@ -570,8 +575,9 @@ It also puts back a web interface from before 1.05 that the upgrade moved
 to the backup folder or upgraded (the old folder, or the old config.php),
 gives the configuration files it made mode 640, and maiad's work folder
 on FreeBSD, the owner and mode they had, and sets maiad to start at boot
-or not, as it was. The packages the upgrade
-installed stay.
+or not, as it was. Where the upgrade put SpamAssassin's own release in the
+place of the system's package, it installs the package again. The packages
+the upgrade installed stay.
 
 When the upgrade stops before it is done, once it has changed something
 (an error, or Ctrl-C), it writes rollback.sh too, and says so.
