@@ -438,6 +438,34 @@ then
     grep -q 'nothing needed changing' /tmp/upgrade-sa-again.log && ! grep -q -i 'Installing SpamAssassin' /tmp/upgrade-sa-again.log \
         && ok "nothing was changed" || { fail "the upgrade changed something:"; sed -n '/The upgrade is done/,$p' /tmp/upgrade-sa-again.log | head -n 20; }
 
+    # a host that has the same release, from an installer that did not add the
+    # pin's fix yet: its record names none
+    sa_patch=$(sed -n 's/^PATCH=//p' files/spamassassin.pin)
+    if [ -n "$sa_patch" ]; then
+        note "the same release without the pin's fix is installed again, with it"
+        sa_module=$(perl -MMail::SpamAssassin -e 'print $INC{"Mail/SpamAssassin.pm"} =~ s/\.pm$//r')/SQLBasedAddrList.pm
+        patch -R -s -d "$(dirname "$sa_module")" -p4 <"files/$sa_patch" && sed -i '/^PATCH=/d' /etc/maia/spamassassin-source \
+            || fail "the fix could not be taken out of $sa_module"
+        grep -q stored_msgcount "$sa_module" && fail "$sa_module still has the fix"
+        if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-fix.log 2>&1; then
+            ok "the upgrade ran to its end"
+        else
+            fail "the upgrade stopped with status $?"
+        fi
+        grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-sa-fix.log | cut -c1-220 | head -n 40
+        grep -q "SpamAssassin $sa_pinned, installed from its own release, is built and installed" /tmp/upgrade-sa-fix.log \
+            && grep -q "SpamAssassin $sa_pinned is installed again from its own release" /tmp/upgrade-sa-fix.log \
+            && ok "it said it would install it again, and that it did" || fail "it did not say it installed SpamAssassin again"
+        grep -q stored_msgcount "$sa_module" && grep -q "^PATCH=$sa_patch\$" /etc/maia/spamassassin-source \
+            && ok "SpamAssassin $sa_pinned has the fix now, and its record says so" || fail "SpamAssassin $sa_pinned is still without the fix"
+        if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-fix.log; then
+            ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+        else
+            fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+        fi
+        cp /tmp/upgrade-sa-fix.log /tmp/upgrade-sa-move.log
+    fi
+
     note "the upgraded install, with SpamAssassin $sa_pinned from its own release, tested as a new one is"
     cp /tmp/upgrade-sa-move.log /tmp/install.log
     MAIA_TEST_INSTALLED=1 MAIA_TEST_SA=source bash tests/linux/install-and-test.sh "$installer" \
