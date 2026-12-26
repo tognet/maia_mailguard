@@ -99,6 +99,17 @@ and its packages), as Postfix takes its place, and replaces
 Add your own locales back to it if you need them.
 
 
+SpamAssassin
+------------
+
+Ubuntu's package of SpamAssassin is behind SpamAssassin's releases. The
+install with questions offers to install the current release itself, from
+Apache's own download, under /usr/local, in place of the package; an
+unattended install does so with SPAMASSASSIN=source in installer.tmpl, and
+keeps the package without it. What that does and what it changes for the
+host is in spamassassin-source.txt.
+
+
 The services
 ------------
 

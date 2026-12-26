@@ -143,9 +143,11 @@
     // Links
     $lang['link_settings']               = "Zurück zu den Einstellungen";
 
+    // As on the administrator's page of a user.
+    $lang['header_add_email'] = "Neue E-Mail-Adresse/Alias hinzufügen";
+
     // Not translated yet.
     $lang['button_transport'] = "Set SMTP Transport";
-    $lang['header_add_email'] = "Add New Email Address/Alias";
     $lang['header_transport'] = "Set SMTP Transport Host";
     $lang['tab_transport'] = "Domain Transport";
     $lang['text_domain_digest_interval'] = "Default Email Digest interval? (0 to deactivate, in hours)";

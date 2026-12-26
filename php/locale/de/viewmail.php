@@ -100,7 +100,8 @@
     $lang['text_your_spam_level'] = "Your limit for spam is %s.";
     $lang['link_more_rules'] = "Show %d more rules";
 
-    // Not translated yet
-    $lang['text_smtp_sender'] = "SMTP sender";
+    // The mail viewer's other links, in this language's own words
+    $lang['text_smtp_sender'] = "SMTP-Absender";
+    $lang['link_resend'] = "Erneut zustellen";
 
 ?>
