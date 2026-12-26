@@ -256,6 +256,8 @@ TMPL
         delivery_lines
     fi
     [ "$sa_mode" = source ] && echo "SPAMASSASSIN=source" >>installer.tmpl
+    # (KAM's rules from the start, on one of the systems)
+    [ "$db_mode" = pgsql ] && echo "SA_CHANNELS=kam" >>installer.tmpl
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
@@ -1028,8 +1030,8 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         fail "the crontab of $daemon_user does not have Maia's jobs as the installer sets them up:"
         printf '%s\n' "$ct" | sed 's/^/  /'
     fi
-    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/sa-update > /dev/null && .*maiad' \
-        && ok "root's crontab runs sa-update each night, and restarts maiad when it fetched new rules" \
+    crontab -u root -l 2>/dev/null | grep -q -E '^3 3 \* \* \*[[:space:]]/[^ ]*/(maia-)?sa-update > /dev/null && .*maiad' \
+        && ok "root's crontab runs sa-update each night (maia-sa-update, where there are channels), and restarts maiad when it fetched new rules" \
         || { fail "root's crontab does not run sa-update:"; crontab -u root -l 2>&1 | sed 's/^/  /'; }
     grep -q "cron runs Maia's maintenance jobs, from the crontab of" /tmp/install.log \
         && grep -q 'installer put them in the crontab of' /tmp/install.log \
@@ -1093,6 +1095,19 @@ if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+# Channels of rules for SpamAssassin: KAM's own from its servers on two of
+# the systems, one of which has them from the install
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "channels of rules for SpamAssassin"
+    case "$installer:$db_mode:$sa_mode" in
+    *:pgsql:*) set -- real present ;;
+    rocky-10:*:source) set -- real ;;
+    *) set -- ;;
+    esac
+    sh tests/sa-channels-test.sh "$@"
+    failures=$((failures + $?))
 fi
 
 # the way back from SpamAssassin's own release to the system's package,

@@ -639,6 +639,13 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
+# Channels of rules for SpamAssassin: KAM's, from its own servers
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "channels of rules for SpamAssassin"
+    sh tests/sa-channels-test.sh real
+    failures=$((failures + $?))
+fi
+
 if [ "$failures" -gt 0 ]; then
     note "the logs' last lines"
     tail -n 30 /var/log/httpd/error_log 2>/dev/null | cut -c1-260
