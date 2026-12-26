@@ -28,7 +28,7 @@ use POSIX ();
 my $action = shift(@ARGV) || '';
 my ($conf_file, $sa_dir, $account) = ('maia.conf', '', '');
 GetOptions('conf=s' => \$conf_file, 'dir=s' => \$sa_dir, 'account=s' => \$account)
-    && $action =~ /^(?:setup|look|lines|start-over)$/ && $sa_dir ne '' && $account ne ''
+    && $action =~ /^(?:setup|look|lines|start-over|as-account)$/ && $sa_dir ne '' && $account ne ''
     or die "usage: sa-sql.pl setup|look|lines|start-over --dir DIR --account NAME [--conf maia.conf]\n";
 
 # read before local.cf (SpamAssassin reads a folder's files by name), so
@@ -54,32 +54,33 @@ if (!defined $uid) {
     exit 1;
 }
 
-# as_account CODE: what CODE returns, run in a process of its own as Maia's
-# account, which is what reads these settings later. Returns its lines, and
-# whether it came to its end.
+# as_account WHAT ARGS...: what %asked's WHAT returns, run by a new perl as
+# Maia's account, which is what reads these settings later. This file is given
+# to it on its standard input: the account may not be able to read the source
+# tree. Returns its lines, and why it did not come to its end, if so.
+my %asked;
 sub as_account {
-    my ($code) = @_;
+    my ($what, @args) = @_;
+    open(my $self, '<', $0) or die "$0: $!\n";
     pipe(my $r, my $w) or die "pipe: $!\n";
     my $pid = fork();
     defined $pid or die "fork: $!\n";
     if (!$pid) {
         close $r;
-        open(STDERR, '>&', $w); open(STDOUT, '>&', $w);
-        select((select($w), $| = 1)[0]);
-        my $done = eval {
+        open(STDIN, '<&', $self); open(STDERR, '>&', $w); open(STDOUT, '>&', $w);
+        eval {
             if ($> == 0) {
                 $( = $gid; $) = "$gid $gid"; $< = $uid; $> = $uid;
                 $> == $uid or die "could not run as $account\n";
             }
-            $ENV{HOME} = $home; chdir('/');
-            print {$w} map { "=$_\n" } $code->();
-            1;
+            $ENV{HOME} = $home; $ENV{USER} = $ENV{LOGNAME} = $account; chdir('/');
+            exec($^X, '-', 'as-account', '--conf', $conf_file, '--dir', $sa_dir, '--account', $account, $what, @args)
+                or die "$^X: $!\n";
         };
-        print {$w} '!' . one_line($@) . "\n" if !$done;
-        close $w;
-        POSIX::_exit($done ? 0 : 1);
+        print STDOUT '!' . one_line($@) . "\n";
+        POSIX::_exit(1);
     }
-    close $w;
+    close $w; close $self;
     my (@lines, @noise, $why);
     while (my $l = <$r>) {
         chomp $l;
@@ -88,8 +89,10 @@ sub as_account {
     close $r;
     waitpid($pid, 0);
     my $status = $?;
-    $why = $noise[-1] if $status && !defined $why;
-    return { lines => \@lines, noise => \@noise, why => $status ? one_line($why || "status $status") : undef };
+    if ($status && !defined $why) {
+        $why = ($status & 127) ? 'Perl crashed, with signal ' . ($status & 127) : $noise[-1] || 'status ' . ($status >> 8);
+    }
+    return { lines => \@lines, noise => \@noise, why => defined $why ? one_line($why) : undef };
 }
 
 # SpamAssassin, with the settings in $sa_dir, those in $more after them, and
@@ -195,6 +198,40 @@ if (version == 4.000001)
 endif
 CF
 
+# what as_account runs, as Maia's account:
+#
+# learn STORE DSN: a test message learned into Bayes, under the test's own
+# name; "learned", or else
+$asked{learn} = sub {
+    my ($store, $dsn) = @_;
+    # (under the test's own name from the start: the store takes it as it
+    # is opened. TxRep is not to learn the message too)
+    my $sa = spamassassin("bayes_sql_override_username $test_name\nuse_txrep 0\n");
+    my $c = $sa->{conf};
+    return 'other ' . ($c->{bayes_store_module} || 'files') if ($c->{bayes_store_module} || '') ne "Mail::SpamAssassin::BayesStore::$store"
+        || ($c->{bayes_sql_dsn} || '') ne $dsn;
+    return 'off' if !$c->{use_bayes};
+    my $text = "Received: from mail.example (mail.example [192.0.2.7]) by here.example; Fri, 01 Jan 2027 00:00:00 +0000\n"
+        . "From: test\@example.com\nTo: test\@example.net\nSubject: installer test " . time() . "\n"
+        . "Message-ID: <installer-" . time() . "-$$\@example.com>\nDate: Fri, 01 Jan 2027 00:00:00 +0000\n\n"
+        . "This message tests that SpamAssassin's Bayes data can be kept in the database.\n";
+    $sa->init_learner({ caller_will_untie => 1, wait_for_lock => 1, learn_to_journal => 0 });
+    my $mail = $sa->parse($text);
+    my $status = $sa->learn($mail, undef, 1, 0);
+    my $did = $status->did_learn;
+    $status->finish; $mail->finish;
+    $sa->finish_learner;
+    return $did ? 'learned' : 'refused';
+};
+# count DSN: the count test, with the settings that were written, and
+# SpamAssassin's version
+$asked{count} = sub {
+    my ($dsn) = @_;
+    my $c = spamassassin()->{conf};
+    return 'other' if !$c->{use_txrep} || ($c->{user_awl_dsn} || '') ne $dsn || ($c->{txrep_factory} || '') !~ /SQLBasedAddrList$/;
+    return (count_test($c), Mail::SpamAssassin::Version());
+};
+
 sub setup {
     our ($dsn, $username, $password);
     my $file = $conf_file =~ m{^\.?/} ? $conf_file : "./$conf_file";
@@ -291,26 +328,7 @@ bayes_auto_expire 0
 CF
 
     # Bayes: a message is learned under the test's own name, and is there
-    my $test = as_account(sub {
-        # (under the test's own name from the start: the store takes it as it
-        # is opened. TxRep is not to learn the message too)
-        my $sa = spamassassin("bayes_sql_override_username $test_name\nuse_txrep 0\n");
-        my $c = $sa->{conf};
-        return 'other ' . ($c->{bayes_store_module} || 'files') if ($c->{bayes_store_module} || '') ne "Mail::SpamAssassin::BayesStore::$store"
-            || ($c->{bayes_sql_dsn} || '') ne $dsn;
-        return 'off' if !$c->{use_bayes};
-        my $text = "Received: from mail.example (mail.example [192.0.2.7]) by here.example; Fri, 01 Jan 2027 00:00:00 +0000\n"
-            . "From: test\@example.com\nTo: test\@example.net\nSubject: installer test " . time() . "\n"
-            . "Message-ID: <installer-" . time() . "-$$\@example.com>\nDate: Fri, 01 Jan 2027 00:00:00 +0000\n\n"
-            . "This message tests that SpamAssassin's Bayes data can be kept in the database.\n";
-        $sa->init_learner({ caller_will_untie => 1, wait_for_lock => 1, learn_to_journal => 0 });
-        my $mail = $sa->parse($text);
-        my $status = $sa->learn($mail, undef, 1, 0);
-        my $did = $status->did_learn;
-        $status->finish; $mail->finish;
-        $sa->finish_learner;
-        return $did ? 'learned' : 'refused';
-    });
+    my $test = as_account('learn', $store, $dsn);
     my $answer = $test->{lines}[0] || '';
     my ($id, $spam) = $dbh->selectrow_array('SELECT id, spam_count FROM bayes_vars WHERE username = ?', undef, $test_name);
     if (defined $id) {
@@ -352,11 +370,7 @@ user_awl_sql_override_username $txrep_name
 
 ${count_lines}
 CF
-    $test = as_account(sub {
-        my $c = spamassassin()->{conf};
-        return 'other' if !$c->{use_txrep} || ($c->{user_awl_dsn} || '') ne $dsn || ($c->{txrep_factory} || '') !~ /SQLBasedAddrList$/;
-        return (count_test($c), Mail::SpamAssassin::Version());
-    });
+    $test = as_account('count', $dsn);
     $answer = $test->{lines}[0] || '';
     my $version = $test->{lines}[1] || '';
     if ($answer eq 'right') {
@@ -389,20 +403,17 @@ my $wrong = 'msgcount > 1 AND abs(totscore / msgcount) > 70 + 20 * ln(msgcount)'
 # a connection to it; "txrep=no" on a host that does not
 sub on_txrep {
     my ($code) = @_;
-    return as_account(sub {
-        my $c = spamassassin()->{conf};
-        return 'txrep=no' if !$c->{use_txrep} || !$c->{user_awl_dsn} || ($c->{txrep_factory} || '') !~ /SQLBasedAddrList$/
-            || ($c->{user_awl_sql_table} || '') !~ /^[\w.]+$/;
-        require DBI;
-        my $dbh = DBI->connect($c->{user_awl_dsn}, $c->{user_awl_sql_username}, $c->{user_awl_sql_password},
-                               { PrintError => 0, RaiseError => 0, AutoCommit => 1 });
-        return ('txrep=sql', 'why=' . one_line($DBI::errstr)) if !$dbh;
-        return ('txrep=sql', $code->($c, $dbh, $c->{user_awl_sql_table}));
-    });
+    my $c = spamassassin()->{conf};
+    return 'txrep=no' if !$c->{use_txrep} || !$c->{user_awl_dsn} || ($c->{txrep_factory} || '') !~ /SQLBasedAddrList$/
+        || ($c->{user_awl_sql_table} || '') !~ /^[\w.]+$/;
+    require DBI;
+    my $dbh = DBI->connect($c->{user_awl_dsn}, $c->{user_awl_sql_username}, $c->{user_awl_sql_password},
+                           { PrintError => 0, RaiseError => 0, AutoCommit => 1 });
+    return ('txrep=sql', 'why=' . one_line($DBI::errstr)) if !$dbh;
+    return ('txrep=sql', $code->($c, $dbh, $c->{user_awl_sql_table}));
 }
-
-sub look {
-    my $r = on_txrep(sub {
+$asked{look} = sub {
+    return on_txrep(sub {
         my ($c, $dbh, $table) = @_;
         my ($rows, $bad) = $dbh->selectrow_array("SELECT count(*), sum(CASE WHEN $wrong THEN 1 ELSE 0 END) FROM $table");
         my $now = count_test($c);
@@ -411,6 +422,23 @@ sub look {
         return ("table=$table", 'rows=' . ($rows || 0), 'wrong=' . ($bad || 0), "counts=$now", "with_lines=$with",
                 'version=' . Mail::SpamAssassin::Version());
     });
+};
+$asked{'counts'} = sub { return on_txrep(sub { return 'counts=' . count_test($_[0]) }) };
+$asked{'start-over'} = sub {
+    return on_txrep(sub {
+        my ($c, $dbh, $table) = @_;
+        my $copy = $table . '_before_' . POSIX::strftime('%Y%m%d_%H%M%S', localtime);
+        $dbh->do("CREATE TABLE $copy AS SELECT * FROM $table") or return 'why=' . one_line($dbh->errstr);
+        my ($had) = $dbh->selectrow_array("SELECT count(*) FROM $table");
+        my ($has) = $dbh->selectrow_array("SELECT count(*) FROM $copy");
+        return "why=the copy, $copy, is not whole ($has of $had records)" if !defined $has || $has < $had;
+        defined $dbh->do("DELETE FROM $table") or return 'why=' . one_line($dbh->errstr);
+        return ("copy=$copy", "rows=$has");
+    });
+};
+
+sub look {
+    my $r = as_account('look');
     if ($r->{why}) { print "txrep=unknown\nwhy=$r->{why}\n"; return 1 }
     print map { "$_\n" } @{ $r->{lines} };
     return 0;
@@ -422,7 +450,7 @@ sub lines {
 # this file before local.cf: a line of your own there has the last word.
 ${count_lines}
 CF
-    my $r = on_txrep(sub { my ($c) = @_; return 'counts=' . count_test($c) });
+    my $r = as_account('counts');
     if (grep { $_ eq 'counts=right' } @{ $r->{lines} }) {
         ok("SpamAssassin counts right in TxRep now ($lines_file)");
         return 0;
@@ -433,16 +461,7 @@ CF
 }
 
 sub start_over {
-    my $r = on_txrep(sub {
-        my ($c, $dbh, $table) = @_;
-        my $copy = $table . '_before_' . POSIX::strftime('%Y%m%d_%H%M%S', localtime);
-        $dbh->do("CREATE TABLE $copy AS SELECT * FROM $table") or return 'why=' . one_line($dbh->errstr);
-        my ($had) = $dbh->selectrow_array("SELECT count(*) FROM $table");
-        my ($has) = $dbh->selectrow_array("SELECT count(*) FROM $copy");
-        return "why=the copy, $copy, is not whole ($has of $had records)" if !defined $has || $has < $had;
-        defined $dbh->do("DELETE FROM $table") or return 'why=' . one_line($dbh->errstr);
-        return ("copy=$copy", "rows=$has");
-    });
+    my $r = as_account('start-over');
     my %got = map { split(/=/, $_, 2) } @{ $r->{lines} };
     if ($got{copy}) {
         ok("TxRep starts over: its $got{rows} records are kept in the database, in the table $got{copy}");
@@ -450,6 +469,14 @@ sub start_over {
     }
     warning("TxRep's records could not be started over: " . one_line($got{why} || $r->{why} || 'it did not say why'));
     return 1;
+}
+
+# as-account WHAT ARGS...: the new perl that as_account starts
+if ($action eq 'as-account') {
+    my ($what, @args) = @ARGV;
+    my $done = eval { print map { "=$_\n" } $asked{$what}->(@args); 1 };
+    print '!' . one_line($@) . "\n" if !$done;
+    exit($done ? 0 : 1);
 }
 
 my %do = (setup => \&setup, look => \&look, lines => \&lines, 'start-over' => \&start_over);
