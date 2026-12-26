@@ -20,6 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/rhel-9.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/rhel-9.sh"
+# SpamAssassin from its own release, in place of the system's package, on
+# a host that asks for it (SPAMASSASSIN=source in installer.tmpl)
+. "./${OS}/scripts/spamassassin-source.sh"
 
 stage "Maia Mailguard: the installer for RHEL 9"
 
@@ -46,6 +49,9 @@ export PATH
 # the questions, and their summary's yes, before anything is installed or
 # changed here: get the info, write params to file (frontend/questions.sh)
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (spamassassin-source.sh)
+sa_tmpl_check || exit 1
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
 # no setenforce)
@@ -100,6 +106,12 @@ firewall-cmd --reload
 # The Perl modules and SpamAssassin
 if wants_scripts; then
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, where installer.tmpl asks for it; if it cannot be
+# installed, the system's package stays (spamassassin-source.sh)
+if sa_source_wanted; then
+sa_source_install || needs_attention
+fi
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else
