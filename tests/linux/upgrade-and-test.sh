@@ -370,6 +370,9 @@ then
     [ -f /etc/mail/spamassassin/local.cf ] && [ -f /etc/mail/spamassassin/clamav.cf ] \
         && ok "the settings folder is where it was, with Maia's files in it" \
         || { fail "the settings folder is not as expected:"; ls -la /etc/mail/spamassassin/ 2>&1 | head -n 20; }
+    sa_backup=$(ls -d /var/backups/maia-upgrade-* | tail -n 1)
+    [ -f "$sa_backup/spamassassin-package-back.sh" ] && ok "the backup folder has what rollback.sh needs for the way back" \
+        || fail "$sa_backup has no spamassassin-package-back.sh"
     for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
     systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
     if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa.log; then
@@ -411,6 +414,19 @@ then
     cp /tmp/upgrade-sa-move.log /tmp/install.log
     MAIA_TEST_INSTALLED=1 MAIA_TEST_SA=source bash tests/linux/install-and-test.sh "$installer" \
         || fail "install-and-test.sh found problems, above"
+
+    # (of the upgrade that put the release in the package's place; the one
+    # after it only moved it on to a newer release)
+    note "rollback.sh puts the system's package of SpamAssassin back"
+    if sh "$sa_backup/rollback.sh" >/tmp/rollback-sa.log 2>&1; then
+        ok "rollback.sh ran to its end"
+    else
+        fail "rollback.sh stopped with status $?"
+    fi
+    sed 's/^/  /' /tmp/rollback-sa.log
+    sh tests/linux/spamassassin-package-back-test.sh /tmp/rollback-sa.log || fail "the way back to the package, above"
+    for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+    systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
 fi
 
 echo
