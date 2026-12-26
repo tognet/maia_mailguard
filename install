@@ -9,6 +9,8 @@
 #                        unattended install, the roles found on this host,
 #                        the maintenance jobs, and --rescue, which starts
 #                        over instead of upgrading what is installed here
+#   ./install --sa-add-channel=kam   more rules for SpamAssassin: on a host
+#                        that has Maia, it adds them and stops
 #   ./install -n         only says which installer that is
 #
 # The options are read in frontend/options.sh, for the installers too:
@@ -27,6 +29,13 @@ options_read "$@" || exit 2
 case "$opt_do" in
 help) options_help; exit 0 ;;
 show-roles | cron) options_do; exit $? ;;
+sa-channels)
+    # (on a host that has no Maia yet: an install, with them)
+    options_do
+    done=$?
+    [ "$opt_do" = install ] || exit "$done"
+    only_say=0
+    ;;
 which) only_say=1 ;;
 *) only_say=0 ;;
 esac

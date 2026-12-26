@@ -2009,6 +2009,10 @@ for _it in $rescue_items; do
             [ -f "$_from" ] || _from=$rescue_dir/moved/etc/spamassassin/$_f
             mkdir -p "$sa_dir" && cp -p "$_from" "$sa_dir/$_f" && _back="$_back $_f"
         done
+        # (and the channels of rules that were added: frontend/sa-channels.sh)
+        for _from in "$rescue_dir/moved$sa_dir/maia-channels" "$rescue_dir/moved/etc/spamassassin/maia-channels"; do
+            [ -d "$_from" ] && [ ! -e "$sa_dir/maia-channels" ] && cp -Rp "$_from" "$sa_dir/" && _back="$_back maia-channels"
+        done
         if [ -n "$_back" ]; then
             ok "SpamAssassin: Maia's own settings are there again, as Maia stays:$_back"
             rescue_note "Maia's own files among SpamAssassin's settings are in $sa_dir again:$_back"

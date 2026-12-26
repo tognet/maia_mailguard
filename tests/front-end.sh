@@ -616,6 +616,25 @@ if [ -n "$python" ]; then
 fi
 cd "$work" || exit 2
 
+# 16b. --sa-add-channel and --sa-remove-channel (frontend/options.sh)
+(
+    cd "$tree" || exit 9
+    . ./frontend/options.sh
+    options_read --sa-add-channel=kam && [ "$opt_do:$opt_channels_add" = "sa-channels: kam" ] || exit 1
+    options_read --sa-remove-channel=kam && [ "$opt_do:$opt_channels_remove" = "sa-channels: kam" ] || exit 2
+    options_read --sa-add-channel="$tree/files/sa-channels/kam.conf" && [ "$opt_do" = sa-channels ] || exit 3
+    options_read --sa-add-channel=nosuch 2>"$work/err" && exit 4
+    grep -q "takes kam, or a publisher's channel file" "$work/err" || exit 5
+    options_read --sa-add-channel= 2>/dev/null && exit 6
+    options_read --sa-add-channel=/no/such/file.conf 2>/dev/null && exit 7
+    options_read --sa-add-channel=kam --help && [ "$opt_do" = help ] || exit 8
+)
+status=$?
+[ "$status" = 0 ] && ok "--sa-add-channel takes a channel there is, or a file by its path, and no other; --sa-remove-channel takes a name" \
+    || fail "--sa-add-channel or --sa-remove-channel is not read as it should be (step $status)"
+options_channels=$(cd "$tree" && . ./frontend/options.sh && options_help | grep -c -e '--sa-add-channel=NAME' -e '--sa-remove-channel=NAME')
+[ "$options_channels" -ge 3 ] && ok "--help has both" || fail "--help does not have --sa-add-channel and --sa-remove-channel"
+
 # 17. SpamAssassin from its own release (frontend/sa-pin.sh, the question in
 #     questions.sh, and sa_tmpl_check in linux/scripts/spamassassin-source.sh).
 #     The pin is one of the test's own, in this folder: without one, as in

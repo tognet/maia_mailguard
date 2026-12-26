@@ -48,7 +48,8 @@ installer_modes
 # (frontend/options.sh; ./install --help lists them): read first, before
 # anything is shown. The settings among them are in the environment from
 # here on. --help, --show-roles and --cron are done here, and the installer
-# ends; -n is ./install's alone. --rescue is upgrade_if_installed's.
+# ends, and so are --sa-add-channel and --sa-remove-channel on a host that has
+# Maia; -n is ./install's alone. --rescue is upgrade_if_installed's.
 options_done=0
 installer_options() {
   . ./frontend/options.sh
@@ -62,6 +63,12 @@ installer_options() {
     exit 2
     ;;
   show-roles | cron) options_do; exit $? ;;
+  sa-channels)
+    # (on a host that has no Maia yet: an install, with them)
+    options_do
+    _done=$?
+    [ "$opt_do" = install ] || exit "$_done"
+    ;;
   esac
 }
 
@@ -429,6 +436,16 @@ tmpl_check() {
   ""|yes) ;;
   *) fail "installer.tmpl: DB_LOAD_TABLES=$_l, where it can only be yes"; _bad=1 ;;
   esac
+  # SA_CHANNELS: rules from channels that others publish (docs/sa-channels.txt)
+  for _c in $(tmpl SA_CHANNELS); do
+    case "$_c" in
+    */*) [ -f "$_c" ] && continue ;;
+    *) [ -f "files/sa-channels/$_c.conf" ] && continue ;;
+    esac
+    fail "installer.tmpl: SA_CHANNELS has $_c, which is neither a channel this version knows"
+    fail "($(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//')) nor a channel file that is there, by its full path"
+    _bad=1
+  done
   _dbbad=$_bad
   delivery_check || _dbbad=1
   return $_dbbad
@@ -1165,6 +1182,17 @@ cron_summary() {
   case "${cron_rules:-}" in
   added) echo "sa-update runs each night, from root's crontab, for SpamAssassin's rules." ;;
   kept) echo "sa-update ran from root's crontab already, which is as it was." ;;
+  esac
+  case "${cron_rules:-}" in
+  added|kept)
+    # (channels that others publish: frontend/sa-channels.sh)
+    if ls "$cron_sa"/maia-channels/*.conf >/dev/null 2>&1; then
+      echo "It brings the rules of the channels that were added too (docs/sa-channels.txt)."
+    else
+      echo "The KAM rules can be added to them: ./install --sa-add-channel=kam (see"
+      echo "docs/sa-channels.txt)."
+    fi
+    ;;
   esac
 }
 

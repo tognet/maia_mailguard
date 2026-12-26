@@ -428,6 +428,10 @@ stage "Setting up the cron jobs"
 # that has that part; sa-update, in root's, where this host has
 # SpamAssassin's rules (cron_install, in installer-lib.sh)
 cron_install
+# rules from channels that others publish, where the install is to have some
+# (--sa-add-channel, or SA_CHANNELS in installer.tmpl: frontend/sa-channels.sh)
+. ./frontend/sa-channels.sh
+sa_channels_setup
 
 stage "The install is done. What to do next:"
 

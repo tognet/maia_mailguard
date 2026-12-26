@@ -103,6 +103,10 @@ How
                moves it aside, to /usr/local/www/apache24/maia.moved;
                keep, the default, leaves it where it is.
 
+   SA_CHANNELS  rules for SpamAssassin from channels that others publish,
+               with a space between: kam for the KAM rules, or a publisher's
+               channel file by its full path (sa-channels.txt)
+
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the
    installer adds MAILDOMAIN there with its transport: local:, or

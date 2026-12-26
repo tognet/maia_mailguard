@@ -68,6 +68,9 @@ on:
       - 'frontend/**'
       - 'files/spamassassin.pin'
       - 'files/spamassassin-*.patch'
+      - 'files/maia-sa-update'
+      - 'files/sa-channels/**'
+      - 'tests/sa-*.sh'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -167,7 +170,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(frontend/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/parts-and-test\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(frontend/|files/maia-sa-update$|files/sa-channels/|tests/sa-|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/parts-and-test\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
