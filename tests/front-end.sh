@@ -512,6 +512,11 @@ for want in "debian|10|Debian GNU/Linux 10 (buster)|Debian 12 or 13" "centos|7|C
 done
 [ -z "$wrong" ] && ok "./install on a release that is too old says so, says what to move to, and changes nothing" \
     || { fail "./install on a release that is too old:$wrong"; cat "$work/out"; }
+echo 'CentOS release 6.10 (Final)' >"$work/redhat-release"
+MAIA_OS_RELEASE=$work/none MAIA_REDHAT_RELEASE=$work/redhat-release sh ./install >"$work/out" 2>&1 </dev/null
+[ "$?" = 1 ] && grep -q 'CentOS release 6.10 (Final) is too old' "$work/out" \
+    && ok "nor is CentOS 6 missed, which has no /etc/os-release" \
+    || { fail "./install on CentOS 6:"; cat "$work/out"; }
 system ubuntu 22.04
 MAIA_OS_RELEASE=$work/os-release sh ./install >"$work/out" 2>&1 </dev/null
 [ "$?" = 1 ] && grep -q 'There is no installer here' "$work/out" && ! grep -q 'too old' "$work/out" \
