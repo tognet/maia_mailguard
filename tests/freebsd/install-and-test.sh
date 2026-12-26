@@ -847,14 +847,17 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         || fail "the installer does not say that it set the cron jobs up"
     # each job once, as cron runs it: as the account, with the crontab's PATH
     cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    : >/tmp/cron-stderr.log
     for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
-        if su -m vscan -c "PATH=$cron_path /usr/local/share/maia-mailguard/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+        if su -m vscan -c "PATH=$cron_path /usr/local/share/maia-mailguard/scripts/$job.pl" >"/tmp/cron-$job.log" 2>"/tmp/cron-$job.err"; then
             ok "$job.pl runs as vscan, as cron runs it"
         else
-            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+            fail "$job.pl, as cron runs it, stopped with status $?: $(cat "/tmp/cron-$job.log" "/tmp/cron-$job.err" | tail -n 3 | cut -c1-200 | tr '\n' ' ')"
         fi
-        # (what a job says on stderr, cron mails to the account)
         grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+        # what a job says on stderr, cron mails to the account at each run:
+        # checked with the warnings, at the end
+        sed "s/^/$job.pl: /" "/tmp/cron-$job.err" >>/tmp/cron-stderr.log
     done
     # setting them up again adds nothing
     before=$(crontab -u vscan -l 2>/dev/null | grep -c 'begin_maia_cron')
@@ -887,7 +890,7 @@ fi
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
-[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log cron:/tmp/cron-stderr.log "$@"
 # an upgraded install is named so (debian-12-upgraded): what only the upgrade
 # leaves is listed for it alone
 platform="freebsd-${release%%-*}"
