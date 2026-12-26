@@ -1160,6 +1160,15 @@ if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_script
     fi
 fi
 
+# NetBSD 11: Perl's MySQL driver, as Maia's installers built it before, ends
+# maiad and the scripts with a segmentation fault at the first value that
+# starts with a letter beyond ASCII (mysql_driver_sound, in
+# netbsd/scripts/scanner-packages.sh). It is built again.
+driver_again=0
+if [ "$OS" = netbsd ] && [ $((has_scanner + has_scripts)) -gt 0 ]; then
+    mysql_driver_sound || driver_again=1
+fi
+
 # TxRep, SpamAssassin's record of senders, on a host that keeps it in SQL
 # (frontend/sa-sql.pl, docs/bayes-txrep-sql.txt): SpamAssassin's releases up
 # to 4.0.3 can count wrong in it, as they come, and mail is then scored far
@@ -1489,6 +1498,10 @@ elif [ "$sa_do" = move ]; then
     echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
 fi
 [ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside its own release, is removed"
+if [ "$driver_again" = 1 ]; then
+    echo "  - Perl's MySQL driver, DBD::mysql, is built again: as it is, NetBSD 11 stops maiad"
+    echo "    and Maia's scripts at the first value that starts with a letter beyond ASCII"
+fi
 if [ "$txr_do" = lines ]; then
     echo "  - TxRep, SpamAssassin's record of senders, counts right from now on (settings in"
     echo "    $sa_dir/10_maia_txrep_counts.cf), and starts over;"
@@ -1673,6 +1686,11 @@ if [ -n "$sa_do" ]; then
     else
         warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
     fi
+fi
+
+if [ "$driver_again" = 1 ]; then
+    make_backup
+    install_mysql_driver || warn "DBD::mysql is as it was: maiad can stop at a message with such a value"
 fi
 
 if [ -n "$txr_do" ]; then
