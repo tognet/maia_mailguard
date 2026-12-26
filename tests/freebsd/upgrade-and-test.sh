@@ -88,6 +88,16 @@ mkdir -p "$web/themes/site_theme/templates"
 cp "$web/$theme_file" "$web/themes/site_theme/templates/login.tpl"
 echo "Site theme" >"$web/themes/site_theme/name"
 echo "added a theme of its own, site_theme"
+echo '<?php // a page of the site' >"$web/site-page.php"
+echo "added a page of its own, site-page.php"
+# files an earlier version had and this one has not (upgrade/old-files.sh): an
+# old page; and a template of each theme, which is taken out of this tree
+# here, as no version yet has dropped a file of a theme it still has
+echo '<?php // an old page' >"$web/admin/dblib.php"
+old_tpl=templates/domainsettings.tpl
+rm -f "php/themes/ocean_surf/$old_tpl" "php/themes/desert_sand/$old_tpl"
+echo "<!-- this site's own change -->" >>"$web/themes/ocean_surf/$old_tpl"
+echo "added admin/dblib.php, and changed ocean_surf's $old_tpl, which this version does not have"
 # the dgm theme, which the earlier version has and this one does not: the
 # upgrade moves it to the backup folder, as no one has changed or used it
 had_dgm=0
@@ -201,14 +211,27 @@ if [ "$had_dgm" = 1 ]; then
         && grep -q -x "$web/themes/dgm" "$backup/moved.txt" \
         && ok "themes/dgm, which this version no longer has, is in the backup folder now, for rollback.sh" \
         || fail "themes/dgm is not moved to the backup folder"
-    grep -q 'are not part of this version' /tmp/upgrade.log \
-        && fail "the upgrade names files of the web interface as not part of this version" \
-        || ok "the upgrade names no file of the web interface as not part of this version"
 else
     echo "skip - the earlier version has no dgm theme"
 fi
 [ -f "$web/themes/site_theme/templates/login.tpl" ] && [ ! -e "$backup/moved$web/themes/site_theme" ] \
     && ok "the site's own theme, site_theme, stays where it is" || fail "the site's own theme, site_theme, was moved"
+[ ! -e "$web/admin/dblib.php" ] && [ -f "$backup/moved$web/admin/dblib.php" ] \
+    && grep -q -x "$web/admin/dblib.php" "$backup/moved.txt" \
+    && ok "admin/dblib.php, a page this version no longer has, is in the backup folder now, for rollback.sh" \
+    || fail "admin/dblib.php is not moved to the backup folder"
+[ ! -e "$web/themes/desert_sand/$old_tpl" ] && [ -f "$backup/moved$web/themes/desert_sand/$old_tpl" ] \
+    && ok "so is desert_sand's $old_tpl, which was as Maia shipped it" \
+    || fail "desert_sand's $old_tpl is not moved to the backup folder"
+# listed_after TEXT: the files the end of the upgrade lists under TEXT
+listed_after() { sed -n "/$1/,\$p" /tmp/upgrade.log | sed 1d | sed '/^  /!q' | sed -n 's/^  //p' | tr '\n' ' '; }
+grep -q "this site's own change" "$web/themes/ocean_surf/$old_tpl" \
+    && [ "$(listed_after 'this version no longer has them:')" = "themes/ocean_surf/$old_tpl " ] \
+    && ok "ocean_surf's, which was changed, stays where it is, and is named" \
+    || fail "ocean_surf's changed $old_tpl is gone, or not named: $(listed_after 'this version no longer has them:')"
+[ -f "$web/site-page.php" ] && [ "$(listed_after 'are not part of this version')" = "site-page.php " ] \
+    && ok "the site's own page stays, and is the one file named as not part of this version" \
+    || fail "the site's own page is gone, or is not the one file named as not part of this version: $(listed_after 'are not part of this version')"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
 # maiad's size limit, 1 MB on an install from before 1.0.6, is below
@@ -255,6 +278,11 @@ cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is t
     || fail "Apache's Includes, or the link in its document root, is not as before: $(ls -l "$data" "$inc" | tr '\n' ' ')"
 cmp -s "$old/php/stats.php" "$web/stats.php" && ok "stats.php is the earlier version's again" \
     || fail "stats.php is not the earlier version's"
+[ "$(cat "$web/admin/dblib.php" 2>/dev/null)" = '<?php // an old page' ] \
+    && cmp -s "$old/php/themes/desert_sand/$old_tpl" "$web/themes/desert_sand/$old_tpl" \
+    && grep -q "this site's own change" "$web/themes/ocean_surf/$old_tpl" && [ -f "$web/site-page.php" ] \
+    && ok "admin/dblib.php and desert_sand's $old_tpl are back, and the files that stayed are still there" \
+    || fail "admin/dblib.php or a $old_tpl is not back as it was"
 if [ "$had_dgm" = 1 ]; then
     cmp -s "$old/php/themes/dgm/code/smarty.php" "$web/themes/dgm/code/smarty.php" \
         && [ -d "$web/themes/dgm/compiled" ] \
