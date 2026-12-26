@@ -1,7 +1,8 @@
 name: copies
 
-# Checks that the copies of maiad and of Maia's scripts kept for each
-# platform (linux/, freebsd/, files/ and maia_scripts/) say the same thing,
+# Checks that the copies of maiad, of Maia's scripts and of the installers'
+# shared messages kept for each platform (linux/, freebsd/, openbsd/,
+# netbsd/, files/ and maia_scripts/) say the same thing,
 # apart from the paths that differ between Linux and FreeBSD. A fix made to
 # one copy and not to the others fails here. See tests/check-copies.sh,
 # which can also be run by hand.
@@ -18,7 +19,17 @@ on:
       - 'maia_scripts/**'
       - 'linux/maia_scripts/**'
       - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
+      - 'openbsd/scripts/installer-lib.sh'
+      - 'netbsd/scripts/installer-lib.sh'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   push:
     branches: [maiad-hardening]
@@ -29,7 +40,17 @@ on:
       - 'maia_scripts/**'
       - 'linux/maia_scripts/**'
       - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
+      - 'openbsd/scripts/installer-lib.sh'
+      - 'netbsd/scripts/installer-lib.sh'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
 
@@ -49,3 +70,15 @@ jobs:
       - uses: actions/checkout@v5
       - name: Compare the copies
         run: tests/check-copies.sh
+      # the installer's check that a database on another server can be
+      # reached (installer-lib.sh, the same in each copy), without one
+      - name: The installer's database check
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
+          sh tests/db-reachable.sh
+      # the installers' questions (frontend/, through each platform's
+      # get-info.sh), asked as plain text with the answers on standard input:
+      # what installer.tmpl gets, and that nothing is written before the yes
+      - name: The installer's questions
+        run: sh tests/front-end.sh

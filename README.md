@@ -4,27 +4,39 @@ Maia Mailguard allows you to control the way the mail server processes your mail
 
 That said, users are not required to use the web interface, and many choose not to, as all messages can be confirmed or reported in daily message digest emails (which are also optional BTW).
 
-Maia Mailguard 1.0.5 has been confirmed working on the following platforms:
+Maia Mailguard 1.0.6 has been confirmed working on the following platforms:
 
-* Alma Linux 9,10
-* Arch 2025.12.01
-* Centos 10
-* Debian 11,12,13
-* Fedora 42
-* FreeBSD 14.3 and 15.0-RELEASE
-* RHEL 9,10
-* Rocky Linux 9,10
-* Ubuntu 24.04
+* Alma Linux 9,10 ([notes](docs/README-rhel-family.txt))
+* Arch 2025.12.01 ([notes](docs/README-arch.txt))
+* Centos 10 ([notes](docs/README-rhel-family.txt))
+* Debian 11,12,13 ([notes](docs/README-debian.txt))
+* Fedora 44,45 ([notes](docs/README-fedora.txt))
+* FreeBSD 14 and 15 ([notes](docs/README-freebsd.txt))
+* OpenBSD 7.9 and 8.0 ([notes](docs/README-openbsd.txt))
+* NetBSD 10 and 11 ([notes](docs/README-netbsd.txt))
+* RHEL 9,10 ([notes](docs/README-rhel-family.txt))
+* Rocky Linux 9,10 ([notes](docs/README-rhel-family.txt))
+* Ubuntu 24.04 ([notes](docs/README-ubuntu.txt))
+
+Each platform's notes say where Maia's files go on that system, which accounts and services it uses, how the web interface is served, and what is particular to it.
 
 To install Maia as superuser:
  
- $ git clone https://github.com/einheit/maia_mailguard_1.05.git
+ $ git clone https://github.com/einheit/maia_mailguard.git
 
- $ cd maia_mailguard_1.05
+ $ cd maia_mailguard
 
  $ ./install
 
- ...and follow the prompts
+ ...and answer its questions. ./install finds the installer for your system in installers/ and runs it; what it shows is kept in install.log too. ./install -n only says which installer that is, and ./install --help lists its options.
+
+The installer asks first, and installs nothing until its summary is answered with yes: whether this is a new Maia Mailguard or one more host for one that works already, what runs on this host, and what those parts need. On a host that has Maia Mailguard already, it shows what it found and asks whether to upgrade it, start over, or leave. The questions come as menus where the system has whiptail, bsddialog or dialog (on NetBSD, the Perl module Curses::UI); where it has none, the installer offers to install one, or goes on as plain text (see [docs/installer-questions.txt](docs/installer-questions.txt)).
+
+The installer can install a MariaDB server on the same host, or use a MariaDB, MySQL or PostgreSQL database on another server. With a database on another server, it checks that it can reach the database, and offers to load Maia's tables into it when it has none.
+
+It asks where mail goes once it is filtered: to mailboxes on the same host, on to another mail server, which has the mailboxes, or wherever Postfix's own settings send it. With mailboxes on the same host, Maia's host is the whole mail server: the host's system accounts are the mailboxes, Dovecot serves them over IMAP and POP3, mail programs send through Postfix's port 587, and the web interface takes the same logins. For mailboxes here or on another mail server, Postfix takes the domains it receives mail for, and each one's transport, from Maia's database, so that further domains are added in the web interface, with nothing to change in Postfix (see [docs/mail-routing.txt](docs/mail-routing.txt)).
+
+To upgrade a host that has Maia 1.05 or later already, Maia 1.0.4 from the FreeBSD package, or a Linux install from before 1.05, run ./install from the newer source tree in the same way: its installer finds the install and upgrades it, keeping configuration files and the templates and themes changed on the host. See docs/upgrade.txt. For a host that is past upgrading, ./install --rescue starts over: it shows a list to tick of what to move aside (Maia's folders and database, Postfix, Dovecot, ClamAV, SpamAssassin, the cron jobs, optionally the web server), installs their packages again as they come, and then installs as on a new host (see "Starting over" in docs/upgrade.txt).
 
 ![maia login page](https://github.com/einheit/maia-screenshots/blob/master/maia_105_login.png "maia login page")
 
@@ -42,22 +54,7 @@ To install Maia as superuser:
 
 ---
 
-This repo was forked from the the technion/maia_mailguard repo
-
-The branch retains the goals of maia_mailguard_1.04a but adds compatibility with php 8.
-
-Compatibility with php 7 was tested and confirmed working with Debian 11.
-
 Maia is flexible and scalable. It can be deployed in a number of configurations - everything in a single container, VM or physical machine, or dividing it up into MTAs, maiad/spamassasin servers, clamav servers, database servers, and web servers.
-
-To get started, run "./install" and the script will try to detect the OS and offer the best option for installing on your system. 
-
-The install scripts are simple-minded sequences of shell commands which save time and effort, and they work fairly well. The installer could fail to detect a supported OS, which, in and of itself is not a show stopper, as the install scripts are merely a convenience. It's safe to say that some or all maia components should be able to run on any Unix-like OS.
-
-Contributed scripts for additional distros/platforms are welcome.
-
-POP3 and IMAP authentication ("pop3" and "imap" in config.php) have been tested and work in this fork under PHP 8. This replaces the remark in the older README below that authentication mechanisms other than "internal" are probably broken. IMAP authentication needs PEAR Net_IMAP 1.1.4 or later, which configtest.php checks for. The other methods (ldap, exchange, sql) have not been retested.
-
 
 -- 
 
@@ -73,4 +70,4 @@ There are some new requirements on PHP modules, these are easiest identified by 
 
 I would greatly appreciate an updated installation guide for this fork, if anyone wanted to contribute.
 
-# maia_mailguard_1.05
+# maia_mailguard

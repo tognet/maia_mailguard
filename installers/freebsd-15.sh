@@ -3,36 +3,37 @@
 # FreeBSD 15 installer
 #
 
+OS=`uname | tr '[A-Z]' '[a-z]'`
+
+# What every installer shares: the unattended mode (see
+# docs/freebsd-unattended-install.txt), and the messages and their colours.
+if [ ! -f "${OS}/scripts/installer-lib.sh" ]; then
+  echo "Run this installer from the top of the Maia source tree." >&2
+  exit 1
+fi
+. "./${OS}/scripts/installer-lib.sh"
+
+# The options, which are ./install's (./install --help): read before
+# anything is shown
+installer_options "$@"
+
 DBG=0
 
-# Unattended install: with MAIA_INSTALL_UNATTENDED=1 in the environment and
-# the parameters in installer.tmpl, nothing is asked, and a step that needs
-# attention stops the install instead of waiting for Enter
-# (see docs/freebsd-unattended-install.txt).
-UNATTENDED=${MAIA_INSTALL_UNATTENDED:-0}
+stage "Maia Mailguard: the installer for FreeBSD 15"
 
-# wait for Enter, unless the install is unattended
-pause() {
-  [ "$UNATTENDED" = "1" ] || read junk
-}
+# Maia installed here already: upgraded instead, or with --rescue started over
+# (see docs/upgrade.txt)
+upgrade_if_installed "$@"
 
-# a step failed: someone at the terminal can look into it and press Enter
-# to go on; an unattended install stops here
-needs_attention() {
-  if [ "$UNATTENDED" = "1" ]; then
-    echo "unattended install: stopping here" >&2
-    exit 1
-  fi
-  read junk
-}
+# a MySQL or MariaDB client package that cannot stay beside the one Maia's
+# Perl driver needs: the installer stops before it changes anything
+# (installer-lib.sh)
+db_conflict_check
 
+echo "This install script is for FreeBSD 15"
+echo "It installs a MySQL server here, or uses a MariaDB, MySQL or"
+echo "PostgreSQL database on another server."
 echo
-echo "This install script is for FreeBSD 15 and a mysql DB"
-echo "if using postgresql or other DB, you'll need to manually"
-echo "edit the maia/maiad config files & the php config file"
-echo
-
-OS=`uname | tr '[A-Z]' '[a-z]'`
 
 # set path for the install
 PATH=`pwd`/${OS}/scripts:$PATH
@@ -41,6 +42,30 @@ export PATH
 # get the info, write params to a file
 get-info.sh || exit 1
 
+# The web interface is at http://HOST/maia/, as on the other platforms: an
+# Alias in Apache's Includes/maia.conf, for Maia's directory. Something named
+# maia in Apache's document root would no longer be served then, and could be
+# taken for Maia's own files: the installer's questions ask whether to move
+# it aside, to /usr/local/www/apache24/maia.moved, which Apache does not
+# serve (WEB_MAIA in installer.tmpl: keep, the default, or move).
+web_data=/usr/local/www/apache24/data
+web_moved=
+case "$(tmpl WEB_MAIA)" in
+""|keep|move) ;;
+*) fail "installer.tmpl: WEB_MAIA=$(tmpl WEB_MAIA), where it can be keep or move"; exit 1 ;;
+esac
+# (the installers' own link from before the Alias is not asked about: it goes)
+web_maia_ours() {
+  [ -L "$web_data/$1" ] && [ "$(readlink "$web_data/$1" | sed 's|/*$||')" = /usr/local/www/maia-mailguard ]
+}
+if { [ -e "$web_data/maia" ] || [ -L "$web_data/maia" ]; } && ! web_maia_ours maia; then
+  web_moved=/usr/local/www/apache24/maia.moved
+  [ -e "$web_moved" ] && web_moved=$web_moved-$(date +%Y%m%d-%H%M%S)
+  # (asked by the installer's questions, frontend/questions.sh, or given
+  # in an unattended install's installer.tmpl)
+  [ "$(tmpl WEB_MAIA)" = move ] || web_moved=keep
+fi
+
 echo "If there are no errors, this script will run to completion."
 echo
 echo "Note that the install could take a good while, dependng on"
@@ -48,13 +73,15 @@ echo "available computing power and network bandwidth."
 echo
 echo "Feel free to take a break!"
 echo
-echo "proceed? "
-pause
 
+stage "Installing the base packages"
+slow
 # install stage 1 packages
 pkg update
 pkg install -y git
-pkg install -y postfix
+# Postfix with lookups in Maia's database, of its type: postfix-mysql or
+# postfix-pgsql, each in place of the plain postfix package
+pkg install -y "postfix-$(db_type)"
 pkg install -y wget
 
 # find out what we need to change
@@ -70,22 +97,23 @@ if [ $DBG != "0" ]; then
   read junk
 fi
 
-pkg install -y p5-Template-Toolkit p5-Archive-Zip \
-  p5-BerkeleyDB p5-Convert-TNEF p5-Convert-UUlib \
-  p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
-  p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime \
-  p5-Digest-SHA1 p5-GeoIP2 p5-IO-Multiplex \
-  p5-IO-Socket-INET6 p5-IO-Socket-SSL p5-IP-Country \
-  p5-LWP-Protocol-https p5-Locale-gettext \
-  p5-MIME-Base64 p5-MIME-Tools p5-Mail-DKIM p5-Mail-SPF \
-  p5-NetAddr-IP p5-Net-SSLeay p5-Net-Server p5-NetAddr-IP \
-  p5-Net-CIDR-Lite p5-Net-DNS p5-forks p5-Unix-Syslog \
-  p5-Text-CSV spamassassin razor-agents p5-App-cpanminus
-
-  # needed for maiadbtool
-  cpanm Net/LDAP/LDIF.pm
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# The Perl modules and SpamAssassin; the scanner's other packages (scanner-packages.sh)
+if wants_scripts; then
+# the Perl modules, SpamAssassin, maiad's helper programs and ClamAV
+. "./${OS}/scripts/scanner-packages.sh"
+install_scanner_packages
+# a database on another server: do its details reach it? (installer-lib.sh)
+db_reachable
+fi
 
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# Maia's account, its scripts and templates; maiad, on a host with the scanner
+if wants_scripts; then
+stage "Setting up the vscan account, maiad and its scripts"
 # create vscan account 
 pw user add vscan -c "Scanning Virus Account" -d /var/maiad -m -s /bin/sh
 
@@ -98,86 +126,114 @@ mkdir -p /var/log/maia
 chown -R vscan:vscan /var/log/maia
 
 mkdir -p /var/maiad/tmp
-mkdir -p /var/maiad/db
 mkdir -p /usr/local/share/maia-mailguard/scripts
 mkdir -p /usr/local/etc/maia-mailguard/templates
 
 cp -r ${OS}/maia_scripts/* /usr/local/share/maia-mailguard/scripts/
 cp -r maia_templates/* /usr/local/etc/maia-mailguard/templates
 ln -s /usr/local/etc/maia-mailguard/templates  /usr/local/share/maia-mailguard/
+if has_part scan; then
 cp ${OS}/sbin/maiad /usr/local/sbin
+fi
 
 chown -R root:wheel /usr/local/share/maia-mailguard/
 chown -R root:wheel /usr/local/etc/maia-mailguard/
-chown root:wheel /usr/local/sbin/maiad
+has_part scan && chown root:wheel /usr/local/sbin/maiad
 
 chmod 2775 /var/maiad/tmp
 chown -R vscan:vscan /var/maiad
+# what maiad unpacks is scanned there by clamd, in ClamAV's group: FreeBSD
+# gives maiad's folders in it the clamav group, and maiad makes them
+# readable by their group
+# (ClamAV's group, on a host with the scanner: clamd reads what maiad unpacks)
+has_part scan && chown vscan:clamav /var/maiad/tmp
 
 mkdir -p /usr/local/etc/maia-mailguard/
-cp maia.conf /usr/local/etc/maia-mailguard/maia.conf 
-cp maiad.conf /usr/local/etc/maia-mailguard/maiad.conf
+# they hold the database password: root's, readable by the vscan account
+# (a host with the scripts and no maiad: their lock files in a folder of
+# Maia's own, as nothing there makes /var/run/maia: scripts_lock_folder)
+scripts_lock_folder /var/maiad/run vscan
+install -o root -g vscan -m 640 maia.conf /usr/local/etc/maia-mailguard/
+# maiad's own configuration and its rc.d script, on a host with the scanner
+if has_part scan; then
+install -o root -g vscan -m 640 maiad.conf /usr/local/etc/maia-mailguard/
 cp ${OS}/etc/maiad.rc /usr/local/etc/rc.d/maiad
-
-# maiad helpers
-pkg install -y arc arj lha lzop nomarch rar unrar \
- unarj zoo unzoo cabextract ripole rpm2cpio
-# 7-Zip: maiad unpacks 7z, xz, lzma, zst and ISO files with it ($sevenzip)
-pkg install -y 7-zip || echo "7-Zip not found"
-
-# clamav anti virus 
-pkg install -y clamav
-echo "updating clam AV database..."
-freshclam
-sigtool -V
+fi
+fi
 
 # install mysql server if called for -
-DBINST=`grep DB_INSTALL installer.tmpl | wc -l`
+DBINST=`grep -x DB_INSTALL installer.tmpl | wc -l`
 DB_INST=`expr $DBINST`
 
 ### work needed ###
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
-  pkg install -y mysql84-server
-  echo 'mysql_enable="YES"' >> /etc/rc.conf
-  service mysql-server start
-  sleep 30
-  mysqladmin create maia
+  stage "Creating the maia database"
+  # the MySQL server that goes with the client Maia's Perl driver needs
+  # (mysql84-server; db_client_wanted, in installer-lib.sh); one that is
+  # installed already is kept
+  db_server_pkg=$(db_client_wanted | sed 's/-client$/-server/')
+  if pkg info -e "$db_server_pkg"; then
+    ok "the database server installed here is kept: $(pkg query '%n-%v' "$db_server_pkg")"
+  else
+    pkg install -y "$db_server_pkg"
+  fi
+  sysrc mysql_enable=YES >/dev/null
+  # (it makes a new data folder's system tables the first time it starts)
+  service mysql-server status >/dev/null 2>&1 || service mysql-server start
+  _n=0
+  until db_admin ping >/dev/null 2>&1 || [ "$_n" -ge 90 ]; do
+    sleep 1
+    _n=$((_n + 1))
+  done
+  db_admin create maia
   maia-grants.sh
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem granting maia privileges - db needs attention ***"
+    fail "problem granting maia privileges - db needs attention"
     needs_attention
   fi
-  mysql maia < files/maia-mysql-freebsd.sql
+  db_client maia < files/maia-mysql-freebsd.sql
   status=$?
   if [ $status -ne 0 ]; then
-    echo "*** problem importing maia schema - db needs attention ***"
+    fail "problem importing maia schema - db needs attention"
     needs_attention
   fi
+  # (MySQL 8's own max_allowed_packet, 64 MB, leaves room for the 25 MB
+  # messages maiad keeps: nothing to set)
+  db_packet_check db_client
 fi
 
-echo "stage 1 install complete"
+ok "stage 1 complete"
 
 #
 # the database should be working at this point.
 #
 
+# For a host with Maia's scripts: one with the scanner, or with the
+# maintenance jobs (wants_scripts, installer-lib.sh):
+# SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
+if wants_scripts; then
 cp files/*.cf /usr/local/etc/mail/spamassassin/
 
 # FreeBSD's spamassassin package comes without rules. Until sa-update has
 # fetched them SpamAssassin scores every message 0, and no spam is found.
-echo "fetching the SpamAssassin rules..."
-sa-update
+stage "Fetching the SpamAssassin rules"
+quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
 if [ $status -gt 1 ]; then
-  echo "*** sa-update failed (status $status): SpamAssassin has no rules ***"
-  echo "*** run sa-update once the problem is solved, then restart maiad ***"
+  warn "sa-update failed (status $status): SpamAssassin has no rules"
+  warn "run sa-update once the problem is solved, then restart maiad"
 fi
 
-/usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
+quietly "SpamAssassin's rules, into Maia's database (load-sa-rules.pl)" /usr/local/share/maia-mailguard/scripts/load-sa-rules.pl
+fi
 
+# For a host with the web interface (has_part):
+# The web server, the web interface, its packages and folders
+if has_part web; then
+stage "Installing the web server and the web interface"
+slow
 #
 # install the web stuff
 #
@@ -186,40 +242,10 @@ pkg install -y apache24
 mkdir -p /usr/local/www/maia-mailguard
 cp -r php/* /usr/local/www/maia-mailguard
 
-pkg install -y php83 php83-bcmath php83-ctype php83-gd php83-iconv \
-  php83-imap php83-mbstring php83-mysqli php83-pdo php83-pdo_mysql \
-  php83-pdo_pgsql php83-pdo_sqlite php83-pear php83-pear-Auth_SASL \
-  php83-pear-Mail php83-pear-Mail_Mime php83-pear-Mail_mimeDecode \
-  php83-pear-Math_BigInteger php83-pear-Net_IMAP php83-pear-Net_POP3 \
-  php83-pear-Net_SMTP php83-pear-Net_Socket php83-pear-Numbers_Roman \
-  php83-pear-Numbers_Words php83-pear-Pager \
-  php83-pgsql php83-posix php83-session php83-simplexml php83-sockets \
-  php83-sqlite3 php83-tokenizer php83-xml php83-zlib smarty3-php83
+. "./${OS}/scripts/web-packages.sh"
+install_web_packages
 
-# mcrypt, in a pkg call of its own: pkg installs nothing when one name of
-# a list is missing, and a missing mcrypt must not leave PHP uninstalled.
-# FreeBSD renamed the package from php83-pecl-mcrypt to php83-mcrypt in
-# November 2026; package sets from before that still have the old name.
-pkg install -y php83-mcrypt || pkg install -y php83-pecl-mcrypt || \
-  echo "*** no mcrypt package found: Maia runs without it ***"
-
-# link Smarty
-ln -s /usr/local/share/smarty3-php83/ /usr/local/share/php/Smarty
-
-# pear fixes -
-pear channel-update pear.php.net
-pear install Log-1.13.3
-
-fixup-Mail_mimeDecode.sh
-supply-mcrypt.sh /usr/local/share/pear
-
-# htmlpurifier -
-tar -C /var -xf files/htmlpurifier-4.18.0.tar.gz
-ln -s /var/htmlpurifier-4.18.0 /var/htmlpurifier
-chown -R root:wheel /var/htmlpurifier*
-
-echo
-echo "preparing php directory"
+stage "Preparing the web interface's folders"
 
 # temp bug workaround
 for i in /usr/local/www/maia-mailguard/themes/*
@@ -228,8 +254,9 @@ do
 done
 
 chmod 775 /usr/local/www/maia-mailguard/themes/*/compiled
-chown -R vscan:www /usr/local/www/maia-mailguard/themes/*/compiled
-cp config.php /usr/local/www/maia-mailguard
+chown -R "$(acct_or vscan www)":www /usr/local/www/maia-mailguard/themes/*/compiled
+# it holds the database password: root's, readable by PHP-FPM (www)
+install -o root -g www -m 640 config.php /usr/local/www/maia-mailguard/config.php
 mkdir -p /var/www/cache
 chmod 775 /var/www/cache
 chown www:www /var/www/cache
@@ -239,22 +266,38 @@ ln -s /var/www/cache /usr/local/www/maia-mailguard/cache
 # configure apache for maia
 #
 
-# point to the maia mailguard directory
-ln -s /usr/local/www/maia-mailguard /usr/local/www/apache24/data/
-
-# set up php-fpm handler
-cp ${OS}/etc/php.conf /usr/local/etc/apache24/Includes
-
-has_php_cfg=`grep "maia_config" /usr/local/etc/apache24/httpd.conf | wc -l`
-if [ $has_php_cfg == '0' ]; then
-  perl -pi -e 'print "# maia_config requires the following two lines:\n" if  $. == 66' /usr/local/etc/apache24/httpd.conf
-  perl -pi -e 'print "LoadModule proxy_module libexec/apache24/mod_proxy.so\n" if  $. == 67' /usr/local/etc/apache24/httpd.conf
-  perl -pi -e 'print "LoadModule proxy_fcgi_module libexec/apache24/mod_proxy_fcgi.so\n" if  $. == 68' /usr/local/etc/apache24/httpd.conf
-  perl -pi -e 'print "#\n" if  $. == 69' /usr/local/etc/apache24/httpd.conf
-  perl -pi -e s/'DirectoryIndex index.html'/'DirectoryIndex index.php index.html'/g /usr/local/etc/apache24/httpd.conf
+# what is named maia in Apache's document root, asked about above: moved
+# aside, or kept
+if [ -n "$web_moved" ] && [ "$web_moved" != keep ]; then
+  if mv "$web_data/maia" "$web_moved"; then
+    ok "moved $web_data/maia aside, to $web_moved"
+  else
+    warn "$web_data/maia could not be moved aside: it is not served any more"
+  fi
+elif [ "$web_moved" = keep ]; then
+  warn "$web_data/maia is kept where it is: Apache no longer serves it, and"
+  warn "Maia's files are in /usr/local/www/maia-mailguard, not there"
 fi
+# the installers' own links to Maia's directory there, from before the Alias
+for i in maia maia-mailguard; do
+  web_maia_ours "$i" && rm -f "$web_data/$i"
+done
 
-cp -a /usr/local/etc/php.ini-production /usr/local/etc/php.ini
+# Apache's settings, in Includes/, which httpd.conf reads, so httpd.conf is
+# not changed: php.conf, PHP through php-fpm with the proxy modules it needs,
+# and maia.conf, the Alias /maia for Maia's directory, with index.php as its
+# index page
+cp ${OS}/etc/php.conf ${OS}/etc/maia.conf /usr/local/etc/apache24/Includes
+# httpd.conf has to read them, and Apache to take them (web-packages.sh)
+apache_checks
+
+# PHP's settings: a php.ini that is there already is kept
+if [ -f /usr/local/etc/php.ini ]; then
+  echo "keeping the /usr/local/etc/php.ini that is there"
+else
+  cp -a /usr/local/etc/php.ini-production /usr/local/etc/php.ini
+fi
+fi
 
 
 # enable the maia related services in /etc/rc.conf
@@ -265,19 +308,29 @@ echo "Enabling automatic startup of maia services..."
 TGT=/etc/rc.conf
 cp -a $TGT ${TGT}-save-$$
 
-ITEMS="apache24_enable
-php_fpm_enable
+# (Postfix on every host; the others by the parts this host has)
+ITEMS="postfix_enable"
+if has_part web; then
+  ITEMS="$ITEMS
+apache24_enable
+php_fpm_enable"
+fi
+if has_part scan; then
+  ITEMS="$ITEMS
 maiad_enable
 clamav_clamd_enable
-clamav_freshclam_enable
-mysql_enable
-postfix_enable"
+clamav_freshclam_enable"
+fi
+# the database server, when it was installed here
+[ "$DB_INST" -eq 1 ] && ITEMS="$ITEMS
+mysql_enable"
 
 for item in $ITEMS
 do
     grep $item $TGT || echo "$item=yes" >> $TGT
 done
 
+stage "Setting up Postfix"
 # call postfix setup script
 postfix-setup.sh
 
@@ -319,44 +372,95 @@ maia    unix    -       -       n       -       2       lmtp
 " >> /usr/local/etc/postfix/master.cf
 fi
 
-echo "starting/restarting services"
-for i in apache24 php_fpm postfix maiad clamav_clamd clamav_freshclam mysql
+stage "Starting the services"
+if has_part scan; then
+# each that is set to start: restarted if it runs already, else started (a
+# restart would first try to stop it, and say it is not running; Postfix
+# then says "fatal: the Postfix mail system is not running"). The database
+# server's service is mysql-server, its setting mysql_enable.
+# clamd's folder for its socket, its own again where it is not (installer-lib.sh)
+clamd_socket_folder /usr/local/etc/clamd.conf
+fi
+for i in apache24 php_fpm postfix maiad clamav_clamd clamav_freshclam mysql-server
 do
-    present=`grep $i /etc/rc.conf | grep yes`
-    count=`echo $present| wc -l`
-    if [ $count -eq 1 ]; then
+    case "$i" in
+    mysql-server) rcvar=mysql_enable ;;
+    *)            rcvar=${i}_enable ;;
+    esac
+    grep -q -i "^${rcvar}=\"*yes" /etc/rc.conf || continue
+    if service $i status >/dev/null 2>&1; then
         service $i restart
+    else
+        service $i start
     fi
 done
+# clamd: said plainly when it did not start, with what to do
+sleep 2
+if grep -q -i '^clamav_clamd_enable="*yes' /etc/rc.conf && ! service clamav_clamd status >/dev/null 2>&1; then
+    warn "clamd did not start. Until it does, maiad scans for viruses with clamscan"
+    warn "alone, which is much slower."
+    if ls /var/db/clamav/main.c[vl]d >/dev/null 2>&1; then
+        warn "Why is at the end of /var/log/clamav/clamd.log; then: service clamav_clamd start"
+    else
+        warn "ClamAV has no signatures yet: run freshclam, then service clamav_clamd start"
+    fi
+fi
+if has_part web; then
+# the web interface, fetched once from here (web-packages.sh)
+apache_answers
+fi
 
-echo "stage 2 complete"
+ok "stage 2 complete"
 
 
-host=`grep HOST installer.tmpl | awk -F\= '{ print $2 }'`
+# the web interface's address, by the host's full name (WEBSRV in
+# installer.tmpl, else FQDN): its short name is seldom one a browser
+# elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
 
-echo
-echo    "any other site specific MTA configuration can be applied now - "
-echo
-echo
-echo    "at this point, a good sanity check would be to run"
-echo    " /usr/local/share/maia-mailguard/scripts/configtest.pl"
-echo
-echo    "You may need to edit firewall rules to allow http access"
-echo
-echo    "If configtest.pl passes, make sure the http service has been"
-echo	"started, and then check the maia mailguard configuration at"
-echo    " http://$host/maia-mailguard/admin/configtest.php"
-echo
-echo    "if everything passes, and you have just created a new maia"
-echo	"mailguard database, create the initial maia user"
-echo    "by visiting http://$host/maia-mailguard/internal-init.php"
-echo
-echo    "maia will send your login credentials to the email addess you"
-echo    "supplied in the internal-init form. Use those credentials to"
-echo    "log into the url below (note the "super=register" arg)"
-echo    " http://${host}/maia-mailguard/login.php?super=register"
-echo
-echo    "You will also need to set up cron jobs to maintain your system"
-echo    "See docs/cronjob.txt for more info"
-echo
+stage "Setting up the cron jobs"
+# the maintenance jobs, in the crontab of Maia's account, on the one host
+# that has that part; sa-update, in root's, where this host has
+# SpamAssassin's rules (cron_install, in installer-lib.sh)
+cron_install
 
+stage "The install is done. What to do next:"
+
+# (for a host with the mail server, its scanner and the web interface: one
+# with some of them has next_steps_subset, installer-lib.sh)
+if has_part scan && has_part web; then
+# where filtered mail goes, and how a domain is added (installer-lib.sh)
+maia_routing_summary
+
+echo    "Any other site specific MTA configuration can be applied now."
+echo
+# the cron jobs, as cron_install left them (installer-lib.sh)
+cron_summary
+echo
+echo    "A good sanity check now is configtest.pl, for what maiad and the scripts need:"
+echo    "  /usr/local/share/maia-mailguard/scripts/configtest.pl"
+echo    "and, once the web server answers (the firewall may have to let http in),"
+echo    "admin/configtest.php, for what the web interface needs:"
+echo    "  http://$host/maia/admin/configtest.php"
+
+# Last, and on its own: how to become the web interface's administrator.
+# With mailboxes on this host, the web interface takes their logins
+# (checked by Dovecot), and internal-init.php, for its own, refuses.
+stage "Last step: register Maia's first administrator"
+if [ "$(delivery)" = local ]; then
+echo    "Log in at"
+echo    "  http://$host/maia/login.php?super=register"
+echo    "with a mailbox's address and password: an account on this host."
+else
+echo    "With a new maia mailguard database, first create the initial maia user at"
+echo    "  http://$host/maia/internal-init.php"
+echo    "Maia sends its login credentials to the email address given in that form."
+echo    "Then log in with them at (note the \"super=register\" argument)"
+echo    "  http://$host/maia/login.php?super=register"
+fi
+echo
+else
+next_steps_subset "/usr/local/share/maia-mailguard/scripts/configtest.pl"
+fi

@@ -289,9 +289,9 @@ if (isset($_POST["upone"])
     $bad_header_lover = ($headers_destiny == "label" ? "Y" : "N");
     $discard_bad_headers = ($headers_destiny == "discard" ? "Y" : "N");
     $spam_modifies_subj = ($modify_subject == "yes" ? "Y" : "N");
-    $spam_tag_level = (double) $level1;
-    $spam_tag2_level = (double) $level2;
-    $spam_kill_level = (double) $level3;
+    $spam_tag_level = (float) $level1;
+    $spam_tag2_level = (float) $level2;
+    $spam_kill_level = (float) $level3;
 
     // Enforce tag_level <= tag2_level <= kill_level
     if ($spam_tag2_level > $spam_kill_level) {
@@ -434,8 +434,11 @@ if (isset($_POST["upone"])
         $sth->execute(array($quarantine_digest_interval, $euid));
 
     }
-    if (isset($_POST["language"])) {
-        $language = trim($_POST["language"]);
+    // Only a language Maia has: every page loads the files of the language
+    // kept here, and any other code made them stop with an error.
+    if (isset($_POST["language"]) && is_string($_POST["language"])
+        && language_or_default($_POST["language"]) == strtolower(trim($_POST["language"]))) {
+        $language = strtolower(trim($_POST["language"]));
         $sth = $dbh->prepare("UPDATE maia_users SET language = ? WHERE id = ?");
         $sth->execute(array($language, $euid));
 
@@ -501,14 +504,9 @@ if (isset($_POST["upone"])
     } else {
         $password = "";
     }
-    if (isset($_POST["domain"])) {
-        $domain = trim($_POST["domain"]);
-    } else {
-        $domain = "";
-    }
 
     if (($auth_method == "pop3" && !empty($routing_domain)) 
-        || $auth_method == "ldap" || $auth_method == "exchange" 
+        || $auth_method == "ldap"
         || $auth_method == "sql" || $auth_method == "internal" 
         || $auth_method == "external"
     ) {
@@ -518,7 +516,7 @@ if (isset($_POST["upone"])
         $address = $login;
         $user_name = "";
     }
-    list($authenticated, $email) = auth($user_name, $password, $address, $domain);
+    list($authenticated, $email) = auth($user_name, $password, $address);
 
     if ($authenticated === true) {
         $address_id = get_email_address_id($email);

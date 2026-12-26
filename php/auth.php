@@ -100,7 +100,11 @@ function auth_external($user, $pass)
     // arguments.
     $safe_user = escapeshellarg($user);
     $safe_pass = escapeshellarg($pass);
-    system("$auth_external $safe_user $safe_pass", $retval);
+    // exec(), not system(): what the program prints is kept from the
+    // browser. system() sent it ahead of the login page's redirect, which
+    // it could then no longer send, and showed it to whoever logged in.
+    $output = array();
+    exec("$auth_external $safe_user $safe_pass", $output, $retval);
     if ($retval == 0) {
           return true;
     } else {
@@ -268,40 +272,6 @@ function auth_ldap($user, $pass)
 
 
     /*
-     * auth_exchange(): Authenticate against Microsoft Exchange Server
-     *                  Code based on information provided by
-     *                  Matt Linzbach <MLinzbach@Merchant-Gould.com>.
-     */
-function auth_exchange($user, $pass, $domain, $alias)
-{
-    if ($user == "") {  // Don't bother authenticating an empty username
-        return false;      // ticket #335
-    }
-    global $dbh;
-    global $auth_exchange_params;
-    global $auth_exchange_only_one_domain;
-    global $auth_exchange_nt_domain;
-
-    if ($auth_exchange_only_one_domain || empty($domain)) {
-        $domain = $auth_exchange_nt_domain;
-    }
-    $connect = str_replace("%%NTDOMAIN%%", $domain, $auth_exchange_params);
-    $connect = str_replace("%%USER%%", $user, $connect);
-    $connect = str_replace("%%ALIAS%%", $alias, $connect);
-
-    $mbox = imap_open($connect, $user, $pass);
-
-    if ($mbox === false) {
-        return false;
-    } else {
-        $ignored = imap_errors(); // ignore "mailbox is empty" notice
-        imap_close($mbox);
-        return true;
-    }
-}
-
-
-    /*
      * auth_sql(): Authenticate against an SQL database.
      */
 
@@ -421,7 +391,7 @@ function auth_internal($user, $pass)
     /*
      * auth(): Main authentication routine.
      */
-function auth($user_name, $pwd, $email, $nt_domain)
+function auth($user_name, $pwd, $email)
 {
     global $dbh;
     global $auth_method;
@@ -464,11 +434,6 @@ function auth($user_name, $pwd, $email, $nt_domain)
         if (!empty($user_name) && !empty($pwd)) {
             $email = auth_ldap($user_name, $pwd);
             $authenticated = (!($email === false));
-        }
-    } elseif ($auth_method == "exchange") {
-        if (!empty($user_name) && !empty($pwd)) {
-            $authenticated = auth_exchange($user_name, $pwd, $nt_domain);
-            // BROKEN!  No idea what e-mail address to return here.
         }
     } elseif ($auth_method == "sql") {
         if (!empty($user_name) && !empty($pwd)) {

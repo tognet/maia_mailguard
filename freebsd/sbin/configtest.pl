@@ -115,8 +115,6 @@
         {component => "Archive::Zip", type => "module", regexp => "", minver => "1.14",
          reason => "required by Maia Mailguard"},
 
-        {component => "BerkeleyDB", type => "module", regexp => "", minver => "",
-         reason => "Maia Mailguard's optional caching feature requires this"},
 
         {component => "Compress::Zlib", type => "module", regexp => "", minver => "1.35",
          reason => "required by Maia Mailguard"},
@@ -186,8 +184,9 @@
         {component => "IP::Country::Fast", type => "module", regexp => "", minver => "",
          reason => "SpamAssassin's optional RelayCountry plugin requires this"},
 
-        {component => "libdb", type => "perl -e 'eval {require BerkeleyDB; print \$BerkeleyDB::db_version;}'", regexp => "", minver => "4.1.26",
-         reason => "Optional features of SpamAssassin and Maia Mailguard use this"},
+        {component => "GeoIP2::Database::Reader", type => "module", regexp => "", minver => "",
+         reason => "SpamAssassin's optional RelayCountry plugin reads GeoIP2 (GeoLite2) databases with this"},
+
 
         {component => "LWP", type => "module", regexp => "", minver => "",
          reason => "SpamAssassin's sa-update script requires this"},
@@ -312,6 +311,12 @@
         } elsif ($type eq "perl") {
             $version = $];
 
+        # OpenBSD's own file(1), part of the base system, has no -v and no
+        # version of its own: it is the system's.
+        } elsif ($component eq "file(1)" && $^O eq "openbsd") {
+            $version = `uname -r`;
+            chomp($version);
+
         # it's an external app, invoke its version-printing command
         # and grab the result with an app-specific regular expression.
         } else {
@@ -366,6 +371,25 @@
         }
         printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "maiad install path", "OK")
             if (!@layout && -e '/usr/local/sbin/maiad');
+    }
+
+    # sa-learn, which maiadbtool.pl --expire-bayes runs: the one $sa_learn in
+    # maia.conf names, or else the one in PATH. (Arch keeps it in
+    # /usr/bin/vendor_perl, not in /usr/bin.)
+    {
+        my $learn = (defined($sa_learn) && $sa_learn ne '') ? $sa_learn : 'sa-learn';
+        my $found;
+        if ($learn =~ m{/}) {
+            $found = $learn if -x $learn;
+        } else {
+            ($found) = grep { -x $_ } map { "$_/$learn" } split(/:/, $ENV{PATH} || '');
+        }
+        if (defined $found) {
+            printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "sa-learn", "OK ($found)");
+        } else {
+            printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "sa-learn",
+                   "NOT FOUND ($learn: set \$sa_learn in $config_file to where sa-learn is)");
+        }
     }
 
     if ($have_dbi && ($have_dbd_mysql || $have_dbd_pg)) {
@@ -426,6 +450,36 @@
            }
         }
 
+        # Message size: maiad keeps a quarantined message whole, in one row,
+        # and MySQL and MariaDB refuse a row larger than max_allowed_packet.
+        # Where maia_config.size_limit is above it, maiad takes no message
+        # larger than max_allowed_packet less 1024 bytes, and treats larger
+        # ones as oversized (oversize_policy: bounced, or passed unscanned).
+        # Before the tables are there (a database set up by hand), nothing
+        # is said.
+        if ($dbtype eq 'MySQL Server') {
+            my ($limit, $packet);
+            eval {
+                local $dbh->{PrintError} = 0;
+                local $dbh->{RaiseError} = 1;
+                ($limit) = $dbh->selectrow_array("SELECT size_limit FROM maia_config WHERE id = 0");
+                ($packet) = $dbh->selectrow_array('SELECT @@max_allowed_packet');
+            };
+            if (defined($limit) && $limit =~ /^[0-9]+$/ && defined($packet) && $packet =~ /^[0-9]+$/) {
+                if ($limit > $packet) {
+                    printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "Message size limit",
+                           sprintf("WARNING (maia_config.size_limit is %d bytes, but the database " .
+                                   "server's max_allowed_packet is %d: maiad takes no message larger " .
+                                   "than %d bytes. Set max_allowed_packet = 64M on the database " .
+                                   "server, under [mysqld], and restart it)",
+                                   $limit, $packet, $packet - 1024));
+                } else {
+                    printf("%-" . COLUMN_1_WIDTH . "s : %s\n", "Message size limit",
+                           sprintf("OK (%d bytes; max_allowed_packet %d)", $limit, $packet));
+                }
+            }
+        }
+
         # Disconnect from the database
         $dbh->disconnect;
 
@@ -440,12 +494,32 @@
 
 
     # Returns the version number of the named module, or undef if the module
-    # is not installed.
+    # is not installed. The version is read from the module's file, as
+    # ExtUtils::MakeMaker reads it, without loading the module: loading some
+    # starts processes (forks starts a helper, which in a FreeBSD jail can
+    # outlive the check, and the check then waits for it for ever). Only a
+    # module whose file has no version line is loaded to ask it.
     sub get_module_version($) {
         my($module) = @_;
+        my $version;
 
-        my $version = `$^X -m$module -e 'print \$${module}::VERSION' 2>/dev/null`;
-        $version =~ s/^\s*(.*?)\s*$/$1/;
+        (my $file = $module) =~ s{::}{/}g;
+        foreach my $dir (@INC) {
+            next if (ref($dir) || !-f "$dir/$file.pm");
+            eval {
+                local $SIG{__WARN__} = sub {};
+                require ExtUtils::MakeMaker;
+                # (a string: for qv() it is a version object, which can not
+                # be compared with '')
+                my $parsed = MM->parse_version("$dir/$file.pm");
+                $version = "$parsed" if (defined($parsed));
+            };
+            last;
+        }
+        if (!defined($version) || $version eq '' || $version eq 'undef') {
+            $version = `$^X -m$module -e 'print \$${module}::VERSION' 2>/dev/null </dev/null`;
+        }
+        $version =~ s/^\s*(.*?)\s*$/$1/ if (defined($version));
         return ($version || undef);
     }
 

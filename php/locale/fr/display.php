@@ -96,7 +96,7 @@
     $lang['text_false_positive'] =  "Faux positifs";
     $lang['text_false_negative'] =  "Faux n&eacute;gatifs";
     
-    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard_1.05";
+    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard";
     
     $lang['text_truncate_subject'] = "Tronquer les lignes non-email en:  (caract&egrave;res)";
     $lang['text_truncate_email'] = "Tronquer les lignes email en: (caract&egrave;res)";
@@ -286,4 +286,9 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
-    ?>
+    
+
+    // Missing from this language: in English until translated.
+    $lang['text_activate_javascript'] = 'Please activate javascript.';
+    $lang['text_no_description'] = '(No description provided)';
+?>

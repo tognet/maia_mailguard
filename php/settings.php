@@ -149,7 +149,7 @@
     $smarty->assign('address_id', $address_id);
 
     if (isset($_GET['tab'])) {
-        $smarty->assign('tab', $_GET['tab']);
+        $smarty->assign('tab', intval($_GET['tab']));
     } else {
         $smarty->assign('tab', 0);
     }
@@ -157,7 +157,7 @@
     if ($address_id == 0) {  // for user addresslist display only - domains now have this set nonzero, ie, this also means domain_user == false
         $smarty->assign("auth_method", $auth_method);
         if (($auth_method == "pop3" && !empty($routing_domain)) 
-            || $auth_method == "ldap" || $auth_method == "exchange" 
+            || $auth_method == "ldap"
             || $auth_method == "sql" || $auth_method == "internal"  
             || $auth_method == "external"
         ) {
@@ -354,16 +354,16 @@
         $sth = $dbh->prepare($select);
         $sth->execute();
         
+        $add_admins = array();
         if ($sth->rowcount()) {
-            $add_admins = array();
             while ($row = $sth->fetch()) {
                 $add_admins[] = array(
                     'id' => $row["id"],
                     'name' => $row["user_name"]
                 );
             }
-            $smarty->assign('add_admins', $add_admins);
         }
+        $smarty->assign('add_admins', $add_admins);
     }
 
     // domain users or individual addresses, this is for the thresholds tab

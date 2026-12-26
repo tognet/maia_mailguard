@@ -89,13 +89,13 @@
     $lang['text_all_users'] =  "tutti gli utenti";
     $lang['text_day'] =  "giorno";
     $lang['text_efficiency'] =  "Efficienza";
-    $lang['text_sensitivity'] =  "Sensitività";
-    $lang['text_specificity'] =  "Specificità";
+    $lang['text_sensitivity'] =  "SensitivitÃ ";
+    $lang['text_specificity'] =  "SpecificitÃ ";
     $lang['text_ppv'] =  "PPV";
     $lang['text_npv'] =  "NPV";
     $lang['text_false_positive'] =  "Falsi Positivi";
     $lang['text_false_negative'] =  "Falsi Negativi";
-    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard_1.05";
+    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard";
 
     // Links
     $lang['link_systemwide'] =  "Visualizza tutte le statistiche del sistema";
@@ -282,4 +282,11 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
-    ?>
+    
+
+    // Missing from this language: in English until translated.
+    $lang['text_activate_javascript'] = 'Please activate javascript.';
+    $lang['text_truncate_subject'] = 'Trim non-email lines to: (characters)';
+    $lang['text_truncate_email'] = 'Trim email lines to: (characters)';
+    $lang['text_no_description'] = '(No description provided)';
+?>

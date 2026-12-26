@@ -98,8 +98,8 @@
     $lang['text_virus'] =  "Virus";
     $lang['text_file_name'] =  "Nome File";
     $lang['text_no_subject'] =  "senza oggetto";
-    $lang['text_empty'] =  "La tua area quarantena è vuota.";
-    $lang['text_updated'] =  "La tua area quarantena è stata aggiornata.";
+    $lang['text_empty'] =  "La tua area quarantena Ã¨ vuota.";
+    $lang['text_updated'] =  "La tua area quarantena Ã¨ stata aggiornata.";
     $lang['text_of'] =  "di";
     $lang['text_spam_confirmed'] =  "%d oggetti di spam sospetto sono stati confermati";
     $lang['text_spam_rescued'] =  "%d oggetti di spam sospetto sono stati recuperati";
@@ -131,7 +131,7 @@
     // Link text
     $lang['link_prev'] =  "Prec";
     $lang['link_next'] =  "Succ";
-    $lang['link_quarantine'] =  "Ritorna al menù Quarantena";
+    $lang['link_quarantine'] =  "Ritorna al menÃ¹ Quarantena";
     $lang['link_welcome']  = "Ritorna alla pagina di Benvenuto";
 
     // Shown when a link in a quarantine digest is opened (digest-confirm.tpl).
@@ -140,4 +140,7 @@
     $lang['text_digest_confirm_report'] = "You are about to report this delivered message as spam.";
     $lang['text_digest_confirm_all'] = "You are about to confirm that the following were classified correctly. They will be removed from your quarantine and from your list of delivered mail.";
     $lang['text_digest_nothing'] = "There is nothing to do for this link. The item has already been dealt with, or the link is no longer valid.";
+    // Missing from this language: in English until translated.
+    $lang['text_action'] = 'Action?';
+    $lang['text_rescue_error'] = 'Could not rescue email: ';
 ?>

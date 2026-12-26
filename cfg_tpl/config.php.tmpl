@@ -144,6 +144,11 @@
     $purifier_cache = '/var/www/cache';
 
 
+  // The public statistics page (public.php): the site's mail statistics, all
+  // users together, for anyone, without a login. Off unless true; until
+  // then the page answers "404 Not Found".
+  $enable_public_stats = false;
+
 // Default protection level
 // Level = virus_lover,spam_lover,banned_files_lover,bad_header_lover,
 // bypass_virus_checks,bypass_spam_checks,bypass_banned_checks,bypass_header_checks,
@@ -182,13 +187,13 @@
   $bayes_min_ham_num = 200;
   $bayes_min_spam_num = 200;
 
-  // Chart font to use.  The location and availability of truetype fonts varies 
-  // from system to system.  if the font path is set up right, all you have to 
-  // do is specify the name of the font without the extension. Leaving it blank 
-  // seems to pick a default font.
+  // Font for the statistics charts: the full path of a TrueType font file
+  // with the letters of your users' languages, e.g.
+  // '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'. Empty, or a path that
+  // is not a file, uses GD's built-in font, which shows plain ASCII only:
+  // chart text in other scripts is shown in English.
 	
 	$chart_font = '';
-	//$chart_font = 'coolveti';
 	
 	// Optional Smarty include path.  The usual location for Smarty template libs is in the "Smarty/" folder
 	// under the default include path or in libs/Smarty/, but some distros such as Debian 
@@ -241,7 +246,6 @@
     //    "pop3"     - use a POP3 server to authenticate
     //    "imap"     - use an IMAP server to authenticate
     //    "ldap"     - use an LDAP server to authenticate
-    //    "exchange" - use an Exchange Server to authenticate
     //    "sql"      - use a SQL database server to authenticate
     //    "internal" - use Maia's internal SQL database to authenticate
     $auth_method = "internal";
@@ -259,9 +263,39 @@
 
     // *** AUTHENTICATING VIA IMAP ***
     //
-    // IMAP support is provided by the Net_IMAP PEAR module
-    // http://pear.php.net/package/Net_IMAP
-    // If you need ssl support, set the port to 993 and add "ssl://" to the hostname
+    // IMAP logins go through Maia's own IMAP client (Net/IMAP.php, from
+    // files/composer/net-imap in Maia's source), in place of PEAR's
+    // Net_IMAP.
+    //
+    // Microsoft Exchange Server takes IMAP logins when its IMAP service is
+    // on: use this method for it, with its host name below.
+    //
+    // Recommended for a mail server that is not on this host: IMAP over
+    // SSL/TLS. Set the port to 993 and add "ssl://" to the hostname:
+    //   $auth_imap_host = "ssl://mail.example.com";
+    //   $auth_imap_port = 993;
+    // The connection is then encrypted before anything is sent.
+    //
+    // On port 143 without "ssl://" the connection is encrypted (STARTTLS)
+    // if the server offers it. If it does not, the password is sent
+    // unencrypted: for a server on this host, or on a network you trust.
+    // $auth_imap_allow_plaintext = false refuses that instead.
+    //
+    // An encrypted connection needs the server's certificate to be valid
+    // for the hostname given here, or logins fail; for a server on this
+    // host (localhost, 127.0.0.1, ::1) any certificate is accepted.
+    // Optional settings:
+    //   $auth_imap_tls_ca_file = "/etc/ssl/mail-ca.pem";
+    //       the CA, or the self-signed certificate, to trust
+    //   $auth_imap_tls_peer_name = "mail.example.com";
+    //       the name in the certificate, where it is not the hostname
+    //   $auth_imap_tls_verify = false;
+    //       no certificate checks (true: checks for this host's server too)
+    //   $auth_imap_allow_plaintext = false;
+    //       no login over a connection that is not encrypted
+    //   $auth_imap_timeout = 30;
+    //       seconds to wait for the server (30 when not set)
+    // Why a login could not be checked goes to PHP's error log.
 
     // Standard IMAP
     $auth_imap_host = "localhost";
@@ -314,32 +348,6 @@
     // referrals returned by LDAP servers or not.
     // Active directory seems to need 0 (default is 1)
     $auth_ldap_opt_referrals = 1;
-
-
-    // *** AUTHENTICATING VIA MICROSOFT EXCHANGE SERVER ***
-    //
-    // Modern versions of Exchange Server are IMAP-compliant, and
-    // should work fine using IMAP authentication, except that an
-    // additional "NT Domain" parameter is required.  See the IMAP
-    // section above for more information about available option
-    // flags.  Comments and user-supplied patches are invited, as
-    // I don't have access to such a server to test with.
-
-    // Default NT domain to use if the user leaves the domain
-    // field empty.
-    $auth_exchange_nt_domain = "NTDomain";
-
-    // Set to True if all your users are part of the same NT domain.
-    // If this is the case, there's no need to prompt for this value,
-    // the value in $auth_exchange_nt_domain will always be used.
-    $auth_exchange_only_one_domain = False;
-
-    // Configure this IMAP connection string to suit the needs of your
-    // Exchange Server.  The following placeholders are available:
-    //
-    //    %%NTDOMAIN%% - user-supplied NT domain, or $auth_exchange_nt_domain
-    //    %%USER%%     - user name
-    $auth_exchange_params = "{hostname:port/imap/norsh/notls/%%NTDOMAIN%%/%%USER%%}INBOX";
 
 
     // *** AUTHENTICATING VIA SQL ***

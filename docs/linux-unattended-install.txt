@@ -1,10 +1,17 @@
 Unattended install on Linux
 ===========================
 
-installers/debian-12.sh, debian-13.sh, ubuntu-24.sh and rocky-9.sh ask a
-few questions and then wait for Enter before they start. They can also
-run without anyone at the terminal: for a scripted install, for building
-a container or virtual machine image, or for an automated test.
+Each Linux installer in installers/ asks its questions, shows a summary,
+and starts once that is answered with yes (see installer-questions.txt):
+
+  almalinux-9.sh   almalinux-10.sh  arch.sh          centos-10.sh
+  debian-11.sh     debian-12.sh     debian-13.sh     fedora.sh
+  rhel-9.sh        rhel-10.sh       rocky-9.sh       rocky-10.sh
+  ubuntu-24.sh
+
+They can also run without anyone at the terminal: for a scripted install,
+for building a container or virtual machine image, or for an automated
+test.
 
 How
 ---
@@ -22,7 +29,9 @@ How
      MAIAPASS=the-database-password
      WEBSRV=mx.example.com
      DB_INSTALL
-     RELAY=smtp.example.com
+     MAILDOMAIN=example.com
+     DELIVERY=server
+     NEXTHOP=mail.example.com
 
    HOST      the short host name
    FQDN      the fully qualified host name
@@ -37,8 +46,84 @@ How
    machine and creates the database. Leave the line out when the
    database is on another server.
 
-   RELAY names a relay host for outgoing mail. Leave the line out when
-   this server sends its mail directly.
+   PARTS, which the installer's questions write, names the parts on this
+   host: database, mx, scan, web, cron. PARTS=mx scan installs the mail
+   server and its scanner without the web interface, PARTS=web the web
+   interface alone, and cron with either adds the maintenance jobs, which
+   one host only runs (see installer-questions.txt, cronjob.txt). It can be
+   left out, for a host with the mail server, the scanner and the web
+   interface, which gets the maintenance jobs too when it has DB_INSTALL;
+   when it is there, it has to agree with DB_INSTALL.
+
+   For a database on another server, two more lines can be given:
+
+   DBTYPE    mysql for MariaDB or MySQL (also when the line is left
+             out), pgsql for PostgreSQL. DB_INSTALL installs MariaDB
+             only: a PostgreSQL database is always on another server.
+   DBPORT    the database server's port, when it is not the type's own
+             (3306 for MariaDB and MySQL, 5432 for PostgreSQL)
+
+   Without DB_INSTALL, the installer checks, once Perl's database drivers
+   are installed, that the details reach the database on the other server,
+   before it installs the configuration. When they do not, it says why
+   (nothing answers there, the host name is unknown, the password is
+   refused, no such database), and asks for the details again; unattended,
+   it stops, unless installer.tmpl has a line DB_LATER, for a database
+   that is set up after the install (configtest.pl checks it then).
+
+   Once the details reach it, the installer checks that the database has
+   Maia's tables. When it has none of them, it loads them
+   (files/maia-mysql-linux.sql, files/maia-mysql-freebsd.sql or
+   files/maia-pgsql.sql) when installer.tmpl has a line
+   DB_LOAD_TABLES=yes, which the installer's questions write for a new
+   Maia Mailguard on a database server there is already. Without that
+   line it asks whether to load them, and stops if the answer is no;
+   unattended, it stops. A database with some of Maia's tables but not all
+   of them stops the install: nothing is loaded over them. When the
+   install stops there, nothing has been changed in the database.
+
+   Where filtered mail goes:
+
+   MAILDOMAIN  the domain this server takes mail for; DOMAIN when the
+               line is left out
+   DELIVERY    local: to mailboxes on this host, its system accounts,
+               with Dovecot for IMAP and POP3 and Postfix's port 587;
+               server: on to another mail server, which has the mailboxes
+               (NEXTHOP); none: Postfix's routing is left as it is, for you
+               to set (also when the line is left out)
+   NEXTHOP     that mail server: its name or address, with :PORT when it
+               is not 25
+   TLS_CERT    with DELIVERY=local, the certificate and its key for
+   TLS_KEY     Postfix and Dovecot, both or neither, which have to be there
+               already. Without them, the installer makes a certificate
+               signed by itself, at tls/mail.crt and tls/mail.key in Maia's
+               configuration folder, for you to replace with a real one.
+   MAIL_SETUP  with DELIVERY=local, where this host has a mail setup of its
+               own (its own dovecot.conf, TLS certificate, delivery or
+               submission service): keep, the default, which leaves them
+               as they are, or replace, which moves them aside for Maia's.
+               See "An existing mail setup" in mail-routing.txt.
+
+   SPAMASSASSIN  source: SpamAssassin's release that files/spamassassin.pin
+               names is built from Apache's own download and installed
+               under /usr/local, and the system's package of SpamAssassin
+               is removed. On Debian 12 and 13, Ubuntu 24.04 and the RHEL
+               9 family only, whose packages are behind. Without the line,
+               or with package, the system's package is installed: an
+               unattended install does not replace it unasked, though the
+               install with questions offers to. The same line asks an
+               unattended upgrade for it. See spamassassin-source.txt.
+
+   With DELIVERY=local or server, Postfix reads the domains it takes mail
+   for, and where each one's mail goes, from Maia's database, and the
+   installer adds MAILDOMAIN there with its transport: local:, or
+   NEXTHOP. Further domains are added in the web interface. See
+   mail-routing.txt.
+
+   DELIVERY=local with the database on another server (no DB_INSTALL) is
+   done as asked, with a warning: the hosts that share the database then
+   all deliver the domain to their own accounts. (The interactive install
+   asks first.)
 
    The first eight are required.
 
@@ -47,22 +132,65 @@ How
 
      MAIA_INSTALL_UNATTENDED=1 bash installers/debian-12.sh
 
+   The option --unattended does the same: ./install --unattended, or
+   bash installers/debian-12.sh --unattended.
+
 What is different
 -----------------
 
-- No question is asked and nothing waits for Enter.
-- Where the interactive install reports a problem with the database and
-  waits for Enter before going on, the unattended install stops with a
-  non-zero exit status.
+- No question is asked, and no summary waits for its yes.
+- Where the interactive install reports a problem and waits for Enter
+  before going on, the unattended install stops with a non-zero exit
+  status.
+- The output has no colours (see below).
 
 Without MAIA_INSTALL_UNATTENDED=1 the installers behave as before.
 
+On a host that has Maia already, the installer upgrades it instead of
+installing (see upgrade.txt). Unattended, it does so only when installer.tmpl
+has a line UPGRADE (and UPGRADE_DB, when the database's layout needs
+upgrading too, and the LEGACY_ paths for an install from before 1.05);
+otherwise it stops having changed nothing. It uses the roles it finds (scan,
+web, cron, mx), unless a line ROLES= gives them, and leaves an unused web
+interface from before 1.05 where it is, unless there is a line OLD_WEB=move or
+OLD_WEB=upgrade. What this version needs that is missing is installed.
+
+To start over instead, the installer takes --rescue (or
+MAIA_INSTALL_RESCUE=1): Maia's folders move aside and its database is
+dropped, and so do the settings of Postfix, Dovecot, ClamAV and
+SpamAssassin, whose packages are removed, and installed as on a new host,
+and the installer's cron jobs. If a package cannot be downloaded first,
+nothing changes; if one cannot be removed or installed, --rescue stops
+there, and the same command again goes on from it. MAIA_INSTALL_RESCUE_KEEP
+names what to leave alone (MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"),
+MAIA_INSTALL_RESCUE_APACHE=1 adds the web server's settings, and
+MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first. Starting the
+database server itself over, when it cannot be used as it is, needs
+MAIA_INSTALL_RESCUE_DBSERVER=erase too. See "Starting over" in upgrade.txt.
+
 The same mode exists for FreeBSD: see freebsd-unattended-install.txt.
+
+Colours
+-------
+
+The installers mark their steps and what they find: each stage in cyan,
+"ok" in green, warnings in yellow and errors in red. The colours are used
+only when the output goes to a terminal. They are left out when the
+install is unattended, when NO_COLOR is set in the environment (see
+https://no-color.org) or when TERM is dumb, so a log file gets plain text.
 
 Tested
 ------
 
 The "linux-installers" workflow (.github/workflows/linux-installers.yml)
-runs each of these four installers this way on a fresh system of its
-distribution and then sends mail through the result; see
-tests/linux/install-and-test.sh.
+runs the installers this way on a fresh system of their distribution and
+then sends mail through the result; see tests/linux/install-and-test.sh.
+It tests every installer above except rhel-9.sh and rhel-10.sh, whose
+packages need a Red Hat subscription, and debian-11.sh; fedora.sh on
+Fedora 44 and on Fedora 45. A host with some of Maia's parts (PARTS=web,
+PARTS=mx scan) is tested with tests/parts-and-test.sh, on Debian 13 and
+Rocky Linux 10, and on another system when its installer changes.
+
+Debian 11's long-term support ended on 31 August 2026, and Debian's
+mirrors no longer serve all of its packages. debian-11.sh is kept, but it
+may fail and is no longer tested; it says so when it starts.

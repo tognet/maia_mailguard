@@ -1,4 +1,4 @@
-# Sample maiad.conf file for Maia Mailguard 1.0.4a
+# Sample maiad.conf file for Maia Mailguard 1.0.6
 
 use strict;
 
@@ -88,7 +88,7 @@ $X_HEADER_TAG = 'X-Virus-Scanned';
 #   * Will appear in the headers of filtered mail
 #   * Typically the name of the mail filter, e.g. 'Maia Mailguard'
 
-$X_HEADER_LINE = "Maia Mailguard 1.0.4a";
+$X_HEADER_LINE = "Maia Mailguard 1.0.6";
 
 
 # Mail domain ($mydomain)
@@ -206,18 +206,12 @@ $LOGFILE = "/var/log/maia/maiad.log";
 @lookup_sql_dsn = ( ['DBI:mysql:__DBNAME__:__DBHOST__:3306', 'maia', '__PASSWORD__'] );
 
 
-# BerkeleyDB/libdb ($enable_db)
-#   * Set to 1 to enable the use of BerkeleyDB features, 0 to disable
-#   * If enabled, stores data for optional SNMP agents and nanny utility
-
-$enable_db = 1;
-
-
 # Result cache ($enable_global_cache)
 #   * No longer used: maiad checks every message on its own and does
 #       not reuse the results of earlier checks.
 #   * The setting is still accepted, so existing configuration files
-#       keep working, but it has no effect.  $enable_db works without it.
+#       keep working, but it has no effect.  So are $enable_db and
+#       $db_home: maiad keeps no BerkeleyDB files any more.
 
 $enable_global_cache = 0;
 

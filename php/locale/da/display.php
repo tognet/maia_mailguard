@@ -95,7 +95,7 @@
     $lang['text_npv'] =  "NPV";
     $lang['text_falske_positive'] =  "Falske positiver";
     $lang['text_falske_negative'] =  "Falske negativer";
-    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard_1.05";
+    $lang['powered_by'] = "Powered by Maia Mailguard - https://github.com/einheit/maia_mailguard";
     
     $lang['text_truncate_subject'] = "Trim ikke-email linier til: (karaktere)";
     $lang['text_truncate_email'] = "Trim email linier til: (karaktere)";
@@ -125,8 +125,8 @@
     $lang['header_explanation'] =  "Forklaring";
 
     $lang['array_header'] =  array("ham"            => "Bekræftet ikke-spam",
-                                      "formodet_ham"  => "Ubekræftet ikke-spam",
-                                      "formodet_spam" => "Formodet spam",
+                                      "suspected_ham"  => "Ubekræftet ikke-spam",
+                                      "suspected_spam" => "Formodet spam",
                                       "spam"           => "Bekræftet spam",
                                       "virus"          => "Virus/Skadelig software",
                                       "fp"             => "Falske Positiver",
@@ -134,12 +134,12 @@
                                       "wl"             => "Godkendte afsendere",
                                       "bl"             => "Blokerede afsendere",
                                       "bad_header"     => "Ukorrekte mail headers",
-                                      "blokerede_fil"    => "Blokerede filvedhæng",
-                                      "for store"       => "For store emails");
+                                      "banned_file"    => "Blokerede filvedhæng",
+                                      "oversized"       => "For store emails");
 
     $lang['array_count'] =  array("ham"            => "Bekræftet ikke-spam modtaget",
-                                      "formodet_ham"  => "Ubekræftet ikke-spam modtaget",
-                                      "formodet_spam" => "Formodet spam i karantæne",
+                                      "suspected_ham"  => "Ubekræftet ikke-spam modtaget",
+                                      "suspected_spam" => "Formodet spam i karantæne",
                                       "spam"           => "Bekræftet spam modtaget",
                                       "virus"          => "Vira modtaget",
                                       "fp"             => "Emails fejlmarkeret som spam",
@@ -147,12 +147,12 @@
                                       "wl"             => "Emails modtaget fra godkendte afsendere",
                                       "bl"             => "Emails modtaget fra blokerede afsendere",
                                       "bad_header"     => "Emails med ukorrekte mail headers",
-                                      "blokerede_fil"    => "Emails med blokerede filvedhæng",
-                                      "for store"      => "Emails for store til scanning");
+                                      "banned_file"    => "Emails med blokerede filvedhæng",
+                                      "oversized"      => "Emails for store til scanning");
 
     $lang['array_arrivals'] =  array("ham"            => "Ikke-spam modtaget",
-                                      "formodet_ham"  => "Ubekræftet ikke-spam modtaget",
-                                      "formodet_spam" => "Formodet spam modtaget",
+                                      "suspected_ham"  => "Ubekræftet ikke-spam modtaget",
+                                      "suspected_spam" => "Formodet spam modtaget",
                                       "spam"           => "Bekræftet spam modtaget",
                                       "virus"          => "Vira modtaget",
                                       "fp"             => "Falske positive fejl",
@@ -160,12 +160,12 @@
                                       "wl"             => "Godkendte emails modtaget",
                                       "bl"             => "Blokerede emails modtaget",
                                       "bad_header"     => "Ukorrekte headere modtaget",
-                                      "blokerede_fil"    => "Blokerede filvedhæng modtaget",
-                                      "for store"      => "For store emails modtaget");
+                                      "banned_file"    => "Blokerede filvedhæng modtaget",
+                                      "oversized"      => "For store emails modtaget");
 
     $lang['array_highest_score'] =  array("ham"            => "Højeste ikke-spam score",
-                                      "formodet_ham"  => "Højeste ubekræftet ikke-spam score",
-                                      "formodet_spam" => "Højeste formodet spam score",
+                                      "suspected_ham"  => "Højeste ubekræftet ikke-spam score",
+                                      "suspected_spam" => "Højeste formodet spam score",
                                       "spam"           => "Højeste spam score",
                                       "virus"          => "",
                                       "fp"             => "Højeste falske posivie score",
@@ -173,12 +173,12 @@
                                       "wl"             => "",
                                       "bl"             => "",
                                       "bad_header"     => "",
-                                      "blokerede_fil"    => "",
-                                      "for store"      => "");
+                                      "banned_file"    => "",
+                                      "oversized"      => "");
 
     $lang['array_lowest_score'] =  array("ham"            => "Laveste ikke-spam score",
-                                      "formodet_ham"  => "Laveste ubekræftet ikke-spam score",
-                                      "formodet_spam" => "Laveste formodet spam score",
+                                      "suspected_ham"  => "Laveste ubekræftet ikke-spam score",
+                                      "suspected_spam" => "Laveste formodet spam score",
                                       "spam"           => "Laveste spam score",
                                       "virus"          => "",
                                       "fp"             => "Laveste falske positive score",
@@ -186,12 +186,12 @@
                                       "wl"             => "",
                                       "bl"             => "",
                                       "bad_header"     => "",
-                                      "blokerede_fil"    => "",
-                                      "for store"      => "");
+                                      "banned_file"    => "",
+                                      "oversized"      => "");
 
     $lang['array_average_score'] =  array("ham"            => "Gennemsnitlige ikke-spam score",
-                                      "formodet_ham"  => "Gennemsnitlige ubekræftet ikke-spam score",
-                                      "formodet_spam" => "Gennemsnitlige formodet spam score",
+                                      "suspected_ham"  => "Gennemsnitlige ubekræftet ikke-spam score",
+                                      "suspected_spam" => "Gennemsnitlige formodet spam score",
                                       "spam"           => "Gennemsnitlige spam score",
                                       "virus"          => "",
                                       "fp"             => "Gennemsnitlige falske positive score",
@@ -199,12 +199,12 @@
                                       "wl"             => "",
                                       "bl"             => "",
                                       "bad_header"     => "",
-                                      "blokerede_fil"    => "",
-                                      "for store"      => "");
+                                      "banned_file"    => "",
+                                      "oversized"      => "");
 
     $lang['array_largest_størrelse'] =  array("ham"            => "Støreste ikke-spam størrelse",
-                                      "formodet_ham"  => "Støreste ubekræftet ikke-spam størrelse",
-                                      "formodet_spam" => "Støreste formodet spam størrelse",
+                                      "suspected_ham"  => "Støreste ubekræftet ikke-spam størrelse",
+                                      "suspected_spam" => "Støreste formodet spam størrelse",
                                       "spam"           => "Støreste spam størrelse",
                                       "virus"          => "Støreste virus størrelse",
                                       "fp"             => "Støreste falske positive størrelse",
@@ -212,12 +212,12 @@
                                       "wl"             => "Støreste godkendte itikkestørrelse",
                                       "bl"             => "Støreste blokerede email størrelse",
                                       "bad_header"     => "Støreste ukorrekt header størrelse",
-                                      "blokerede_fil"    => "Støreste blokerede fil størrelse",
-                                      "for store"      => "Støreste email størrelse");
+                                      "banned_file"    => "Støreste blokerede fil størrelse",
+                                      "oversized"      => "Støreste email størrelse");
 
     $lang['array_smallest_størrelse'] =  array("ham"            => "Mindste ikke-spam størrelse",
-                                      "formodet_ham"  => "Mindste ubekræftet ikke-spam størrelse",
-                                      "formodet_spam" => "Mindste formodet spam størrelse",
+                                      "suspected_ham"  => "Mindste ubekræftet ikke-spam størrelse",
+                                      "suspected_spam" => "Mindste formodet spam størrelse",
                                       "spam"           => "Mindste spam størrelse",
                                       "virus"          => "Mindste virus størrelse",
                                       "fp"             => "Mindste falske positive størrelse",
@@ -225,12 +225,12 @@
                                       "wl"             => "Mindste godkendte email størrelse",
                                       "bl"             => "Mindste blokerede email størrelse",
                                       "bad_header"     => "Mindste ukorrekte header størrelse",
-                                      "blokerede_fil"    => "Mindste blokerede fil størrelse",
-                                      "for store"      => "Mindste email størrelse");
+                                      "banned_file"    => "Mindste blokerede fil størrelse",
+                                      "oversized"      => "Mindste email størrelse");
 
     $lang['array_average_størrelse'] =  array("ham"            => "Gennemsnitlige ikke-spam størrelse",
-                                      "formodet_ham"  => "Gennemsnitlige ubekræftet ikke-spam størrelse",
-                                      "formodet_spam" => "Gennemsnitlige formodet spam størrelse",
+                                      "suspected_ham"  => "Gennemsnitlige ubekræftet ikke-spam størrelse",
+                                      "suspected_spam" => "Gennemsnitlige formodet spam størrelse",
                                       "spam"           => "Gennemsnitlige spam størrelse",
                                       "virus"          => "Gennemsnitlige virus størrelse",
                                       "fp"             => "Gennemsnitlige falske positive størrelse",
@@ -238,12 +238,12 @@
                                       "wl"             => "Gennemsnitlige godkendte email størrelse",
                                       "bl"             => "Gennemsnitlige blokerede emaill størrelse",
                                       "bad_header"     => "Gennemsnitlige ukorrekte header  størrelse",
-                                      "blokerede_fil"    => "Gennemsnitlige blokerede fil email størrelse",
-                                      "for store"      => "Gennemsnitlige for store email størrelse");
+                                      "banned_file"    => "Gennemsnitlige blokerede fil email størrelse",
+                                      "oversized"      => "Gennemsnitlige for store email størrelse");
 
     $lang['array_båndbredde'] =  array("ham"            => "Ikke-spam båndbredde",
-                                      "formodet_ham"  => "Ubekræftet ikke-spam båndbredde",
-                                      "formodet_spam" => "Formodet spam båndbredde",
+                                      "suspected_ham"  => "Ubekræftet ikke-spam båndbredde",
+                                      "suspected_spam" => "Formodet spam båndbredde",
                                       "spam"           => "Spam båndbredde",
                                       "virus"          => "Virus båndbredde",
                                       "fp"             => "Falske positive båndbredde",
@@ -251,12 +251,12 @@
                                       "wl"             => "Godkendte email båndbredde",
                                       "bl"             => "Blokerede email båndbredde",
                                       "bad_header"     => "Ukorrekte header email båndbredde",
-                                      "blokerede_fil"    => "Blokerede fil email båndbredde",
-                                      "for store"      => "For store email båndbredde");
+                                      "banned_file"    => "Blokerede fil email båndbredde",
+                                      "oversized"      => "For store email båndbredde");
 
     $lang['array_pris'] =  array("ham"            => "Ikke-spam båndbredde pris",
-                                      "formodet_ham"  => "Ubekræftet ikke-spam båndbredde pris",
-                                      "formodet_spam" => "Formodet spam båndbredde pris",
+                                      "suspected_ham"  => "Ubekræftet ikke-spam båndbredde pris",
+                                      "suspected_spam" => "Formodet spam båndbredde pris",
                                       "spam"           => "Spam båndbredde pris",
                                       "virus"          => "Virus båndbredde pris",
                                       "fp"             => "Falske positive båndbredde pris",
@@ -264,12 +264,12 @@
                                       "wl"             => "Godkendte email båndbredde pris",
                                       "bl"             => "Blokerede email båndbredde pris",
                                       "bad_header"     => "Ukorrekte header email båndbredde pris",
-                                      "blokerede_fil"    => "Blokerede fil email båndbredde pris",
-                                      "for store"      => "For store email båndbredde pris");
+                                      "banned_file"    => "Blokerede fil email båndbredde pris",
+                                      "oversized"      => "For store email båndbredde pris");
 
     $lang['array_percentage'] =  array("ham"            => "Procentdel af alle modtaget emails",
-                                      "formodet_ham"  => "Procentdel af alle modtaget emails",
-                                      "formodet_spam" => "Procentdel af alle modtaget emails",
+                                      "suspected_ham"  => "Procentdel af alle modtaget emails",
+                                      "suspected_spam" => "Procentdel af alle modtaget emails",
                                       "spam"           => "Procentdel af alle modtaget emails",
                                       "virus"          => "Procentdel af alle modtaget emails",
                                       "fp"             => "Procentdel af alle modtaget emails",
@@ -277,12 +277,93 @@
                                       "wl"             => "Procentdel af alle modtaget emails",
                                       "bl"             => "Procentdel af alle modtaget emails",
                                       "bad_header"     => "Procentdel af alle modtaget emails",
-                                      "blokerede_fil"    => "Procentdel af alle modtaget emails",
-                                      "for store"      => "Procentdel af alle modtaget emails");
+                                      "banned_file"    => "Procentdel af alle modtaget emails",
+                                      "oversized"      => "Procentdel af alle modtaget emails");
 
     // Shown in place of a message that maiad stored encrypted ($key_file) when
     // the web interface cannot decrypt it
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
-    ?>
+    
+
+    // Missing from this language: in English until translated.
+    $lang['text_false_positive'] = 'False Positive';
+    $lang['text_false_negative'] = 'False Negative';
+    $lang['text_activate_javascript'] = 'Please activate javascript.';
+    $lang['text_no_description'] = '(No description provided)';
+    $lang['header_size'] = 'Size';
+    $lang['header_bandwidth'] = 'Bandwidth';
+    $lang['header_cost'] = 'Cost';
+    $lang['header_items'] = 'Items';
+    $lang['array_largest_size'] = array (
+  'ham' => 'Largest non-spam size',
+  'suspected_ham' => 'Largest unconfirmed non-spam size',
+  'suspected_spam' => 'Largest suspected spam size',
+  'spam' => 'Largest spam size',
+  'virus' => 'Largest virus size',
+  'fp' => 'Largest false positive size',
+  'fn' => 'Largest false negative size',
+  'wl' => 'Largest whitelisted item size',
+  'bl' => 'Largest blacklisted item size',
+  'bad_header' => 'Largest bad header item size',
+  'banned_file' => 'Largest banned file item size',
+  'oversized' => 'Largest oversized item size',
+);
+    $lang['array_smallest_size'] = array (
+  'ham' => 'Smallest non-spam size',
+  'suspected_ham' => 'Smallest unconfirmed non-spam size',
+  'suspected_spam' => 'Smallest suspected spam size',
+  'spam' => 'Smallest spam size',
+  'virus' => 'Smallest virus size',
+  'fp' => 'Smallest false positive size',
+  'fn' => 'Smallest false negative size',
+  'wl' => 'Smallest whitelisted item size',
+  'bl' => 'Smallest blacklisted item size',
+  'bad_header' => 'Smallest bad header item size',
+  'banned_file' => 'Smallest banned file item size',
+  'oversized' => 'Smallest oversized item size',
+);
+    $lang['array_average_size'] = array (
+  'ham' => 'Average non-spam size',
+  'suspected_ham' => 'Average unconfirmed non-spam size',
+  'suspected_spam' => 'Average suspected spam size',
+  'spam' => 'Average spam size',
+  'virus' => 'Average virus size',
+  'fp' => 'Average false positive size',
+  'fn' => 'Average false negative size',
+  'wl' => 'Average whitelisted item size',
+  'bl' => 'Average blacklisted item size',
+  'bad_header' => 'Average bad header item size',
+  'banned_file' => 'Average banned file item size',
+  'oversized' => 'Average oversized item size',
+);
+    $lang['array_bandwidth'] = array (
+  'ham' => 'Non-spam bandwidth',
+  'suspected_ham' => 'Unconfirmed non-spam bandwidth',
+  'suspected_spam' => 'Suspected spam bandwidth',
+  'spam' => 'Spam bandwidth',
+  'virus' => 'Virus bandwidth',
+  'fp' => 'False positive bandwidth',
+  'fn' => 'False negative bandwidth',
+  'wl' => 'Whitelisted item bandwidth',
+  'bl' => 'Blacklisted item bandwidth',
+  'bad_header' => 'Bad header item bandwidth',
+  'banned_file' => 'Banned file item bandwidth',
+  'oversized' => 'Oversized item bandwidth',
+);
+    $lang['array_cost'] = array (
+  'ham' => 'Non-spam bandwidth cost',
+  'suspected_ham' => 'Unconfirmed non-spam bandwidth cost',
+  'suspected_spam' => 'Suspected spam bandwidth cost',
+  'spam' => 'Spam bandwidth cost',
+  'virus' => 'Virus bandwidth cost',
+  'fp' => 'False positive bandwidth cost',
+  'fn' => 'False negative bandwidth cost',
+  'wl' => 'Whitelisted item bandwidth cost',
+  'bl' => 'Blacklisted item bandwidth cost',
+  'bad_header' => 'Bad header item bandwidth cost',
+  'banned_file' => 'Banned file item bandwidth cost',
+  'oversized' => 'Oversized item bandwidth cost',
+);
+?>

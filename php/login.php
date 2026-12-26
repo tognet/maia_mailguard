@@ -90,11 +90,13 @@ if (isset($_GET["super"])) {
 
    // Determine the initial language preference,
    // either from default or from manually selected link
-if (isset($_GET["lang"]) && strlen($_GET["lang"]) == 2 ) {
-    $display_language = trim($_GET["lang"]);
+   // (only a language Maia has: any other code made the page stop with an
+   // error when it loaded that language's files)
+if (isset($_GET["lang"]) && language_or_default($_GET["lang"]) == strtolower(trim($_GET["lang"]))) {
+    $display_language = language_or_default($_GET["lang"]);
     $display_language_is_default = false;
-} elseif (isset($_GET["prevlang"]) && strlen($_GET["prevlang"]) == 2) {
-    $display_language = trim($_GET["prevlang"]);
+} elseif (isset($_GET["prevlang"]) && language_or_default($_GET["prevlang"]) == strtolower(trim($_GET["prevlang"]))) {
+    $display_language = language_or_default($_GET["prevlang"]);
     $display_language_is_default = true;
 } else {
     $display_language = $default_display_language;
@@ -118,20 +120,6 @@ if (isset($_GET["lang"]) && strlen($_GET["lang"]) == 2 ) {
    require_once "smarty.php";
    $smarty->assign("super", $super);
    $smarty->assign("server_timestamp", $server_timestamp);
-   
-   // Check for an NTDOMAIN cookie
-if ($auth_method == "exchange") {
-    if ($auth_exchange_only_one_domain) {
-        $nt_domain = $auth_exchange_nt_domain;
-    } else {
-        if (isset($_COOKIE["NTDOMAIN"])) {
-            $nt_domain = trim($_COOKIE["NTDOMAIN"]);
-        } else {
-            $nt_domain = $auth_exchange_nt_domain;
-        }
-    }
-    $smarty->assign('nt_domain', $nt_domain);
-}
    
    $smarty->assign('auth_method', $auth_method);
    $smarty->assign('routing_domain', $routing_domain);
