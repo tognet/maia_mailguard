@@ -1,0 +1,22 @@
+# Throwaway: what ./install says on real systems that are past their support.
+name: old-systems-debug
+on:
+  push:
+    branches: [netbsd-bayes-debug]
+permissions:
+  contents: read
+jobs:
+  old:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: eol-releases
+      - run: |
+          for i in debian:9 debian:10 debian:11 ubuntu:18.04 ubuntu:20.04 ubuntu:24.10 centos:6 centos:7 centos:8 quay.io/centos/centos:stream8 rockylinux:8 almalinux:8 oraclelinux:7 oraclelinux:8 fedora:32 fedora:43 opensuse/leap:15.6 debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 fedora:45 rockylinux/rockylinux:10 archlinux:latest; do
+            echo "######## $i"
+            docker pull -q "$i" >/dev/null 2>&1 || { echo "(no such image)"; continue; }
+            docker run --rm -v "$PWD:/src:ro" "$i" sh -c 'cp -R /src /tmp/m; cd /tmp/m; ls / >/tmp/before; echo "--- -n"; sh ./install -n; echo "status $?"; echo "--- ./install, Enter or nothing as the answer"; printf "\n" | sh ./install --text 2>&1 | head -n 30; ls -A /etc | grep -c maia' 2>&1 | cut -c1-200
+            docker rmi -f "$i" >/dev/null 2>&1
+          done
