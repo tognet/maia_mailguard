@@ -60,13 +60,35 @@ install_scanner_packages() {
   pkgin_all clamav
 }
 
+# mysql_driver_sound: the DBD::mysql that is here is not one that NetBSD 11
+# stops (nor is it where there is none). DBD::mysql 4.052 hands the first byte
+# of every value it is given to isspace() as a signed char, so one that is not
+# ASCII, as in an accented word or in Bayes's tokens, is a negative number.
+# NetBSD 11's C library ends a program that does that, with a segmentation
+# fault: maiad, or sa-learn. Built with characters unsigned, as they always
+# are on some processors, it hands over what isspace() takes. The build
+# below leaves a file that says so.
+mysql_driver_sound() {
+  [ "$(uname -r | sed 's/[^0-9].*//')" -ge 11 ] || return 0
+  _dbd=$(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION, " ", $INC{"DBD/mysql.pm"}' 2>/dev/null)
+  case "$_dbd" in
+  4.*) _dbd=${_dbd#* }; [ -f "${_dbd%.pm}/maia-unsigned-char" ] ;;
+  *) return 0 ;;
+  esac
+}
+
 # install_mysql_driver: DBD::mysql 4.052, built from CPAN against MariaDB's
-# client library, unless a DBD::mysql that loads is here already
+# client library, unless a DBD::mysql that loads, and is sound, is here
+# already
 install_mysql_driver() {
   stage "Building Perl's MySQL driver, DBD::mysql 4.052, against MariaDB's client"
   if perl -MDBD::mysql -e 1 2>/dev/null; then
-    ok "DBD::mysql $(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION') is here already"
-    return 0
+    if mysql_driver_sound; then
+      ok "DBD::mysql $(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION') is here already"
+      return 0
+    fi
+    echo "The DBD::mysql that is here is built again: NetBSD 11 stops a program that uses"
+    echo "it as it was built, at the first value that starts with a letter beyond ASCII."
   fi
   # (the client of the MariaDB release pkgsrc's other packages need:
   # pkgin_mariadb, packages-lib.sh)
@@ -77,10 +99,32 @@ install_mysql_driver() {
     fail "comp set is not installed (sysinst can add it)"
     return 1
   fi
-  cpanm --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
-  if step_wait "DBD::mysql, built from CPAN" $! \
-      && perl -MDBD::mysql -e 1 2>/dev/null; then
+  # (its build asks mysql_config for the compiler's flags: it asks one that
+  # adds -funsigned-char to them; mysql_driver_sound, above)
+  _config=$(command -v mysql_config || command -v mariadb_config)
+  _ask=$(mktemp -d /tmp/maia-mysql-config.XXXXXX) || return 1
+  cat >"$_ask/mysql_config" <<CONFIG
+#!/bin/sh
+case "\$*" in
+--cflags) echo "\$($_config --cflags) -funsigned-char" ;;
+*) exec $_config "\$@" ;;
+esac
+CONFIG
+  chmod 755 "$_ask" "$_ask/mysql_config"
+  DBD_MYSQL_CONFIG=$_ask/mysql_config cpanm --verbose --reinstall --notest DBD::mysql@4.052 \
+    >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
+  step_wait "DBD::mysql, built from CPAN" $!
+  _built=$?
+  rm -rf "${_ask:?}"
+  if [ "$_built" = 0 ] && perl -MDBD::mysql -e 1 2>/dev/null; then
     ok "DBD::mysql 4.052 is built and installed"
+    if grep -q -- '-c .*-funsigned-char' /tmp/dbd-mysql-build.log; then
+      _dbd=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"}')
+      echo "Built by Maia Mailguard's installer with -funsigned-char: see netbsd/scripts/scanner-packages.sh" \
+        >"${_dbd%.pm}/maia-unsigned-char"
+    else
+      warn "it was built with characters signed: NetBSD 11 stops maiad at a value that starts beyond ASCII"
+    fi
     rm -f /tmp/dbd-mysql-build.log
   else
     fail "DBD::mysql could not be built (it needs CPAN, on the Internet):"
