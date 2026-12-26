@@ -99,20 +99,32 @@ install_mysql_driver() {
     fail "comp set is not installed (sysinst can add it)"
     return 1
   fi
-  # (the flags its build asks mysql_config for, and characters unsigned:
-  # mysql_driver_sound, above)
-  _flags=$(mysql_config --cflags 2>/dev/null || mariadb_config --cflags 2>/dev/null)
-  if [ -n "$_flags" ]; then
-    DBD_MYSQL_CFLAGS="$_flags -funsigned-char" cpanm --reinstall --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
-  else
-    cpanm --reinstall --notest DBD::mysql@4.052 >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
-  fi
-  if step_wait "DBD::mysql, built from CPAN" $! \
-      && perl -MDBD::mysql -e 1 2>/dev/null; then
+  # (its build asks mysql_config for the compiler's flags: it asks one that
+  # adds -funsigned-char to them; mysql_driver_sound, above)
+  _config=$(command -v mysql_config || command -v mariadb_config)
+  _ask=$(mktemp -d /tmp/maia-mysql-config.XXXXXX) || return 1
+  cat >"$_ask/mysql_config" <<CONFIG
+#!/bin/sh
+case "\$*" in
+--cflags) echo "\$($_config --cflags) -funsigned-char" ;;
+*) exec $_config "\$@" ;;
+esac
+CONFIG
+  chmod 755 "$_ask" "$_ask/mysql_config"
+  DBD_MYSQL_CONFIG=$_ask/mysql_config cpanm --verbose --reinstall --notest DBD::mysql@4.052 \
+    >/tmp/dbd-mysql-build.log 2>&1 </dev/null &
+  step_wait "DBD::mysql, built from CPAN" $!
+  _built=$?
+  rm -rf "${_ask:?}"
+  if [ "$_built" = 0 ] && perl -MDBD::mysql -e 1 2>/dev/null; then
     ok "DBD::mysql 4.052 is built and installed"
-    _dbd=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"}')
-    [ -z "$_flags" ] || echo "Built by Maia Mailguard's installer with -funsigned-char: see netbsd/scripts/scanner-packages.sh" \
-      >"${_dbd%.pm}/maia-unsigned-char"
+    if grep -q -- '-c .*-funsigned-char' /tmp/dbd-mysql-build.log; then
+      _dbd=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"}')
+      echo "Built by Maia Mailguard's installer with -funsigned-char: see netbsd/scripts/scanner-packages.sh" \
+        >"${_dbd%.pm}/maia-unsigned-char"
+    else
+      warn "it was built with characters signed: NetBSD 11 stops maiad at a value that starts beyond ASCII"
+    fi
     rm -f /tmp/dbd-mysql-build.log
   else
     fail "DBD::mysql could not be built (it needs CPAN, on the Internet):"
