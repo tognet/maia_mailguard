@@ -47,7 +47,10 @@ What goes where
                                     Smarty to the smarty3 package's folder
   /etc/mail/spamassassin            SpamAssassin's configuration (Ubuntu's
                                     link to /etc/spamassassin), with Maia's
-                                    clamav.cf and sanesecurity.cf
+                                    clamav.cf and sanesecurity.cf,
+                                    and the settings that keep Bayes and
+                                    TxRep in Maia's database
+                                    (bayes-txrep-sql.txt)
 
 maia.conf, maiad.conf and config.php hold the database password, so they
 are root's, mode 640, and no other account can read them but the group

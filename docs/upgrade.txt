@@ -357,6 +357,22 @@ it does; unattended, it only warns ("Installed twice" in
 spamassassin-source.txt).
 
 
+TxRep's records
+---------------
+
+On a host that keeps TxRep, SpamAssassin's record of senders, in SQL, the
+upgrade looks whether SpamAssassin counts right in it, as it is set there,
+and whether records of it are wrong: SpamAssassin's releases up to 4.0.3 can
+damage them, and mail is then scored far too high or too low. Where that is
+so, it offers to set it right, with yes as the answer as it comes: the
+settings that make SpamAssassin count right are added, and TxRep starts over,
+with a copy of its records kept in the database. Unattended, it only says so,
+unless installer.tmpl has TXREP=repair. See bayes-txrep-sql.txt.
+
+The upgrade does not move Bayes or TxRep into the database on a host that
+keeps them in files, or has no TxRep: bayes-txrep-sql.txt says how to.
+
+
 A web interface from before 1.05
 --------------------------------
 
@@ -658,6 +674,13 @@ package stays, unless there is a line
 
 to install SpamAssassin's release in its place (see "SpamAssassin's own
 release", above).
+
+Where TxRep is kept in SQL and counts wrong, or has wrong records, it is left
+so, and said, unless there is a line
+
+  TXREP=repair
+
+to set it right (see "TxRep's records", above).
 
 For a Linux install from before 1.05, nothing is guessed: installer.tmpl
 gives each path, and one it does not give is none:

@@ -56,7 +56,10 @@ What goes where
                                     its mcrypt_compat
   /usr/share/php/Smarty             Smarty 3, Fedora's php-Smarty package
   /etc/mail/spamassassin            SpamAssassin's configuration, with
-                                    Maia's clamav.cf and sanesecurity.cf
+                                    Maia's clamav.cf and sanesecurity.cf,
+                                    and the settings that keep Bayes and
+                                    TxRep in Maia's database
+                                    (bayes-txrep-sql.txt)
   /etc/clamd.d/scan.conf            clamd's configuration, replaced by the
                                     installer (see below)
 

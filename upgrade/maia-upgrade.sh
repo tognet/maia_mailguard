@@ -807,6 +807,8 @@ if [ "${1:-}" = --cron ]; then
         echo "  stats-snapshot.pl             every hour    the statistics, for the web interface"
         echo "  expire-quarantine-cache.pl    every night   removes old unconfirmed spam"
         echo "  load-sa-rules.pl              every night   SpamAssassin's rules, into the database"
+        [ -n "$(cron_block_sql)" ] \
+            && echo "  maiadbtool.pl                 every night   removes old Bayes data, and senders not seen"
         echo "  send-quarantine-digests.pl    twice a day   mails each user their quarantine's digest"
         echo "  send-quarantine-reminders.pl  once a week   the reminder mail: commented out, and"
         echo "                                              off until its # is taken away"
@@ -1158,6 +1160,61 @@ if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_script
     fi
 fi
 
+# TxRep, SpamAssassin's record of senders, on a host that keeps it in SQL
+# (frontend/sa-sql.pl, docs/bayes-txrep-sql.txt): SpamAssassin's releases up
+# to 4.0.3 can count wrong in it, as they come, and mail is then scored far
+# too high or too low. What is here is looked at: whether this SpamAssassin
+# counts right as it is set, and how many records have averages that no mail
+# can have given (a few can be senders listed by hand). txr_do: lines (the
+# settings that make it count right are added, and TxRep starts over: records
+# kept by signer do not fit them), over (it starts over alone), or nothing.
+# With questions the host is asked; unattended, installer.tmpl's TXREP=repair
+# asks for it, and without the line it is only said.
+txr_do=; txr_offer=; txr_say=; txr_done=
+txr() { sed -n "s/^$1=//p" "$tmp/txrep" | head -n 1; }
+if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
+    . ./frontend/sa-sql.sh
+    cron_values
+    PATH=$cron_path:$PATH perl frontend/sa-sql.pl look --dir "$sa_dir" --account "${daemon_user:-$cron_account}" \
+        >"$tmp/txrep" 2>/dev/null </dev/null
+    if [ "$(txr txrep)" = sql ] && [ -n "$(txr rows)" ]; then
+        # (the pinned release, where it goes on this host now, has the fix)
+        if [ "$(txr counts)" != right ] && ! { [ -n "$sa_do" ] && [ -n "$(sa_pin PATCH)" ]; }; then
+            txr_say="SpamAssassin $(txr version) counts wrong in it, as it is set here: $(txr counts)."
+            [ "$(txr with_lines)" = right ] && txr_offer=lines
+        fi
+        if [ "$(txr wrong)" -ge 5 ]; then
+            txr_say="${txr_say:+$txr_say }$(txr wrong) of its $(txr rows) records have averages that no mail can have given: mail from those senders is scored far too high or too low."
+            : "${txr_offer:=over}"
+        fi
+    fi
+    if [ "$UNATTENDED" = 1 ]; then
+        case "$(tmpl TXREP)" in
+        repair) txr_do=$txr_offer ;;
+        '') ;;
+        *) fail "installer.tmpl: TXREP=$(tmpl TXREP), where it can only be repair"; fail "nothing was changed"; exit 1 ;;
+        esac
+    elif [ -n "$txr_offer" ]; then
+        stage "TxRep, SpamAssassin's record of senders"
+        echo "TxRep scores mail by what SpamAssassin has seen of its sender before. This host keeps it in SQL. $txr_say" \
+            | fold -s -w 78 | sed 's/ *$//'
+        echo
+        echo "The upgrade can set it right:"
+        if [ "$txr_offer" = lines ]; then
+            echo "  - the settings with which SpamAssassin counts right are added, in"
+            echo "    $sa_dir/10_maia_txrep_counts.cf:"
+            echo "    a sender is then known by address and network, not by who signed a message"
+        fi
+        echo "  - TxRep starts over, and knows its senders again as their mail comes in. A"
+        echo "    copy of its records stays in the database. Senders that were listed by"
+        echo "    hand (spamassassin --add-addr-to-welcomelist) have to be listed again"
+        echo "Every host that shares this database needs it: upgrade each of them."
+        ask "Set TxRep right? (Y/n)"
+        read -r answer || answer=
+        case "$answer" in [nN]*) ;; *) txr_do=$txr_offer ;; esac
+    fi
+fi
+
 # convert_now: the config.php the converted web interface will have, made
 # in the temporary folder ($web_cfg), or why it can not be ($web_hold)
 web_cfg=
@@ -1432,6 +1489,14 @@ elif [ "$sa_do" = move ]; then
     echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
 fi
 [ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside its own release, is removed"
+if [ "$txr_do" = lines ]; then
+    echo "  - TxRep, SpamAssassin's record of senders, counts right from now on (settings in"
+    echo "    $sa_dir/10_maia_txrep_counts.cf), and starts over;"
+    echo "    a copy of its records stays in the database"
+elif [ "$txr_do" = over ]; then
+    echo "  - TxRep, SpamAssassin's record of senders, starts over: some of its records are"
+    echo "    wrong. A copy of them stays in the database"
+fi
 if [ -z "$sa_do" ] && [ -n "$sa_needed" ] && { sa_older "$sa_from" "$sa_to" || [ "$(tmpl SPAMASSASSIN)" = source ]; }; then
     echo "  - SpamAssassin stays the system's package${sa_from:+ ($sa_from)}: $sa_to from its own release"
     echo "    would take its place, but other packages here need it ($sa_needed)"
@@ -1607,6 +1672,17 @@ if [ -n "$sa_do" ]; then
         [ "$sa_do" = switch ] && cp linux/scripts/spamassassin-package-back.sh "$backup/"
     else
         warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
+    fi
+fi
+
+if [ -n "$txr_do" ]; then
+    stage "Setting TxRep right"
+    # (rollback.sh leaves both: the settings make every release count right)
+    make_backup
+    if [ "$txr_do" = lines ] && ! sa_sql_run lines "$daemon_user" "$sa_dir"; then
+        warn "TxRep is as it was"
+    elif sa_sql_run start-over "$daemon_user" "$sa_dir"; then
+        txr_done=$txr_do
     fi
 fi
 
@@ -1989,6 +2065,21 @@ filter_left() {
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
 }
+# txr_left: TxRep, kept in SQL here, is not right, and was not set right
+txr_left() {
+    if [ -n "$txr_done" ] || [ -z "$txr_say" ]; then return 0; fi
+    echo
+    echo "warning: TxRep, SpamAssassin's record of senders, is not right in the database. $txr_say" \
+        | fold -s -w 78 | sed 's/ *$//' | while IFS= read -r _l; do warn "${_l#warning: }"; done
+    if [ -n "$txr_offer" ]; then
+        echo "To set it right, run this upgrade with its questions, which offers it, or"
+        echo "unattended with a line TXREP=repair in installer.tmpl. See"
+        echo "docs/bayes-txrep-sql.txt."
+    else
+        echo "docs/bayes-txrep-sql.txt says what helps."
+    fi
+    return 0
+}
 # sa_left: SpamAssassin here is a release of its own, and the system's
 # package is here as well; or this version of Maia no longer installs one on
 # this system. Said, not changed: something on this host installed the
@@ -2225,6 +2316,7 @@ if [ "$backup_made" = 0 ]; then
     exchange_left
     netbsd_postfix_left
     sa_left
+    txr_left
     cron_left
     if [ -s "$tmp/pending" ]; then
         echo
@@ -2282,6 +2374,7 @@ elif [ "$sa_done" = move ]; then
 elif [ -n "$sa_do" ]; then
     warn "SpamAssassin $sa_to could not be installed from its own release: it is as it was."
 fi
+txr_left
 say_web_left
 filter_left
 size_left

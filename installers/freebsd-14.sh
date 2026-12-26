@@ -214,6 +214,10 @@ ok "stage 1 complete"
 # SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
 if wants_scripts; then
 cp files/*.cf /usr/local/etc/mail/spamassassin/
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database
+# (frontend/sa-sql.sh): before maiad starts, and reads the settings
+. ./frontend/sa-sql.sh
+sa_sql_setup
 
 # FreeBSD's spamassassin package comes without rules. Until sa-update has
 # fetched them SpamAssassin scores every message 0, and no spam is found.

@@ -264,6 +264,14 @@ ok "stage 1 complete"
 #
 # the database should be working at this point.
 #
+
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database, on a host that
+# has SpamAssassin (frontend/sa-sql.sh): before maiad starts, and reads the
+# settings
+if wants_scripts; then
+. ./frontend/sa-sql.sh
+sa_sql_setup
+fi
 # For a host with the mail server and its scanner (PARTS in installer.tmpl;
 # has_part, installer-lib.sh):
 # maiad, ClamAV and the SpamAssassin rules
