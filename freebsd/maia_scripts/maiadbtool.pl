@@ -102,6 +102,7 @@ sub delete_user_wb_entries($$$$);
 sub delete_wb_entry($$$$$);
 sub expire_bayes($$$);
 sub expire_account_bayes($$$);
+sub expire_txrep($$$$);
 sub fatal($);
 sub filter_addresses($$$);
 sub filter_domains($$);
@@ -202,6 +203,7 @@ my $reset_passwords_from_file = undef;
 my $clear_bayes = 0;
 my $clear_awl = 0;
 my $expire_bayes = 0;
+my $expire_txrep = undef;
 my $check_layout = 0;
 my $upgrade_layout = 0;
 my $check_data = 0;
@@ -236,6 +238,7 @@ GetOptions("add-address|add-addresses=s" => \@add_addresses,
            "clear-bayes" => \$clear_bayes,
            "clear-awl" => \$clear_awl,
            "expire-bayes" => \$expire_bayes,
+           "expire-txrep=i" => \$expire_txrep,
            "check-layout" => \$check_layout,
            "upgrade-layout" => \$upgrade_layout,
            "check-data" => \$check_data,
@@ -293,6 +296,8 @@ if ($help) {
            "   --clear-bayes                      : empty the Bayes database (the site-wide one and every account's own)\n" .
            "   --clear-awl                        : empty the AWL database\n" .
            "   --expire-bayes                     : expire Bayes tokens (the site-wide database and every account's own)\n" .
+           "   --expire-txrep days                : remove the senders that TxRep, SpamAssassin's record of them, has not\n" .
+           "                                        seen for that many days (where it is kept in Maia's database)\n" .
            "   --check-layout                     : report what upgrading an older database to the current layout\n" .
            "                                        takes (exit 0: current, 2: can be upgraded, 1: can not be)\n" .
            "   --upgrade-layout                   : upgrade an older database to the current layout\n" .
@@ -486,6 +491,10 @@ if ($clear_bayes) {
     expire_bayes($sa_learn, $debug, $quiet);
     expire_account_bayes($dbh, $debug, $quiet);
 }
+
+# TxRep: senders not seen for a while
+expire_txrep($expire_txrep, $dbh, $debug, $quiet)
+    if (defined($expire_txrep));
 
 # AWL clear/prune
 if ($clear_awl) {
@@ -2189,6 +2198,39 @@ sub expire_account_bayes($$$) {
     $sth->finish;
     output(sprintf("%d token%s removed from the accounts' Bayes databases",
                    $removed, ($removed == 1 ? "" : "s")))
+        if (!$quiet);
+}
+
+
+# Remove the records of senders that have not been seen for so many days from
+# TxRep's table (SpamAssassin's plugin for the reputation of senders), where
+# it is kept in Maia's database: SpamAssassin never removes any itself. The
+# table's last_hit is the time of the last message that counted for a record.
+sub expire_txrep($$$$) {
+    my($days, $dbh, $debug, $quiet) = @_;
+
+    fatal("--expire-txrep takes a number of days, 1 or more")
+        if ($days < 1);
+
+    my $pg = ($dbh->{Driver}->{Name} eq "Pg");
+    my ($there) = $dbh->selectrow_array("SELECT COUNT(*) FROM information_schema.tables " .
+                                        "WHERE table_name = 'txrep' AND table_schema = " .
+                                        ($pg ? "current_schema()" : "DATABASE()"));
+    if (!$there) {
+        output("The database has no table for TxRep: nothing to remove")
+            if (!$quiet);
+        return;
+    }
+    output("Removing the senders TxRep has not seen for $days days")
+        if (!$quiet);
+    my $query = "DELETE FROM txrep WHERE last_hit < " .
+                ($pg ? "CURRENT_TIMESTAMP - CAST(? AS INTEGER) * INTERVAL '1 day'"
+                     : "NOW() - INTERVAL ? DAY");
+    my $sth = $dbh->prepare($query)
+               or fatal(sprintf("Couldn't prepare query: %s", $dbh->errstr));
+    my $removed = $sth->execute($days)
+        or fatal(sprintf("Couldn't execute query: %s", $dbh->errstr));
+    output(sprintf("%d record%s removed", $removed, ($removed == 1 ? "" : "s")))
         if (!$quiet);
 }
 

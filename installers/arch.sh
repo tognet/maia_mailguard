@@ -245,6 +245,14 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database, on a host that
+# has SpamAssassin (frontend/sa-sql.sh): before maiad starts, and reads the
+# settings
+if wants_scripts; then
+. ./frontend/sa-sql.sh
+sa_sql_setup
+fi
+
 # For a host with Maia's scripts: one with the scanner, or with the
 # maintenance jobs (wants_scripts, installer-lib.sh):
 # SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads

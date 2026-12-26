@@ -44,6 +44,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 2 * * * *	/var/lib/maia/scripts/stats-snapshot.pl > /dev/null
 7 23 * * *	/var/lib/maia/scripts/expire-quarantine-cache.pl > /dev/null
 33 3 * * *	/var/lib/maia/scripts/load-sa-rules.pl > /dev/null
+13 4 * * *	/var/lib/maia/scripts/maiadbtool.pl --expire-bayes --expire-txrep 120 > /dev/null
 5 11,17 * * *	/var/lib/maia/scripts/send-quarantine-digests.pl > /dev/null
 #9 21 * * 1	/var/lib/maia/scripts/send-quarantine-reminders.pl > /dev/null
 --
@@ -55,6 +56,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
   expire-quarantine-cache.pl     removes unconfirmed spam and cached mail
                                  older than the age set in the web interface
   load-sa-rules.pl               SpamAssassin's rules, into Maia's database
+  maiadbtool.pl                  removes Bayes data that is too old, and the
+                                 senders TxRep has not seen for 120 days: where
+                                 SpamAssassin keeps both in Maia's database, as
+                                 on a new install (bayes-txrep-sql.txt)
   send-quarantine-digests.pl     mails each user the digest of their quarantine
   send-quarantine-reminders.pl   the weekly reminder of what waits there:
                                  commented out; without the #, it is sent

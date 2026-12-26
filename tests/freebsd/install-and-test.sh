@@ -828,6 +828,10 @@ fi
 # PostgreSQL): on a new install; an upgraded one
 # keeps what it had.
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    # SpamAssassin's Bayes data and TxRep, in Maia's database
+    note "SpamAssassin's Bayes data and TxRep"
+    sh tests/sa-sql-test.sh /tmp/install.log scanned cron
+    failures=$((failures + $?))
     note "the cron jobs"
     ct=$(crontab -u vscan -l 2>/dev/null)
     n=$(printf '%s\n' "$ct" | grep -c -E "^[0-9][0-9,* ]*[[:space:]]/usr/local/share/maia-mailguard/scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$")

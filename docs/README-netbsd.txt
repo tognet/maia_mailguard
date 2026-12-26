@@ -64,7 +64,10 @@ account it runs as.
                                     phpseclib with its mcrypt_compat
                                     ("pear config-get php_dir" says where)
   /usr/pkg/etc/spamassassin         SpamAssassin's configuration, with
-                                    Maia's clamav.cf and sanesecurity.cf
+                                    Maia's clamav.cf and sanesecurity.cf,
+                                    and the settings that keep Bayes and
+                                    TxRep in Maia's database
+                                    (bayes-txrep-sql.txt)
   /var/spamassassin                 its rules, from sa-update
   /usr/pkg/etc/httpd/maia.conf      Apache's configuration for /maia/
 
@@ -158,6 +161,13 @@ standard install has) and CPAN on the Internet.
 After pkgsrc's Perl moves to a new version, the driver has to be built
 again: configtest.pl then reports DBD::mysql missing, and running the
 installer again (which upgrades the install) builds it.
+
+NetBSD 11's C library ends a program that hands isspace() and its like a
+negative number, as DBD::mysql 4.052 does with the first byte of a value when
+that is not ASCII (an accented letter, say): maiad or a script then stops
+with a segmentation fault. The installer builds the driver with characters
+unsigned (-funsigned-char), which avoids it. A host whose driver was built
+before that has it built again by the upgrade.
 
 
 Which MariaDB

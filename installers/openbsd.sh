@@ -218,8 +218,12 @@ fi
 # maintenance jobs (wants_scripts, installer-lib.sh):
 # SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
 if wants_scripts; then
-stage "Fetching the SpamAssassin rules"
 cp files/*.cf /etc/mail/spamassassin/
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database
+# (frontend/sa-sql.sh): before maiad starts, and reads the settings
+. ./frontend/sa-sql.sh
+sa_sql_setup
+stage "Fetching the SpamAssassin rules"
 # sa-update: 0 updated, 1 nothing newer, anything else failed
 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?

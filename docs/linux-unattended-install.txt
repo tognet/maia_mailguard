@@ -114,6 +114,11 @@ How
                install with questions offers to. The same line asks an
                unattended upgrade for it. See spamassassin-source.txt.
 
+   TXREP       repair, for an unattended upgrade: where SpamAssassin's record
+               of senders (TxRep) is kept in SQL and is not right, it is set
+               right. Without the line the upgrade only says so. See
+               bayes-txrep-sql.txt.
+
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the
    installer adds MAILDOMAIN there with its transport: local:, or

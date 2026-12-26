@@ -1994,6 +1994,26 @@ for _it in $rescue_items; do
             cksum <"$(dovecot_conf_dir)/dovecot.conf" >"$(dovecot_conf_dir)/dovecot.conf.maia-rescue"
         fi
     fi
+    # What Maia's installer put among SpamAssassin's settings is Maia's own:
+    # the settings that keep Bayes and TxRep in Maia's database
+    # (frontend/sa-sql.sh), and the rules files Maia brings (files/*.cf).
+    # Where Maia itself stays, they stay too; else the install that follows
+    # puts them there again.
+    if [ "$_it" = spamassassin ] && ! rescue_has maia; then
+        _back=
+        for _f in 10_maia_bayes.cf 10_maia_txrep.cf 10_maia_txrep_counts.cf maia.pre \
+                $(cd files && ls ./*.cf | sed 's|^\./||'); do
+            [ -f "$rescue_dir/moved$sa_dir/$_f" ] || [ -f "$rescue_dir/moved/etc/spamassassin/$_f" ] || continue
+            [ -e "$sa_dir/$_f" ] && continue
+            _from=$rescue_dir/moved$sa_dir/$_f
+            [ -f "$_from" ] || _from=$rescue_dir/moved/etc/spamassassin/$_f
+            mkdir -p "$sa_dir" && cp -p "$_from" "$sa_dir/$_f" && _back="$_back $_f"
+        done
+        if [ -n "$_back" ]; then
+            ok "SpamAssassin: Maia's own settings are there again, as Maia stays:$_back"
+            rescue_note "Maia's own files among SpamAssassin's settings are in $sa_dir again:$_back"
+        fi
+    fi
 done
 if rescue_has postfix && [ -s "$tmp/rescue-domains" ]; then
     {

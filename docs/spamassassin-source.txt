@@ -34,7 +34,7 @@ senders it has seen, kept in SQL. Every release so far can write one
 record's count of messages into another record of the same sender, and the
 sender's average is then wrong by as much as hundreds of points: mail with
 two DKIM signatures does it, and mail that passes SPF only some of the
-time.
+time. (bayes-txrep-sql.txt has the settings that avoid it in any release.)
 
 A host that has 4.0.3 from an installer before the fix was added gets it
 with the next upgrade, which builds and installs the release again.
