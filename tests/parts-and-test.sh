@@ -258,13 +258,17 @@ if [ "$what" != mx-scan ]; then
             || fail "the installer does not say that it set the maintenance jobs up"
         # each job once, as cron runs it: as the account, with the crontab's PATH
         cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+        : >/tmp/parts-cron-stderr.log
         for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
-            if as_acct "PATH=$cron_path $scripts/$job.pl" >"/tmp/parts-cron-$job.log" 2>&1; then
+            if as_acct "PATH=$cron_path $scripts/$job.pl" >"/tmp/parts-cron-$job.log" 2>"/tmp/parts-cron-$job.err"; then
                 ok "$job.pl runs as $acct, as cron runs it"
             else
-                fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/parts-cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+                fail "$job.pl, as cron runs it, stopped with status $?: $(cat "/tmp/parts-cron-$job.log" "/tmp/parts-cron-$job.err" | tail -n 3 | cut -c1-200 | tr '\n' ' ')"
             fi
             grep -v '^[[:space:]]*$' "/tmp/parts-cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+            # what a job says on stderr, cron mails to the account at each
+            # run: checked with the warnings, below
+            sed "s/^/$job.pl: /" "/tmp/parts-cron-$job.err" >>/tmp/parts-cron-stderr.log
         done
     fi
     [ -z "$($pc -h content_filter)" ] && ok "Postfix has no content_filter" \
@@ -314,6 +318,7 @@ PY
         ok "admin/configtest.php has nothing to complain about"
     fi
     set -- install:/tmp/parts-install.log configtest.php:/tmp/parts-configtest-php.html
+    [ "$what" = web-cron ] && set -- "$@" cron:/tmp/parts-cron-stderr.log
 else
     [ ! -e "$web/config.php" ] && [ ! -e "$web/login.php" ] && ok "nothing of the web interface is in $web" \
         || fail "the web interface is in $web"

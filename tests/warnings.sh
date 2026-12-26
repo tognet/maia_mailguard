@@ -20,6 +20,8 @@
 #                     on Linux): maiad's lines that warn or report trouble,
 #                     an error or a failure, and Postfix's warning:, error:,
 #                     fatal: and panic: lines
+#   cron              what Maia's maintenance jobs wrote to stderr when run
+#                     as cron runs them: every line, as cron mails it
 # It prints each warning, with its reason when it is expected, and the lines
 # that follow one that is not in the installer's or the upgrade's output. It
 # exits 1 when one is not expected, 0 otherwise.
@@ -88,6 +90,9 @@ for arg in "$@"; do
       | grep -v -E -e '^maiad: (extra modules loaded|\.\.\.)' \
       | grep -i -E -e '^maiad: .*(warn|trouble|error|fail|panic|died|fatal)' \
           -e '^postfix/[^:]*: (warning|error|fatal|panic):'
+    ;;
+  cron)
+    grep -v -E '^[a-z-]+\.pl:[[:space:]]*$' "$copy"
     ;;
   *)
     echo "warnings.sh: $kind: not a kind of file it reads" >&2

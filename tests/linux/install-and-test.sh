@@ -1020,14 +1020,17 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         && ok "cron ($cron_unit) runs, and is set to start at boot" || fail "cron does not run, or is not set to start at boot (${cron_unit:-no unit})"
     # each job once, as cron runs it: as the account, with the crontab's PATH
     cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    : >/tmp/cron-stderr.log
     for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
-        if su -s /bin/sh "$daemon_user" -c "PATH=$cron_path /var/lib/maia/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+        if su -s /bin/sh "$daemon_user" -c "PATH=$cron_path /var/lib/maia/scripts/$job.pl" >"/tmp/cron-$job.log" 2>"/tmp/cron-$job.err"; then
             ok "$job.pl runs as $daemon_user, as cron runs it"
         else
-            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+            fail "$job.pl, as cron runs it, stopped with status $?: $(cat "/tmp/cron-$job.log" "/tmp/cron-$job.err" | tail -n 3 | cut -c1-200 | tr '\n' ' ')"
         fi
-        # (what a job says on stderr, cron mails to the account)
         grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+        # what a job says on stderr, cron mails to the account at each run:
+        # checked with the warnings, at the end
+        sed "s/^/$job.pl: /" "/tmp/cron-$job.err" >>/tmp/cron-stderr.log
     done
     # setting them up again adds nothing
     before=$(crontab -u "$daemon_user" -l 2>/dev/null | grep -c 'begin_maia_cron')
@@ -1060,7 +1063,7 @@ fi
 note "warnings"
 journalctl --no-pager -q --since "$test_started" >/tmp/maillog-test.txt 2>/dev/null
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
-[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log cron:/tmp/cron-stderr.log "$@"
 # an upgraded install is named so (debian-12-upgraded): what only the upgrade
 # leaves is listed for it alone
 platform="$installer"
