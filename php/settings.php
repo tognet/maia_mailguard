@@ -201,8 +201,10 @@
     }
     $tab = in_array($asked, $tabs, true) ? $asked : $tabs[0];
     $smarty->assign('tabs', $tabs);
-    $smarty->assign('tab', $tab);
-    $smarty->assign('tab_index', $tab_index);
+    // (tab is the number, as it was before the redesign: the legacy themes'
+    // Settings page reads it, and so does that of a theme a site made)
+    $smarty->assign('tab', $tab_index);
+    $smarty->assign('tab_name', $tab);
 
     if ($address_id == 0) {  // for user addresslist display only - domains now have this set nonzero, ie, this also means domain_user == false
         $smarty->assign("auth_method", $auth_method);
