@@ -11,7 +11,8 @@
 # release_here sets:
 #
 #   rel_id, rel_ver     ID and VERSION_ID from /etc/os-release (debian, 13),
-#                       or from uname on a system without that file
+#                       or from /etc/redhat-release or uname on a system
+#                       without that file
 #   rel_major           the version's first number
 #   rel_name            the system's name, for someone to read
 #   rel_state           past      its publisher's support has ended
@@ -32,6 +33,17 @@ release_here() {
     rel_id=$(. "$_osr"; echo "${ID:-}")
     rel_ver=$(. "$_osr"; echo "${VERSION_ID:-}")
     rel_name=$(. "$_osr"; echo "${PRETTY_NAME:-}")
+  fi
+  # (CentOS and RHEL 6 are from before /etc/os-release. MAIA_REDHAT_RELEASE:
+  # another file, for the tests)
+  _rhr=${MAIA_REDHAT_RELEASE:-/etc/redhat-release}
+  if [ -z "$rel_id" ] && [ -r "$_rhr" ]; then
+    rel_name=$(head -n 1 "$_rhr")
+    case "$rel_name" in
+    CentOS*) rel_id=centos ;;
+    "Red Hat Enterprise"*) rel_id=rhel ;;
+    esac
+    rel_ver=$(echo "$rel_name" | sed 's/^[^0-9]*//; s/[^0-9.].*//')
   fi
   if [ -z "$rel_id" ]; then
     rel_id=$(uname -s | tr '[:upper:]' '[:lower:]')
