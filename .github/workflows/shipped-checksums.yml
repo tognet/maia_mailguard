@@ -42,6 +42,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: shipped-checksums-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     name: shipped-checksums.txt is current
