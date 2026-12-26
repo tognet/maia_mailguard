@@ -103,6 +103,18 @@ What it does
    so that no one has used it. A theme that was changed or used stays where
    it is, as does a theme of the site's own.
 
+   Single files of the web interface that an earlier version had, and this
+   one has not, move to the backup folder too, so that old pages do not stay
+   where the web server serves them. upgrade/shipped-checksums.txt says
+   which files were Maia's:
+   - a PHP file outside themes/ moves, changed on this host or not, as the
+     web interface's code is replaced;
+   - a file of a theme this version still has moves when it is as Maia
+     shipped it. One that was changed on this host stays where it is, and
+     the end of the upgrade names it;
+   - a file Maia never had at its place is the site's own, and stays. The
+     end of the upgrade names those that are PHP.
+
    For every .pkgnew, the difference from the file in use is saved under
    diffs/ in the backup folder. Merge what you want of the .pkgnew into the
    file, then delete the .pkgnew.
@@ -893,12 +905,14 @@ For developers
 
 upgrade/shipped-checksums.txt is made from the git history by
 upgrade/make-shipped-checksums.sh. A change to a mail template, a theme,
-maiad's systemd unit or rc script, or clamav.cf or sanesecurity.cf has to
-come with the list made again:
+maiad's systemd unit or rc script, or clamav.cf or sanesecurity.cf, or
+the removal of any file from php/, has to come with the list made again:
 
   sh upgrade/make-shipped-checksums.sh
 
-The "shipped-checksums" workflow fails when the list is not current.
+The "shipped-checksums" workflow fails when the list is not current. It also
+runs tests/upgrade/old-files-test.sh, a quick test of what happens to the
+files that a version no longer has (upgrade/old-files.sh).
 
 The installers' package lines are in linux/packages/<installer>.sh and
 freebsd/scripts/{scanner,web}-packages.sh, which the installers and the

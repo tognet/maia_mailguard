@@ -3,34 +3,39 @@ name: shipped-checksums
 # Checks that upgrade/shipped-checksums.txt is current: that it has the
 # checksum of every version, this one included, of the files an upgrade
 # replaces only when they are as Maia shipped them (the mail templates, the
-# themes, maiad's systemd unit and rc script, clamav.cf and sanesecurity.cf).
-# A change to one of them has to come with the list made again:
+# themes, maiad's systemd unit and rc script, clamav.cf and sanesecurity.cf),
+# and of the web interface's files that Maia no longer has. A change to one
+# of them, or the removal of a file from php/, has to come with the list
+# made again:
 #
 #   sh upgrade/make-shipped-checksums.sh
 #
-# See docs/upgrade.txt. It takes a few seconds.
+# It also runs tests/upgrade/old-files-test.sh: what an upgrade does with the
+# files that are gone. See docs/upgrade.txt. It takes less than a minute.
 on:
   pull_request:
     branches: [maiad-hardening]
     paths:
       - 'maia_templates/**'
-      - 'php/themes/**'
+      - 'php/**'
       - 'linux/extras/maiad.service'
       - 'freebsd/etc/maiad.rc'
       - 'files/clamav.cf'
       - 'files/sanesecurity.cf'
       - 'upgrade/**'
+      - 'tests/upgrade/old-files-test.sh'
       - '.github/workflows/shipped-checksums.yml'
   push:
     branches: [maiad-hardening]
     paths:
       - 'maia_templates/**'
-      - 'php/themes/**'
+      - 'php/**'
       - 'linux/extras/maiad.service'
       - 'freebsd/etc/maiad.rc'
       - 'files/clamav.cf'
       - 'files/sanesecurity.cf'
       - 'upgrade/**'
+      - 'tests/upgrade/old-files-test.sh'
       - '.github/workflows/shipped-checksums.yml'
   workflow_dispatch:
 
@@ -52,3 +57,6 @@ jobs:
 
       - name: Check the list
         run: sh upgrade/make-shipped-checksums.sh --check
+
+      - name: What an upgrade does with the files that are gone
+        run: sh tests/upgrade/old-files-test.sh

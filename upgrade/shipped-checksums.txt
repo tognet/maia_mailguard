@@ -1,5 +1,6 @@
 # The SHA-256 of every version Maia has shipped of the files an upgrade
-# replaces only when they are unchanged. Made by
+# replaces only when they are unchanged, and of the web interface's files
+# that Maia no longer has. Made by
 # upgrade/make-shipped-checksums.sh from the git history: do not edit.
 5c1ddd0d3f8b6025a8a9748aff1406c44e28d8b3d6e33fbe6f6add71750ea2c5 files/clamav.cf
 336e51efdafacfa5ce8214c19be6fa7823029b0c3751bdf0cbfc21e9774f5e68 files/sanesecurity.cf
@@ -22,6 +23,14 @@ be9fcd84faa93b1091a610fbc44c368cfe3dbcc1b839254dee213b9fdee68ea5 netbsd/etc/maia
 cfe90da3064e7f824a49b63625fc386ca5d18ad03f381f59e4db5a4f37bf6699 netbsd/etc/maiad.rc
 94e042193554e42f8bce6fef96f00de73d4e333ba6ce78d456932254c9e5d705 openbsd/etc/maiad.rc
 c287fc127f2773f0ec83bfd52313657035bdb1e4963aa7b9ba99b7020332c0ab openbsd/etc/maiad.rc
+19b33802af7596129555558164d92011fbf0824daad728885c4bf8ea9bbfaae1 php/admin/dblib.php
+750a19b0be7b0b06027718d5340609965b5ee9f60085291646e5ba2212e15c6c php/admin/dblib.php
+84a066f89de58076ce0415a48bd7425127f41870f0d7d55a7f6e161acc8aa3d3 php/admin/dblib.php
+a4396b9d10e9afc890a4d6e041e46c9a5ad8f7e923dd11c4d414611b4dc32d1f php/admin/dblib.php
+9986c8091bbf03fd4651681f2ec99dcffd2b11054f47e6ef5c587c97d5e80c9c php/admin/schema.php
+fea70894918af9e31faa04ac16fec8bc78a0b7af18377992beaaf14b553b6db4 php/admin/schema.php
+ec978b5f9d5ea2ef6469eb2397461f0c8c66f68a72343d50f89f9ca6b0bb186d php/adminusers.php.orig
+154fcedf0324969bdc292a41c0c3d336f62c20357782da30cb8acbd5486f1e0c php/locale/ru/admindex.php~
 b65421555f87d082db580259e80a7f4fe7371189712e1e35f405618ee1ccc706 php/themes/.htaccess
 a7caafa135915e2fe40f3901ea21ebe794054f4593f9a543f975225145ab920a php/themes/desert_sand/code/function.form.php
 cffd41d10a94c6ec3e7a8354f594a9aae73d54a7b433940fed060c9841cdf37f php/themes/desert_sand/code/function.form.php
@@ -379,3 +388,4 @@ d9779c600d2184c986e274773f2ce61f3c37ccd042db276dce9f7f47635343a4 php/themes/ocea
 fddb3c6808103a31838db662d4797f8cb519bb47f6271368a17324b16e2ad561 php/themes/ocean_surf/templates/xadminusers.tpl
 307bf64b8950fab77739903f673b99317b428c7c790cf51e67c4ac0e05dd6ec4 php/themes/ocean_surf/templates/xdomainsettings.tpl
 99385ba91c994234dd31dde09acae8a4c9be3f2004d1b3f2a1e9a569f69b23c3 php/themes/ocean_surf/templates/xlogin.tpl
+923aeaa0a31c967353b28db7efb7f4d53368aa730cf7276870978850dd7983b5 php/xsettings.php.orig
