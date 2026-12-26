@@ -24,13 +24,14 @@ jobs:
           # shows what the machine is doing once the suite has been quiet for long
           out=$1
           db=maia-test-postgres-db
-          q() { timeout 20 podman exec -i $db psql -U maia -d maia -X -P pager=off -c "$1" 2>&1; }
+          q() { timeout 20 podman exec -i -e PGPASSWORD=maia-test-password $db psql -h 127.0.0.1 -U maia -d maia -X -P pager=off -c "$1" 2>&1; }
           shown=0
           while sleep 15; do
               [ -e "$out.done" ] && exit 0
-              grep -q 'regressions: quarantine processing' "$out" || continue
+              grep -q '4. tests/run.sh' "$out" || continue
+              limit=330; grep -q 'regressions: quarantine processing' "$out" && limit=120
               age=$(( $(date +%s) - $(stat -f %m "$out") ))
-              [ "$age" -ge 150 ] || continue
+              [ "$age" -ge "$limit" ] || continue
               shown=$((shown + 1))
               echo "######## quiet for $age s, look $shown ########"
               echo "--- last commands of the tests"; tail -n 25 /tmp/xtrace | cut -c1-400
@@ -48,7 +49,14 @@ jobs:
               sleep 45
           done
           W
-          sed -i 's|^bash "\$root/tests/run.sh" "\$kind"$|BASH_XTRACEFD=19 bash -x "$root/tests/run.sh" "$kind" 19>/tmp/xtrace|' tests/freebsd/suite.sh
+          cat > /tmp/edit.py <<'P'
+          p='tests/freebsd/suite.sh'; s=open(p).read()
+          a='bash "$root/tests/run.sh" "$kind"\n'
+          assert s.count(a)==1
+          s=s.replace(a, "bash -c 'exec 19>/tmp/xtrace; export BASH_XTRACEFD=19; exec bash -x \"$@\"' _ \"$root/tests/run.sh\" \"$kind\"\n")
+          open(p,'w').write(s)
+          P
+          python3 /tmp/edit.py
           grep -n XTRACE tests/freebsd/suite.sh
       - name: Free disk space on the runner
         run: |
@@ -84,3 +92,5 @@ jobs:
             sh watch.sh /tmp/suite.out 2>&1 &
             timeout --foreground -k 60 4200 sh tests/freebsd/suite.sh postgres 2>&1 | tee /tmp/suite.out
             touch /tmp/suite.out.done
+            echo "######## end: $(grep -c '^ok   -' /tmp/suite.out) ok, $(grep -c '^FAIL' /tmp/suite.out) FAIL"
+            grep -q '^ok   - a spam two accounts confirm is learned once' /tmp/suite.out
