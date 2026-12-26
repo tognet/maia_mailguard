@@ -42,38 +42,17 @@ name: linux-installers
 # An installer's --rescue is tested by rescue.yml.
 #
 # Only changes to the Linux installers and the files they share start it:
-# pull requests into maiad-hardening and pushes to it. A change to one
+# pull requests into maiad-hardening. A change to one
 # installer, or to its package lines (linux/packages), tests that installer;
 # a change to what they share (linux/scripts, linux/extras, linux/etc,
 # linux/cfg_tpl, tests/linux, this file) tests them all. The upgrade is
 # tested when the upgrade (upgrade/), what the installers share, or the
 # Debian 12 installer or its package lines change. A run started by hand tests the
 # installers named for it, and the upgrade when "upgrade" is named, or all.
+# A merge into maiad-hardening does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
-    paths:
-      - 'installers/*.sh'
-      - '!installers/freebsd-*.sh'
-      - 'linux/scripts/**'
-      - 'linux/extras/**'
-      - 'linux/etc/**'
-      - 'linux/cfg_tpl/**'
-      - 'linux/packages/**'
-      - 'tests/linux/**'
-      - 'tests/parts-and-test.sh'
-      - 'frontend/**'
-      - 'files/spamassassin.pin'
-      - 'tests/front-end.sh'
-      - 'tests/on-terminal.py'
-      - 'tests/found-screen.sh'
-      - 'tests/smtp-*.py'
-      - 'tests/mailboxes-test.sh'
-      - 'tests/mail-logins.py'
-      - 'tests/mail-setup-own-test.sh'
-      - 'upgrade/**'
-      - '.github/workflows/linux-installers.yml'
-  push:
     branches: [maiad-hardening]
     paths:
       - 'installers/*.sh'
@@ -133,7 +112,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           CHOSEN: ${{ inputs.installer }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
           # some of Maia's parts (tests/parts-and-test.sh): the web interface

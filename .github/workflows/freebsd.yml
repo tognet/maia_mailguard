@@ -26,35 +26,16 @@ name: freebsd
 # 15.1 and 14 have the same ports and packages, so they are tested only by a
 # run started by hand, as when a site on one of them reports a problem.
 #
-# Pull requests into maiad-hardening and pushes to it test the install on 15,
+# Pull requests into maiad-hardening test the install on 15,
 # and the upgrade on 15 when they change it (upgrade/), the FreeBSD
 # installers or their scripts, the FreeBSD tests or this file. Pull requests
 # into other branches start nothing. A run started by hand tests one release,
 # the newest 15 unless another is chosen, or all, and the install, the
 # upgrade (on 15 or 15.1, or on both for "all"; 14 has none) or both.
+# A merge into maiad-hardening does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
-    paths:
-      - 'freebsd/**'
-      - 'installers/freebsd-*.sh'
-      - 'files/**'
-      - 'maia_scripts/**'
-      - 'maia_templates/**'
-      - 'php/**'
-      - 'tests/freebsd/**'
-      - 'tests/parts-and-test.sh'
-      - 'frontend/**'
-      - 'tests/front-end.sh'
-      - 'tests/on-terminal.py'
-      - 'tests/found-screen.sh'
-      - 'tests/smtp-*.py'
-      - 'tests/mailboxes-test.sh'
-      - 'tests/mail-logins.py'
-      - 'tests/mail-setup-own-test.sh'
-      - 'upgrade/**'
-      - '.github/workflows/freebsd.yml'
-  push:
     branches: [maiad-hardening]
     paths:
       - 'freebsd/**'
@@ -199,7 +180,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           CHOSEN: ${{ inputs.test }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then

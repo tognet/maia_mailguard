@@ -12,21 +12,14 @@ name: rescue
 # an install with SpamAssassin's own release in the place of the system's
 # package (MAIA_TEST_SA=source, docs/spamassassin-source.txt).
 #
-# Pull requests into maiad-hardening and pushes to it run it when they change
+# Pull requests into maiad-hardening run it when they change
 # --rescue itself, the installers' shared library, these tests or this file;
 # the installers' own tests run on every change to an installer. It can also
 # be started by hand.
+# A merge into maiad-hardening does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
-    paths:
-      - 'upgrade/rescue.sh'
-      - 'linux/scripts/spamassassin-*.sh'
-      - '*/scripts/installer-lib.sh'
-      - 'tests/rescue-and-test.sh'
-      - 'tests/freebsd/rescue-and-test.sh'
-      - '.github/workflows/rescue.yml'
-  push:
     branches: [maiad-hardening]
     paths:
       - 'upgrade/rescue.sh'

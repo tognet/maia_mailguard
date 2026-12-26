@@ -10,9 +10,11 @@ name: docker
 # Linux. The workflows and their tests live in that repository; this file
 # only says which Maia commit to build.
 #
-# Pull requests into maiad-hardening, and pushes to it, that change what the
-# images are built from start it. The tests run strictly: a test that finds
-# what it tests missing from this commit fails the run.
+# Pull requests into maiad-hardening that change what the images are built
+# from start it, and it can be started by hand. The tests run strictly: a
+# test that finds what it tests missing from this commit fails the run.
+# A merge into maiad-hardening does not start it: the pull request's run has
+# tested the merge already.
 #
 # A fix whose test is not in that project's main branch yet: name the branch
 # that has it on a line of its own in the pull request's description,
@@ -23,19 +25,6 @@ name: docker
 # that branch, for both. The workflows themselves always come from main.
 on:
   pull_request:
-    branches: [maiad-hardening]
-    paths:
-      - 'linux/maiad'
-      - 'linux/cfg_tpl/**'
-      - 'maia_scripts/**'
-      - 'php/**'
-      - 'maia_templates/**'
-      - 'files/*.sql'
-      - 'files/*.cf'
-      - 'files/htmlpurifier-*'
-      - 'files/composer/**'
-      - '.github/workflows/docker.yml'
-  push:
     branches: [maiad-hardening]
     paths:
       - 'linux/maiad'
