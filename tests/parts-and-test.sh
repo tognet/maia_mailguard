@@ -256,6 +256,9 @@ if [ "$what" != mx-scan ]; then
             && grep -q 'This host runs them: the' /tmp/parts-install.log \
             && ok "the installer says so, where it sets them up and at its end" \
             || fail "the installer does not say that it set the maintenance jobs up"
+        # SpamAssassin's Bayes data and TxRep, in Maia's database
+        sh tests/sa-sql-test.sh /tmp/parts-install.log cron
+        failures=$((failures + $?))
         # each job once, as cron runs it: as the account, with the crontab's PATH
         cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
         : >/tmp/parts-cron-stderr.log
@@ -364,6 +367,9 @@ else
             fail "$subject: not accepted"
         fi
     done
+    # SpamAssassin's Bayes data and TxRep, in Maia's database
+    sh tests/sa-sql-test.sh /tmp/parts-install.log scanned
+    failures=$((failures + $?))
     set -- install:/tmp/parts-install.log configtest.pl:/tmp/parts-configtest.log
 fi
 

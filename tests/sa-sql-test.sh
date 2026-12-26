@@ -1,0 +1,158 @@
+#!/bin/sh
+# sa-sql-test.sh: a new install keeps SpamAssassin's Bayes data and its
+# record of senders (TxRep) in Maia's database (frontend/sa-sql.sh,
+# docs/bayes-txrep-sql.txt):
+#
+#   sh tests/sa-sql-test.sh INSTALL-LOG [scanned] [cron]
+#
+#   scanned  mail has gone through maiad here since the install: TxRep has
+#            records of its senders
+#   cron     this host runs the maintenance jobs: the one that removes what
+#            is old is among them, and runs
+#
+# INSTALL-LOG is the installer's output, or "-" for none. For the install
+# tests of every system, which run it as root, from the top of the source
+# tree, once Maia is installed. It exits with the number of failed checks.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+
+log=${1:?usage: sh tests/sa-sql-test.sh INSTALL-LOG [scanned] [cron]}
+shift
+case " $* " in *" scanned "*) scanned=1 ;; *) scanned=0 ;; esac
+case " $* " in *" cron "*) cron=1 ;; *) cron=0 ;; esac
+
+os=$(uname | tr '[:upper:]' '[:lower:]')
+(
+    . "./$os/scripts/installer-lib.sh"
+    cron_values
+    echo "acct=$cron_account; scripts=$cron_scripts; path=$cron_path; sa_dir=$cron_sa"
+) >/tmp/sa-sql-values
+. /tmp/sa-sql-values
+PATH=$path:$PATH; export PATH
+conf=/etc/maia/maia.conf
+[ "$os" = freebsd ] && conf=/usr/local/etc/maia-mailguard/maia.conf
+
+# db SQL: one value, or the rows, from the database in maia.conf
+db() {
+    perl -MDBI -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my $dbh = DBI->connect($dsn, $username, $password, {RaiseError => 1, PrintError => 0});
+        if ($ARGV[1] =~ /^\s*select/i) { print join("|", map { defined $_ ? $_ : "" } @$_), "\n" for @{$dbh->selectall_arrayref($ARGV[1])} }
+        else { $dbh->do($ARGV[1]) }' "$conf" "$1" 2>&1
+}
+as_acct() {
+    case "$os" in
+    freebsd | netbsd) su -m "$acct" -c "$1" ;;
+    *) su -s /bin/sh "$acct" -c "$1" ;;
+    esac
+}
+
+echo "SpamAssassin $(perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version()')"
+version=$(perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version()')
+pg=$(perl -e 'our $dsn; do $ARGV[0]; print $dsn =~ /^dbi:pg:/i ? 1 : 0' "$conf")
+# (4.0.0 saves nothing in PostgreSQL: the installer leaves TxRep off there)
+txrep=1
+[ "$version" = 4.0.0 ] && [ "$pg" = 1 ] && txrep=0
+
+if [ "$log" != - ]; then
+    grep -q "SpamAssassin keeps its Bayes data in Maia's database, under the name maia" "$log" \
+        && ok "the installer set Bayes up in Maia's database, and tried it" \
+        || { fail "the installer does not say that Bayes is in Maia's database:"; grep -i -A3 'bayes' "$log" | head -n 12; }
+    if [ "$txrep" = 1 ]; then
+        grep -q "SpamAssassin keeps its record of senders (TxRep) in Maia's database, under the name maia, and counts right" "$log" \
+            && ok "and TxRep, which counts right with this SpamAssassin" \
+            || { fail "the installer does not say that TxRep is in Maia's database and counts right:"; grep -i -A3 'txrep' "$log" | head -n 12; }
+    fi
+fi
+
+group=$(id -gn "$acct")
+files=10_maia_bayes.cf
+[ "$txrep" = 1 ] && files="$files 10_maia_txrep.cf"
+for f in $files; do
+    got=$(ls -lL "$sa_dir/$f" 2>&1 | awk '{ print $1, $3 ":" $4 }' | sed 's/^\(..........\)[^ ]*/\1/')
+    [ "$got" = "-rw-r----- root:$group" ] && ok "$sa_dir/$f, with the database's password, is for root and $acct alone" \
+        || fail "$sa_dir/$f is '$got', not '-rw-r----- root:$group'"
+done
+
+# The test's own names are gone again
+left=$(db "SELECT count(*) FROM bayes_vars WHERE username = 'maia-installer-test'")
+[ "$txrep" = 1 ] && left=$left$(db "SELECT count(*) FROM txrep WHERE username = 'maia-installer-test'")
+case "$left" in 0 | 00) ok "the installer's own tests left nothing in the database" ;; *) fail "the installer's tests left records in the database: $left" ;; esac
+
+if [ "$txrep" = 1 ]; then
+    if [ "$scanned" = 1 ]; then
+        got=$(db "SELECT count(*), min(username), max(username), max(signedby), min(msgcount) FROM txrep")
+        case "$got" in
+        "0|"* | *[!0-9a-z\|]*) fail "TxRep has no records of the mail that was scanned: $got" ;;
+        *"|maia|maia||"[1-9]*) ok "TxRep has records of the senders of the mail that was scanned, all under one name, none kept by signer ($got)" ;;
+        *) fail "TxRep's records are not as they should be: $got"; db "SELECT username, email, ip, signedby, msgcount, totscore FROM txrep" | head -n 20 ;;
+        esac
+    fi
+    perl frontend/sa-sql.pl look --dir "$sa_dir" --account "$acct" >/tmp/sa-sql-look 2>&1
+    grep -q '^counts=right$' /tmp/sa-sql-look && ok "as this host is set, TxRep counts right" \
+        || { fail "TxRep does not count right as this host is set:"; cat /tmp/sa-sql-look; }
+fi
+
+# Learning, as process-quarantine.pl and the administrator do it
+learn=$(perl -e 'our $sa_learn; do $ARGV[0]; print $sa_learn // "sa-learn"' "$conf")
+msg=/tmp/sa-sql-message
+{
+    echo "Received: from mail.learn.example (mail.learn.example [192.0.2.9]) by here.example; $(date '+%a, %d %b %Y %H:%M:%S +0000')"
+    echo "From: Test <test@learn.example>"
+    echo "To: someone@example.net"
+    echo "Subject: a message to learn"
+    echo "Message-ID: <sa-sql-test-$$@learn.example>"
+    echo "Date: $(date '+%a, %d %b %Y %H:%M:%S +0000')"
+    echo
+    echo "Remarkable wholesale carpets, delivered tomorrow, without any obligation."
+} >"$msg"
+chmod 644 "$msg"
+before=$(db "SELECT sum(spam_count) FROM bayes_vars WHERE username = 'maia'"); before=${before:-0}
+as_acct "PATH=$path $learn --spam $msg" >/tmp/sa-sql-learn 2>&1
+after=$(db "SELECT sum(spam_count) FROM bayes_vars WHERE username = 'maia'")
+[ "${after:-0}" = $((before + 1)) ] && grep -q 'Learned tokens from 1 message' /tmp/sa-sql-learn \
+    && ok "what $acct learns is in Maia's database ($before, then $after messages of spam)" \
+    || { fail "a message learned as spam is not in the database ($before, then ${after:-nothing}):"; head -n 5 /tmp/sa-sql-learn; }
+as_acct "PATH=$path $learn --dump magic" 2>&1 | grep -q "[[:space:]]$after[[:space:]].*nspam" \
+    && ok "sa-learn --dump magic reads it there" || { fail "sa-learn --dump magic:"; as_acct "PATH=$path $learn --dump magic" 2>&1 | head -n 5; }
+if [ "$txrep" = 1 ]; then
+    got=$(db "SELECT msgcount, totscore FROM txrep WHERE email = 'test@learn.example' AND ip = 'none'")
+    [ "$got" = "1|20" ] && ok "and TxRep knows its sender: 20 points for one message of spam" || fail "TxRep has '$got' for the sender of the message, not '1|20'"
+fi
+grep -v 'Learned tokens' /tmp/sa-sql-learn | grep -q . && { fail "sa-learn had more to say:"; grep -v 'Learned tokens' /tmp/sa-sql-learn | head -n 5; }
+as_acct "PATH=$path $learn --forget $msg" >/dev/null 2>&1
+[ "$txrep" = 1 ] && db "DELETE FROM txrep WHERE email LIKE '%learn.example' OR email = '192.0.2.9'"
+
+# The nightly job
+job="$scripts/maiadbtool.pl --expire-bayes --expire-txrep 120"
+if [ "$cron" = 1 ]; then
+    crontab -u "$acct" -l 2>/dev/null | grep -q "^13 4 \* \* \*[[:space:]]$job > /dev/null\$" \
+        && ok "the crontab of $acct removes old Bayes data and senders each night" \
+        || { fail "the crontab of $acct does not have $job:"; crontab -u "$acct" -l 2>&1 | head -n 20; }
+    [ "$txrep" = 1 ] && db "INSERT INTO txrep (username, email, ip, signedby, msgcount, totscore, last_hit) VALUES ('maia', 'old.example', 'none', '', 1, 1, '2026-01-01 00:00:00')"
+    if as_acct "PATH=$path $job" >/tmp/sa-sql-expire 2>/tmp/sa-sql-expire.err && [ ! -s /tmp/sa-sql-expire.err ]; then
+        ok "the job runs as $acct, as cron runs it, and has nothing to complain of"
+    else
+        fail "the nightly job:"; head -n 8 /tmp/sa-sql-expire /tmp/sa-sql-expire.err
+    fi
+    sed 's/^/  /' /tmp/sa-sql-expire | head -n 10
+    [ "$txrep" = 0 ] || { [ "$(db "SELECT count(*) FROM txrep WHERE email = 'old.example'")" = 0 ] \
+        && ok "a sender not seen for 120 days is gone" || fail "a sender not seen for 120 days is still there"; }
+fi
+
+# Set up once more (sh frontend/sa-sql.sh, by itself): the same files, under
+# the same names, and what was there stays
+rows=$(db "SELECT count(*) FROM bayes_token")
+cat "$sa_dir"/10_maia_*.cf >/tmp/sa-sql-files
+sh frontend/sa-sql.sh >/tmp/sa-sql-again 2>&1
+status=$?
+[ "$status" = 0 ] && ! grep -q -i -e '^warning' -e '^error' /tmp/sa-sql-again && cat "$sa_dir"/10_maia_*.cf | cmp -s - /tmp/sa-sql-files \
+    && [ "$(db "SELECT count(*) FROM bayes_token")" = "$rows" ] \
+    && ok "run by itself, frontend/sa-sql.sh does the same again, and loses nothing" \
+    || { fail "frontend/sa-sql.sh, run by itself (status $status):"; cat /tmp/sa-sql-again; }
+rm -f /tmp/sa-sql-files
+
+exit $failures

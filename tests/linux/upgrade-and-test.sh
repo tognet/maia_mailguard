@@ -302,6 +302,51 @@ else
     systemctl start "$db_unit"
 fi
 
+note "TxRep kept in SQL, as an administrator set it up, with records that are wrong"
+# (docs/bayes-txrep-sql.txt. frontend/sa-sql.sh makes the table and the
+# settings; the ones that make SpamAssassin count right are taken out again)
+sa_set=/etc/mail/spamassassin
+db_maia() { mariadb -N maia -e "$1" 2>/dev/null || mysql -N maia -e "$1"; }
+sh frontend/sa-sql.sh >/tmp/sa-sql-old.log 2>&1 || { fail "frontend/sa-sql.sh stopped with status $?"; cat /tmp/sa-sql-old.log; }
+if [ -f "$sa_set/10_maia_txrep.cf" ]; then
+    sed -i '/^# Every SpamAssassin/,$d' "$sa_set/10_maia_txrep.cf"
+    for i in 1 2 3 4 5 6; do
+        db_maia "INSERT INTO txrep (username, email, ip, signedby, msgcount, totscore) VALUES ('maia', 'wrong$i.example', 'none', 'wrong$i.example', 2, -600)"
+    done
+    db_maia "INSERT INTO txrep (username, email, ip, signedby, msgcount, totscore) VALUES ('maia', 'learned.example', '1.2', '', 7, 363)"
+    txrep_look() { perl frontend/sa-sql.pl look --dir "$sa_set" --account maia >/tmp/txrep-look 2>&1; grep -q "^$1\$" /tmp/txrep-look; }
+    txrep_look wrong=6 && ! grep -q '^counts=right$' /tmp/txrep-look \
+        && ok "six records are wrong, and one of learned spam is not; SpamAssassin counts wrong, as it comes" \
+        || { fail "what is wrong in TxRep is not seen as it is:"; cat /tmp/txrep-look; }
+    printf 'UPGRADE\n' >installer.tmpl
+    MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-txrep.log 2>&1 \
+        && ok "the upgrade ran to its end" || fail "the upgrade stopped with status $?"
+    sed -n '/The upgrade is done/,$p' /tmp/upgrade-txrep.log
+    grep -q "TxRep, SpamAssassin's record of senders, is not right" /tmp/upgrade-txrep.log \
+        && grep -q 'TXREP=repair' /tmp/upgrade-txrep.log && txrep_look rows=7 && [ "$(backups)" = 1 ] \
+        && ok "unattended, the upgrade says so, names TXREP=repair, and changes nothing" \
+        || { fail "the upgrade does not say what is wrong with TxRep, or changed something:"; cat /tmp/txrep-look; }
+    printf 'UPGRADE\nTXREP=repair\n' >installer.tmpl
+    MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-txrep-repair.log 2>&1 \
+        && ok "with TXREP=repair, the upgrade ran to its end" || fail "with TXREP=repair, the upgrade stopped with status $?"
+    grep -i -A3 'txrep' /tmp/upgrade-txrep-repair.log | cut -c1-200 | head -n 30
+    txrep_copy=$(db_maia "SHOW TABLES LIKE 'txrep\\_before\\_%'")
+    txrep_look rows=0 && grep -q '^counts=right$' /tmp/txrep-look && [ -n "$txrep_copy" ] \
+        && [ "$(db_maia "SELECT count(*) FROM $txrep_copy")" = 7 ] \
+        && ok "SpamAssassin counts right now, TxRep starts over, and its 7 records are in the table $txrep_copy" \
+        || { fail "TxRep was not set right (copy: $txrep_copy):"; cat /tmp/txrep-look; }
+    for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+    systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+    # (as it was before this, for what follows)
+    db_maia "DROP TABLE txrep; DROP TABLE $txrep_copy"
+    rm -f "$sa_set"/10_maia_*.cf "$sa_set/maia.pre"
+    _repair=$(ls -d /var/backups/maia-upgrade-* | tail -n 1)
+    [ "$_repair" != "$backup" ] && rm -rf "${_repair:?}"
+    printf 'UPGRADE\n' >installer.tmpl
+else
+    fail "TxRep was not set up in SQL here:"; cat /tmp/sa-sql-old.log
+fi
+
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
 modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
