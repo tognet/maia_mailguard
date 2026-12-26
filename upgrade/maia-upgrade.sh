@@ -42,7 +42,9 @@
 #      templates, themes, maiad's service file and Maia's SpamAssassin files
 #      are replaced only when they are as Maia shipped them
 #      (upgrade/shipped-checksums.txt); one changed on this host is kept,
-#      with this version beside it as .pkgnew and the difference saved;
+#      with this version beside it as .pkgnew and the difference saved.
+#      Files of the web interface that an earlier version had and this one
+#      has not move to the backup folder (upgrade/old-files.sh);
 #   6. starts maiad if this host scans mail, checks that it answers, runs
 #      configtest.pl and sums up.
 #
@@ -1064,6 +1066,8 @@ nothing="nothing was changed"
 # that installer, it is listed: an install from before 1.05 then stops, and
 # the web interface is left as it is.
 . ./upgrade/requirements.sh
+# the web interface's files that this version no longer has
+. ./upgrade/old-files.sh
 packages_find
 need_scan=0; need_web=0; need_php=0
 # web_hold: why the web interface is left as it is, if it is
@@ -1441,6 +1445,10 @@ fi
 echo "  - mail templates, themes, maiad's service file and Maia's SpamAssassin files are"
 echo "    replaced only where they are as Maia shipped them; changed ones are kept, with"
 echo "    this version beside them as .pkgnew"
+if [ "$has_web" = 1 ]; then
+    echo "  - files of the web interface that an earlier version had, and this one has not,"
+    echo "    move to the backup folder; a theme's file that was changed here stays"
+fi
 if [ "$upgrade_db" = 1 ]; then
     [ "$dump" = 1 ] && echo "  - the database is dumped with $dump_tool, and its layout is upgraded" \
         || echo "  - the database's layout is upgraded"
@@ -1788,6 +1796,9 @@ if [ "$has_web" = 1 ]; then
             ok "$theme, a theme this version no longer has, is now $backup/moved$theme"
         fi
     done
+    # single files an earlier version had and this one has not
+    old_web_files "$web_path"
+    [ "$count_old" -gt 0 ] && ok "files of an earlier version that this one no longer has are in $backup/moved$web_path now: $count_old"
     # a theme new in this version gets the folder Smarty compiles it in,
     # like the others: in a new folder, like the old folder's, or else as
     # the installers make them (the daemon account's, the web server's
@@ -1812,9 +1823,11 @@ if [ "$has_web" = 1 ]; then
         [ -d "$theme/compiled" ] && find "$theme/compiled" -type f -delete
     done
     config "$cfg_tpl/config.php.tmpl" "$web_path/config.php"
-    # files of the web interface this version does not have
+    # PHP files of the web interface this version does not have (but for the
+    # themes' changed ones, which are named on their own)
     ( cd "$web_path" && find . -type f -name '*.php' ) | sed 's|^\./||' | sort >"$tmp/web-here"
-    comm -23 "$tmp/web-here" "$tmp/web" | grep -v -x -e config.php -e '.*\.pkgnew' >"$tmp/web-extra"
+    comm -23 "$tmp/web-here" "$tmp/web" | comm -23 - "$tmp/web-old-kept" \
+        | grep -v -x -e config.php -e '.*\.pkgnew' >"$tmp/web-extra"
     # the folder HTML Purifier keeps its cache in, as a new install has it
     cache=$(setting "$web_path/config.php" purifier_cache)
     if [ "$web_converted" = 1 ] && [ -n "$cache" ] && [ ! -d "$cache" ] && [ -n "$c_owner" ]; then
@@ -2280,6 +2293,10 @@ if [ "$from_package" = 1 ]; then
     echo "Maia is updated from now on by running the installer of a newer source tree."
 fi
 echo "Replaced: $count_replaced files; new: $count_new (listed in $backup)."
+if [ "$count_old" -gt 0 ]; then
+    echo "Files of the web interface that this version no longer has, moved to the backup"
+    echo "folder: $count_old (listed in $backup/moved.txt)."
+fi
 [ "$count_tightened" -gt 0 ] && echo "Made mode 640, as every account could read them: $count_tightened configuration files."
 if [ -s "$backup/packages-removed.txt" ]; then
     echo
@@ -2292,6 +2309,13 @@ if [ -s "$backup/kept.txt" ]; then
     sed 's/^/  /' "$backup/kept.txt"
     echo "The differences are in $backup/diffs. Merge what you want of the"
     echo ".pkgnew into each file, then delete the .pkgnew."
+fi
+if [ -s "$tmp/web-old-kept" ] 2>/dev/null; then
+    echo
+    warn "These theme files in $web_path were changed here, and this version no longer has them:"
+    sed 's/^/  /' "$tmp/web-old-kept"
+    echo "They were left there. Once you have what you want of your changes in this"
+    echo "version's files, they can be deleted."
 fi
 if [ -s "$tmp/web-extra" ] 2>/dev/null; then
     echo
