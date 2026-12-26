@@ -43,10 +43,12 @@ db() {
         if ($ARGV[1] =~ /^\s*select/i) { print join("|", map { defined $_ ? $_ : "" } @$_), "\n" for @{$dbh->selectall_arrayref($ARGV[1])} }
         else { $dbh->do($ARGV[1]) }' "$conf" "$1" 2>&1
 }
+# (with the account's own home, as cron and maiad have it: su -m keeps root's)
+home=$(perl -e 'print +(getpwnam($ARGV[0]))[7]' "$acct")
 as_acct() {
     case "$os" in
-    freebsd | netbsd) su -m "$acct" -c "$1" ;;
-    *) su -s /bin/sh "$acct" -c "$1" ;;
+    freebsd | netbsd) su -m "$acct" -c "HOME=$home; export HOME; $1" ;;
+    *) su -s /bin/sh "$acct" -c "HOME=$home; export HOME; $1" ;;
     esac
 }
 
@@ -111,19 +113,19 @@ msg=/tmp/sa-sql-message
 } >"$msg"
 chmod 644 "$msg"
 before=$(db "SELECT sum(spam_count) FROM bayes_vars WHERE username = 'maia'"); before=${before:-0}
-as_acct "PATH=$path $learn --spam $msg" >/tmp/sa-sql-learn 2>&1
+as_acct "PATH=$path; $learn --spam $msg" >/tmp/sa-sql-learn 2>&1
 after=$(db "SELECT sum(spam_count) FROM bayes_vars WHERE username = 'maia'")
 [ "${after:-0}" = $((before + 1)) ] && grep -q 'Learned tokens from 1 message' /tmp/sa-sql-learn \
     && ok "what $acct learns is in Maia's database ($before, then $after messages of spam)" \
     || { fail "a message learned as spam is not in the database ($before, then ${after:-nothing}):"; head -n 5 /tmp/sa-sql-learn; }
-as_acct "PATH=$path $learn --dump magic" 2>&1 | grep -q "[[:space:]]$after[[:space:]].*nspam" \
-    && ok "sa-learn --dump magic reads it there" || { fail "sa-learn --dump magic:"; as_acct "PATH=$path $learn --dump magic" 2>&1 | head -n 5; }
+as_acct "PATH=$path; $learn --dump magic" 2>&1 | grep -q "[[:space:]]$after[[:space:]].*nspam" \
+    && ok "sa-learn --dump magic reads it there" || { fail "sa-learn --dump magic:"; as_acct "PATH=$path; $learn --dump magic" 2>&1 | head -n 5; }
 if [ "$txrep" = 1 ]; then
     got=$(db "SELECT msgcount, totscore FROM txrep WHERE email = 'test@learn.example' AND ip = 'none'")
     [ "$got" = "1|20" ] && ok "and TxRep knows its sender: 20 points for one message of spam" || fail "TxRep has '$got' for the sender of the message, not '1|20'"
 fi
 grep -v 'Learned tokens' /tmp/sa-sql-learn | grep -q . && { fail "sa-learn had more to say:"; grep -v 'Learned tokens' /tmp/sa-sql-learn | head -n 5; }
-as_acct "PATH=$path $learn --forget $msg" >/dev/null 2>&1
+as_acct "PATH=$path; $learn --forget $msg" >/dev/null 2>&1
 [ "$txrep" = 1 ] && db "DELETE FROM txrep WHERE email LIKE '%learn.example' OR email = '192.0.2.9'"
 
 # The nightly job
@@ -133,7 +135,7 @@ if [ "$cron" = 1 ]; then
         && ok "the crontab of $acct removes old Bayes data and senders each night" \
         || { fail "the crontab of $acct does not have $job:"; crontab -u "$acct" -l 2>&1 | head -n 20; }
     [ "$txrep" = 1 ] && db "INSERT INTO txrep (username, email, ip, signedby, msgcount, totscore, last_hit) VALUES ('maia', 'old.example', 'none', '', 1, 1, '2026-01-01 00:00:00')"
-    if as_acct "PATH=$path $job" >/tmp/sa-sql-expire 2>/tmp/sa-sql-expire.err && [ ! -s /tmp/sa-sql-expire.err ]; then
+    if as_acct "PATH=$path; $job" >/tmp/sa-sql-expire 2>/tmp/sa-sql-expire.err && [ ! -s /tmp/sa-sql-expire.err ]; then
         ok "the job runs as $acct, as cron runs it, and has nothing to complain of"
     else
         fail "the nightly job:"; head -n 8 /tmp/sa-sql-expire /tmp/sa-sql-expire.err
