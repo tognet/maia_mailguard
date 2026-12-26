@@ -641,6 +641,27 @@ answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
       && ! sa_older 4.0.3 4.0.3 && ! sa_older 4.0.10 4.0.3 && ! sa_older 4.1.0 4.0.3 ) \
     && ok "sa_older: 4.0.1 and 3.4.6 are older than 4.0.3, 4.0.3 than 4.0.10, and an unknown one than any" \
     || fail "sa_older does not tell which release is the older"
+# (when there is something to install over a release that is here: one that
+# is older, or the same without the pin's fix)
+(
+    . ./frontend/sa-pin.sh
+    sa_marker=$work/sa-marker
+    printf 'VERSION=4.0.3\nPATCH=one.patch\nREASON=x\n' >files/spamassassin.pin
+    sa_perl_version() { echo "$has /usr/local/share/perl/Mail/SpamAssassin.pm"; }
+    current() { has=$1; if [ -n "$2" ]; then echo "PATCH=$2"; else echo "VERSION=$1"; fi >"$sa_marker"; sa_source_current; }
+    current 4.0.3 one.patch && ! current 4.0.3 "" && ! current 4.0.3 other.patch \
+        && ! current 4.0.2 one.patch && current 4.0.4 "" || exit 1
+    sed -i.bak '/^PATCH=/d' files/spamassassin.pin
+    current 4.0.3 "" && current 4.0.3 one.patch && ! current 4.0.2 ""
+) && ok "a release that is here is installed again when it is older than the pin's, or the same without the pin's fix" \
+    || fail "sa_source_current does not tell when a release is to be installed again"
+rm -f "$work/sa-marker" files/spamassassin.pin.bak
+sa_fix=$(sed -n 's/^PATCH=//p' "$tree/files/spamassassin.pin")
+if [ -n "$sa_fix" ]; then
+    [ -f "$tree/files/$sa_fix" ] && [ -n "$(sed -n 's/^PATCH_REASON=//p' "$tree/files/spamassassin.pin")" ] \
+        && ok "the fix the pin names is in files/ ($sa_fix), and the pin says what it is for" \
+        || fail "the pin names a fix, $sa_fix, that is not in files/, or does not say what it is for"
+fi
 if [ -z "$here" ]; then
     echo "skip - the question about SpamAssassin: no /etc/os-release here to name this system by"
 elif [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
@@ -662,6 +683,7 @@ else
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
     [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install SpamAssassin $pinned from its own release?" \
         && shown "SpamAssassin: $pinned, from its own release" && shown "no longer cover SpamAssassin" \
+        && shown "Maia recommends it" \
         && ok "a system the pin names: the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
         || { fail "the question about SpamAssassin, answered with Enter (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nn\nyes\n'

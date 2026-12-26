@@ -1091,7 +1091,8 @@ fi
 # SpamAssassin from its own release, on a system whose own package of it
 # is behind (files/spamassassin.pin, linux/scripts/spamassassin-source.sh).
 # sa_do: switch (the system's package gives way to the pinned release),
-# move (a release installed this way gives way to the pinned, newer one),
+# move (a release installed this way gives way to the pinned one, which is
+# newer, or the same with a fix that the one here was built without),
 # or nothing. A host that has the package is asked, with yes as the answer
 # as it comes; unattended, it switches only with SPAMASSASSIN=source in
 # installer.tmpl: with no one to show it to, the less intrusive of the two.
@@ -1110,7 +1111,7 @@ if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_script
         sa_to=$(sa_pin VERSION)
         if sa_source_here; then
             sa_from=$(sa_perl_version | cut -d ' ' -f 1)
-            sa_older "$sa_from" "$sa_to" && sa_do=move
+            sa_source_current || sa_do=move
             # the system's package as well, installed again since: it can
             # go, but not with the package manager alone, which on Debian
             # takes the release's rules along
@@ -1135,12 +1136,14 @@ if [ "$OS" = linux ] && [ "$from_package" = 0 ] && [ $((has_scanner + has_script
                 : # the system's package has caught up with the pin
             else
                 stage "SpamAssassin"
-                echo "SpamAssassin does Maia's spam scoring. Its current release is $sa_to, which"
-                echo "$(sa_pin REASON). This system's own package of it,"
-                echo "installed here, is ${sa_from:-an earlier release}."
+                {
+                    printf '%s' "SpamAssassin does Maia's spam scoring. Its current release is $sa_to, which $(sa_pin REASON)."
+                    [ -n "$(sa_pin PATCH)" ] && printf '%s' " The upgrade adds SpamAssassin's own fix for $(sa_pin PATCH_REASON)."
+                    echo " This system's own package of it, installed here, is ${sa_from:-an earlier release}."
+                } | fold -s -w 78 | sed 's/ *$//'
                 echo
                 echo "The upgrade can install $sa_to itself, from Apache's own download, in place"
-                echo "of the system's package:"
+                echo "of the system's package, and Maia recommends it:"
                 echo "  - it is built on this host and installed under /usr/local, with the Perl"
                 echo "    modules of the system's packages, and the settings SpamAssassin has here"
                 echo "  - the system's package of SpamAssassin is removed: the system's updates no"
@@ -1421,6 +1424,10 @@ if [ "$sa_do" = switch ]; then
     _spamd=$(sa_spamd_enabled | tr '\n' ' ' | sed 's/ $//')
     [ -n "$_spamd" ] && echo "    spamd, which is set to start at boot here ($_spamd.service), goes with the" \
         && echo "    package. Maia does not use it."
+elif [ "$sa_do" = move ] && [ "$sa_from" = "$sa_to" ]; then
+    echo "  - SpamAssassin $sa_to, installed from its own release, is built and installed"
+    echo "    again, with a fix of SpamAssassin's own that it does not have yet:"
+    echo "    $(sa_pin PATCH)"
 elif [ "$sa_do" = move ]; then
     echo "  - SpamAssassin, installed from its own release, moves from $sa_from to $sa_to"
 fi
@@ -2266,6 +2273,9 @@ if [ "$sa_done" = switch ]; then
     echo "SpamAssassin is $sa_to now, installed from its own release under /usr/local; the"
     echo "system's package of it is removed. docs/spamassassin-source.txt says what that"
     echo "changes for this host. rollback.sh installs the package again."
+elif [ "$sa_done" = move ] && [ "$sa_from" = "$sa_to" ]; then
+    echo "SpamAssassin $sa_to is installed again from its own release, with SpamAssassin's own"
+    echo "fix added ($(sa_pin PATCH)). rollback.sh leaves it so."
 elif [ "$sa_done" = move ]; then
     echo "SpamAssassin, installed from its own release, moved from $sa_from to $sa_to:"
     echo "rollback.sh leaves it at $sa_to."

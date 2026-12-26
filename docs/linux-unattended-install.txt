@@ -108,7 +108,7 @@ How
                names is built from Apache's own download and installed
                under /usr/local, and the system's package of SpamAssassin
                is removed. On Debian 12 and 13, Ubuntu 24.04 and the RHEL
-               9 family only, whose packages are behind. Without the line,
+               9 and 10 families only, whose packages are behind. Without the line,
                or with package, the system's package is installed: an
                unattended install does not replace it unasked, though the
                install with questions offers to. The same line asks an

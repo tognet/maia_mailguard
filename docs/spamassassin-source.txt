@@ -14,12 +14,31 @@ Which systems
 -------------
 
 The systems the pin names (SYSTEMS), as this is written: Debian 12 and 13,
-Ubuntu 24.04, and RHEL, Rocky Linux and AlmaLinux 9.
+Ubuntu 24.04, and the RHEL 9 and 10 families: RHEL, Rocky Linux and
+AlmaLinux 9 and 10, and CentOS Stream 10. (On the 10 releases
+SpamAssassin comes from EPEL, which had 4.0.1 when 4.0.3 was out.)
 
-Everywhere else the system's package keeps up with SpamAssassin's
-releases, and is what the installer installs: FreeBSD, OpenBSD, NetBSD,
-Arch, Fedora, and the RHEL 10 family (from EPEL). A system leaves the
-pin's list when its package has caught up.
+Everywhere else the system's package is what the installer installs:
+FreeBSD, OpenBSD, NetBSD, Arch and Fedora, which keep up with
+SpamAssassin's releases. A system leaves the pin's list when its package
+has caught up.
+
+
+The fix that is added to it
+---------------------------
+
+SpamAssassin 4.0.3 is built with one fix of SpamAssassin's own that no
+release has yet: files/spamassassin-4.0.3-txrep-count.patch, whose first
+lines say where it is from. It is for TxRep, SpamAssassin's record of the
+senders it has seen, kept in SQL. Every release so far can write one
+record's count of messages into another record of the same sender, and the
+sender's average is then wrong by as much as hundreds of points: mail with
+two DKIM signatures does it, and mail that passes SPF only some of the
+time.
+
+A host that has 4.0.3 from an installer before the fix was added gets it
+with the next upgrade, which builds and installs the release again.
+/etc/maia/spamassassin-source names the fix a host has (PATCH).
 
 
 How it is asked
@@ -63,8 +82,10 @@ In this order, so that a host is never without a SpamAssassin:
    archive.apache.org once the release is no longer the current one, and
    checks each against the SHA-256 checksum in the pin. A file with
    another checksum is not used.
-3. It builds the release, with the Perl modules that the system's packages
-   have. Those stay the system's, and keep getting its updates.
+3. It adds the fix above to the release's source, and builds it, with the
+   Perl modules that the system's packages have. Those stay the system's,
+   and keep getting its updates. (Where patch, the program, is missing, it
+   is installed.)
 4. It marks the packages that the system's SpamAssassin needed as
    installed by hand, so that a later clean-up of unused packages (apt
    autoremove, dnf autoremove) leaves them, and removes the system's
@@ -103,7 +124,7 @@ What changes for the host
 The system's updates no longer cover SpamAssassin. A newer release reaches
 the host with a newer Maia Mailguard: the pin names it, and that version's
 upgrade (running its installer on the host) installs it over the one that
-is there, unasked. An older source tree does not take a host back: where
+is there, unasked, and does the same for a fix the pin adds to a release. An older source tree does not take a host back: where
 the release on the host is newer than the pin's, it is left as it is.
 
 On Debian and Ubuntu, do not purge what is left of the removed package
@@ -200,7 +221,9 @@ Moving the pin
 files/spamassassin.pin has the release's version and the SHA-256 checksum
 of its .tar.gz, and the name and checksum of the rules released with it,
 all from the release's announcement. A new release is those four lines,
-and a run of the tests.
+and a run of the tests. PATCH and PATCH_REASON go when the new release has
+the fix; a new fix is a patch in files/, named there. A pin with no PATCH
+line adds nothing.
 
 MAIA_SPAMASSASSIN_PIN, in the installer's environment, names another file
 in the same form, to use in the pin's place: for a site that moves to a

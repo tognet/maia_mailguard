@@ -19,10 +19,11 @@ name: linux-installers
 # when its installer changed.
 # SpamAssassin: an unattended install keeps the system's package, which the
 # tests above have. debian-12-sa-source, debian-13-sa-source,
-# ubuntu-24-sa-source and rocky-9-sa-source ask for the release that
-# files/spamassassin.pin names, built from Apache's own download, in the
-# package's place (MAIA_TEST_SA=source, SPAMASSASSIN=source in
-# installer.tmpl). A change to the pin alone tests these.
+# ubuntu-24-sa-source, rocky-9-sa-source and rocky-10-sa-source ask for the
+# release that files/spamassassin.pin names, built from Apache's own
+# download, in the package's place (MAIA_TEST_SA=source,
+# SPAMASSASSIN=source in installer.tmpl). A change to the pin, or to the fix
+# it adds, tests these alone.
 # Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
 # sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
 # leaves Postfix's routing as it was, with an installer.tmpl that has none of
@@ -66,6 +67,7 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'files/spamassassin.pin'
+      - 'files/spamassassin-*.patch'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -120,9 +122,9 @@ jobs:
           # Rocky Linux 10; on another system when its own installer changed,
           # or when asked for by name (rocky-9-web, arch-mx-scan...)
           parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
-          # SpamAssassin from its own release, on four of the systems that
+          # SpamAssassin from its own release, on five of the systems that
           # files/spamassassin.pin names
-          sasource="debian-12-sa-source debian-13-sa-source ubuntu-24-sa-source rocky-9-sa-source"
+          sasource="debian-12-sa-source debian-13-sa-source ubuntu-24-sa-source rocky-9-sa-source rocky-10-sa-source"
           all="$systems debian-13-pgsql $parts $sasource"
           # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
           # debian-13-pgsql debian-13.sh (against PostgreSQL), rocky-10-web
@@ -178,7 +180,7 @@ jobs:
               done
             fi
             # the pin: SpamAssassin from its own release, where that is tested
-            if echo "$changed" | grep -q -x 'files/spamassassin.pin'; then
+            if echo "$changed" | grep -q -x -e 'files/spamassassin\.pin' -e 'files/spamassassin-.*\.patch'; then
               for target in $sasource; do
                 case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
               done
@@ -194,7 +196,7 @@ jobs:
                 done
               fi
             done
-            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin\.pin$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin(\.pin|-.*\.patch)$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi
           fi

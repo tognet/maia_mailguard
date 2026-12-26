@@ -92,6 +92,19 @@ sa_source_here() {
   return 1
 }
 
+# sa_source_current: the release the installer installed here is the one the
+# pin names, with the pin's fix added (its record says which it has), or a
+# newer one: there is nothing to install. Not so where the pin has a fix
+# that the release here was built without, though its number is the same.
+sa_source_current() {
+  _h=$(sa_perl_version | cut -d ' ' -f 1)
+  _w=$(sa_pin VERSION)
+  sa_older "$_h" "$_w" && return 1
+  [ "$_h" = "$_w" ] || return 0
+  _fix=$(sa_pin PATCH)
+  [ -z "$_fix" ] || [ "$(sed -n 's/^PATCH=//p' "$sa_marker" 2>/dev/null | head -n 1)" = "$_fix" ]
+}
+
 # sa_older HAVE THAN: release HAVE is older than release THAN (also when
 # HAVE is not known)
 sa_older() {

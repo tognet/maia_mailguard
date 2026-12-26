@@ -450,6 +450,23 @@ if [ "$sa_mode" = source ]; then
         && ok "maia.conf's \$sa_learn is /usr/local/bin/sa-learn" || fail "maia.conf's \$sa_learn is not /usr/local/bin/sa-learn"
     grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
         && ok "/etc/maia/spamassassin-source says which release it is" || fail "/etc/maia/spamassassin-source is missing or wrong"
+    # (the fix the pin adds to the release, where it has one: said, recorded,
+    # and in the module that is installed)
+    sa_patch=$(sed -n 's/^PATCH=//p' files/spamassassin.pin)
+    if [ -n "$sa_patch" ]; then
+        grep -q "SpamAssassin's own fix is added to it: $sa_patch" /tmp/install.log \
+            && grep -q "^PATCH=$sa_patch\$" /etc/maia/spamassassin-source \
+            && ok "the pin's fix was added to it: $sa_patch" || fail "the pin's fix, $sa_patch, was not added to it, or not recorded"
+        # (every line the patch adds is in the files it names)
+        sed -n 's/^+++ b\/lib\///p' "files/$sa_patch" | while read -r _module; do
+            _there=$(dirname "$(dirname "${sa_has#* }")")/$_module
+            grep '^+[^+]' "files/$sa_patch" | cut -c2- | while IFS= read -r _line; do
+                grep -q -x -F -e "$_line" "$_there" || echo "$_module: $_line"
+            done
+        done >/tmp/sa-patch-missing.txt
+        [ ! -s /tmp/sa-patch-missing.txt ] && ok "the installed SpamAssassin has it" \
+            || { fail "the installed SpamAssassin does not have the fix:"; cat /tmp/sa-patch-missing.txt; }
+    fi
     if command -v crontab >/dev/null 2>&1; then
         crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
             && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
