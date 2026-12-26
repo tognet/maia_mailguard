@@ -215,7 +215,7 @@ jobs:
                 done
               fi
             done
-            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin\.pin$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi
           fi

@@ -13,7 +13,8 @@
 # unless installer.tmpl has SPAMASSASSIN=source: with no one to show it to,
 # the installer does the less intrusive of the two.
 #
-#   sa_source_wanted     installer.tmpl asks for it (SPAMASSASSIN=source)
+#   sa_source_wanted     installer.tmpl asks for it (SPAMASSASSIN=source),
+#                        or the host has a release installed this way
 #   sa_source_install    the release is downloaded and checked, built, and
 #                        installed under /usr/local in place of the
 #                        system's package, which is removed
@@ -37,8 +38,15 @@
 #    loads the handler that reads HTML mail).
 # 6. It installs the rules released with it, and then runs sa-update for
 #    the current ones.
-# 7. It points maia.conf's $sa_learn at /usr/local/bin/sa-learn, and leaves
-#    /etc/maia/spamassassin-source, which says which release this is.
+# 7. It points maia.conf's $sa_learn at /usr/local/bin/sa-learn, and a
+#    nightly /usr/bin/sa-update in root's crontab at /usr/local/bin's, and
+#    leaves /etc/maia/spamassassin-source, which says which release this is.
+#
+# On a host that has a release installed this way already, the same steps
+# install the pinned release over it when that is newer: there is no
+# package to remove then. An older pin leaves a newer release as it is.
+# The upgrade does both too, for a host that has Maia already
+# (upgrade/maia-upgrade.sh).
 #
 # If the build fails, nothing has changed and the system's package stays.
 # If the install fails after the package was removed, the package is
@@ -49,11 +57,15 @@
 
 . ./frontend/sa-pin.sh
 
-sa_marker=/etc/maia/spamassassin-source
-
-# sa_source_wanted: installer.tmpl asks for the pinned release
+# sa_source_wanted: installer.tmpl asks for the pinned release, or the host
+# has a release installed this way already and installer.tmpl says nothing
+# of it: it stays one, and moves to the pinned release when that is newer
 sa_source_wanted() {
-  [ "$(tmpl SPAMASSASSIN)" = source ]
+  case "$(tmpl SPAMASSASSIN)" in
+  source) return 0 ;;
+  '') sa_source_here ;;
+  *) return 1 ;;
+  esac
 }
 
 # sa_confdir: the folder of SpamAssassin's settings on this system
@@ -69,10 +81,6 @@ sa_confdir() {
   fi
 }
 
-# sa_perl_version: the version of the SpamAssassin Perl finds, and where
-sa_perl_version() {
-  perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}, "\n"' 2>/dev/null
-}
 
 # sa_package_installed: the system's package of SpamAssassin is installed
 sa_package_installed() {
@@ -127,16 +135,40 @@ sa_keep_dependencies() {
   return 0
 }
 
+# sa_packages_here: the system's package, and those that are only parts of
+# it, that are installed, on one line
+sa_packages_here() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    for _p in spamassassin sa-compile spamd spamc; do
+      dpkg-query -W -f '${Status}\n' "$_p" 2>/dev/null | grep -q '^install ok installed' && echo "$_p"
+    done
+  elif sa_package_installed; then
+    echo spamassassin
+  fi | tr '\n' ' ' | sed 's/ $//'
+}
+
+# sa_spamd_enabled: SpamAssassin's own daemon, which Maia does not use, is
+# set to start at boot: its unit's name, or nothing
+sa_spamd_enabled() {
+  for _u in spamd spamassassin; do
+    systemctl -q is-enabled "$_u.service" 2>/dev/null && echo "$_u"
+  done
+  return 0
+}
+
+# sa_learn_set FILE: maia.conf's $sa_learn, the one maiadbtool.pl
+# --expire-bayes runs, is the release's
+sa_learn_set() {
+  [ -f "$1" ] && grep -q '^\$sa_learn = ' "$1" || return 0
+  sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '/usr/local/bin/sa-learn';|" "$1"
+}
+
 # sa_package_remove: the system's package removed, and those that are only
-# parts of it
+# parts of it ($_pkgs)
 sa_package_remove() {
   if command -v dpkg-query >/dev/null 2>&1; then
-    _rm=
-    for _p in spamassassin sa-compile spamd spamc; do
-      dpkg-query -W -f '${Status}\n' "$_p" 2>/dev/null | grep -q '^install ok installed' && _rm="$_rm $_p"
-    done
     # shellcheck disable=SC2086
-    [ -z "$_rm" ] || DEBIAN_FRONTEND=noninteractive apt-get remove -y $_rm
+    [ -z "$_pkgs" ] || DEBIAN_FRONTEND=noninteractive apt-get remove -y $_pkgs
   else
     dnf remove -y --noautoremove spamassassin
   fi
@@ -146,7 +178,8 @@ sa_package_remove() {
 # of the release that failed
 sa_package_back() {
   if command -v dpkg-query >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y spamassassin
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${_pkgs:-spamassassin}
   else
     dnf install -y spamassassin
   fi
@@ -192,12 +225,8 @@ sa_source_install() {
   _conf=$(sa_confdir)
   stage "Installing SpamAssassin $_ver from its own release"
 
-  case "$(tmpl SPAMASSASSIN)" in
-  source) ;;
-  *) fail "installer.tmpl: SPAMASSASSIN=source is what asks for this"; return 1 ;;
-  esac
   if ! sa_source_offered; then
-    fail "installer.tmpl: SPAMASSASSIN=source is for $(sa_pin SYSTEMS), and this is $(sa_system)"
+    fail "SpamAssassin from its own release is for $(sa_pin SYSTEMS), and this is $(sa_system)"
     return 1
   fi
   if [ -z "$_ver" ] || [ -z "$(sa_pin SHA256)" ] || [ -z "$_rules" ] || [ -z "$(sa_pin RULES_SHA256)" ]; then
@@ -208,11 +237,18 @@ sa_source_install() {
     command -v "$_need" >/dev/null 2>&1 || { fail "$_need is needed to build SpamAssassin, and is not installed"; return 1; }
   done
 
-  # here already, and no package beside it
-  if [ "$(sa_perl_version | cut -d ' ' -f 1)" = "$_ver" ] && ! sa_package_installed \
-      && [ -x /usr/local/bin/spamassassin ]; then
-    ok "SpamAssassin $_ver is installed from its own release already"
-    return 0
+  # here already, and no package beside it; or a newer release is: the
+  # pin of an older source tree does not take a host back
+  _have=$(sa_perl_version | cut -d ' ' -f 1)
+  if sa_source_here && ! sa_package_installed && [ -x /usr/local/bin/spamassassin ]; then
+    if [ "$_have" = "$_ver" ]; then
+      ok "SpamAssassin $_ver is installed from its own release already"
+      return 0
+    elif ! sa_older "$_have" "$_ver"; then
+      ok "SpamAssassin $_have is installed from its own release, which is newer than this source tree's $_ver: left as it is"
+      return 0
+    fi
+    echo "SpamAssassin $_have, installed from its own release, moves to $_ver."
   fi
 
   _others=$(sa_package_needed_by)
@@ -256,6 +292,18 @@ sa_source_install() {
   # the system's package goes, and its settings stay
   mkdir "$_work/conf"
   [ -d "$_conf" ] && cp -a "$_conf/." "$_work/conf/"
+  # (what is removed is recorded with the release, for the way back,
+  # spamassassin-package-back.sh; a move to a newer release keeps the
+  # record. spamd only on a host that had Maia already: on a new one it is
+  # as the package has just set it up, and Maia does not use it)
+  _pkgs=$(sa_packages_here)
+  _spamd=
+  if [ -z "$_pkgs" ]; then
+    _pkgs=$(sed -n 's/^PACKAGES=//p' "$sa_marker" 2>/dev/null)
+    _spamd=$(sed -n 's/^SPAMD=//p' "$sa_marker" 2>/dev/null)
+  elif [ "${sa_upgrading:-0}" = 1 ]; then
+    _spamd=$(sa_spamd_enabled | tr '\n' ' ' | sed 's/ $//')
+  fi
   if sa_package_installed; then
     sa_keep_dependencies
     if ! sa_step "Removing the system's package of SpamAssassin" sa_package_remove; then
@@ -297,20 +345,32 @@ sa_source_install() {
     warn "the rules released with SpamAssassin $_ver could not be installed:"
     tail -n 5 "$_work/rules.log" | sed 's/^/  /'
   fi
-  quietly_ok=0 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" /usr/local/bin/sa-update \
-    || warn "sa-update could not fetch the current rules now: the nightly job tries again"
+  # (sa-update's status is 1 when there are no newer rules than the host has)
+  quietly_ok=0 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" /usr/local/bin/sa-update
+  case $? in
+  0 | 1) ;;
+  *) warn "sa-update could not fetch the current rules now: the nightly job tries again" ;;
+  esac
   if ! /usr/local/bin/spamassassin --lint >"$_work/lint.log" 2>&1; then
     warn "spamassassin --lint has something to say about the settings in $_conf:"
     head -n 10 "$_work/lint.log" | sed 's/^/  /'
   fi
 
-  # maia.conf's $sa_learn: the one maiadbtool.pl --expire-bayes runs (the
-  # install's own maia.conf, before it is put in place; else the host's)
-  for _mc in ./maia.conf /etc/maia/maia.conf; do
-    [ -f "$_mc" ] || continue
-    grep -q '^\$sa_learn = ' "$_mc" \
-      && sed -i "s|^\\\$sa_learn = .*|\\\$sa_learn = '/usr/local/bin/sa-learn';|" "$_mc"
-  done
+  # maia.conf's $sa_learn (the install's own maia.conf, before it is put in
+  # place; else the host's)
+  sa_learn_set ./maia.conf
+  sa_learn_set /etc/maia/maia.conf
+
+  # root's crontab: a nightly sa-update set up while the system's package
+  # was here names /usr/bin/sa-update, which went with the package
+  if crontab -u root -l 2>/dev/null | grep -q '^[^#]*/usr/bin/sa-update'; then
+    if crontab -u root -l 2>/dev/null | sed '/^[^#]/s|/usr/bin/sa-update|/usr/local/bin/sa-update|g' >"$_work/crontab" \
+        && crontab -u root "$_work/crontab"; then
+      ok "root's crontab runs /usr/local/bin/sa-update each night now"
+    else
+      warn "root's crontab still runs /usr/bin/sa-update, which is gone: change it to /usr/local/bin/sa-update"
+    fi
+  fi
 
   mkdir -p "$(dirname "$sa_marker")"
   {
@@ -320,6 +380,11 @@ sa_source_install() {
     echo "# Mailguard's installer again installs the release that one has."
     echo "VERSION=$_ver"
     echo "INSTALLED=$(date +%Y-%m-%d)"
+    echo "# the system's packages that were removed for it, and spamd's unit if"
+    echo "# that was set to start at boot: spamassassin-package-back.sh installs"
+    echo "# them again"
+    echo "PACKAGES=$_pkgs"
+    echo "SPAMD=$_spamd"
   } >"$sa_marker"
   rm -rf "$_work"
   return 0

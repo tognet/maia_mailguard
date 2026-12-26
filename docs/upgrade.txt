@@ -83,7 +83,8 @@ What it does
 
    What the configuration files, maiad.conf, maia.conf and config.php, say
    is never changed (but for a config.php from before 1.05, which is
-   converted).
+   converted, and maia.conf's $sa_learn where SpamAssassin moves to its
+   own release: see "SpamAssassin's own release").
    Where this version's defaults differ, this version's file goes beside
    each as <file>.pkgnew, with the host's own database, host name and web
    address settings already in it, so that the two differ only where the
@@ -297,6 +298,42 @@ once PHP's command line is installed, or leave it so if this host does not
 serve the web interface. The checks use PHP's command line, which may not
 have the same modules as the web server's PHP: the web interface's
 admin/configtest.php page shows what the web server's PHP has.
+
+
+SpamAssassin's own release
+--------------------------
+
+On a Linux system whose own package of SpamAssassin is behind
+SpamAssassin's releases (Debian 12 and 13, Ubuntu 24.04 and the RHEL 9
+family, as this is written), the upgrade offers what the installer offers
+a new host: to install SpamAssassin's current release itself, from
+Apache's own download, under /usr/local, in place of the system's
+package. spamassassin-source.txt says what that does and what it changes
+for the host.
+
+It asks, on a host that scans mail or runs the maintenance jobs and has
+the system's package, and says which release the package is and which one
+it would install. Yes is the answer as it comes. Unattended, the package
+stays unless installer.tmpl has SPAMASSASSIN=source.
+
+It is done while maiad is stopped. maia.conf's $sa_learn is pointed at
+/usr/local/bin/sa-learn, and a nightly /usr/bin/sa-update in root's
+crontab at /usr/local/bin/sa-update; a copy of maia.conf as it was is in
+the backup folder, maia.conf.before-spamassassin. If the release cannot be
+downloaded or built, SpamAssassin is as it was, and the upgrade goes on.
+
+rollback.sh undoes it: it installs the system's package again, from the
+system's own package archive (the version it has then), removes the release
+from /usr/local, and sets maia.conf's $sa_learn and the nightly sa-update
+back. If the package cannot be installed, the release stays, and
+rollback.sh says so. It does not take a host back from a newer release to
+an older one: after an upgrade that only moved the release on, SpamAssassin
+stays the newer one.
+
+A host that has a release installed this way already is not asked: the
+upgrade moves it to this version's release when that is the newer one.
+It is not offered where another installed package needs the system's
+package, nor for a part that is dormant.
 
 
 A web interface from before 1.05
@@ -538,8 +575,9 @@ It also puts back a web interface from before 1.05 that the upgrade moved
 to the backup folder or upgraded (the old folder, or the old config.php),
 gives the configuration files it made mode 640, and maiad's work folder
 on FreeBSD, the owner and mode they had, and sets maiad to start at boot
-or not, as it was. The packages the upgrade
-installed stay.
+or not, as it was. Where the upgrade put SpamAssassin's own release in the
+place of the system's package, it installs the package again. The packages
+the upgrade installed stay.
 
 When the upgrade stops before it is done, once it has changed something
 (an error, or Ctrl-C), it writes rollback.sh too, and says so.
@@ -591,6 +629,14 @@ to move it to the backup folder, or
 
 to upgrade it. What this version needs that is missing is installed, and
 PHP's command line with the web interface's packages, if it is missing.
+
+On a Linux system whose package of SpamAssassin is behind, the system's
+package stays, unless there is a line
+
+  SPAMASSASSIN=source
+
+to install SpamAssassin's release in its place (see "SpamAssassin's own
+release", above).
 
 For a Linux install from before 1.05, nothing is guessed: installer.tmpl
 gives each path, and one it does not give is none:

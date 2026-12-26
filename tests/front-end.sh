@@ -635,10 +635,27 @@ answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && ! grep -q '^SPAMASSASSIN=' installer.tmpl && ! shown "from its own release" \
     && ok "a system the pin does not name: SpamAssassin is not asked about" \
     || { fail "SpamAssassin was asked about on a system the pin does not name (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+# (which of two releases is the older one)
+( . ./frontend/sa-pin.sh
+  sa_older 4.0.1 4.0.3 && sa_older 3.4.6 4.0.3 && sa_older 4.0.3 4.0.10 && sa_older "" 4.0.3 \
+      && ! sa_older 4.0.3 4.0.3 && ! sa_older 4.0.10 4.0.3 && ! sa_older 4.1.0 4.0.3 ) \
+    && ok "sa_older: 4.0.1 and 3.4.6 are older than 4.0.3, 4.0.3 than 4.0.10, and an unknown one than any" \
+    || fail "sa_older does not tell which release is the older"
 if [ -z "$here" ]; then
     echo "skip - the question about SpamAssassin: no /etc/os-release here to name this system by"
 elif [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
     echo "skip - the question about SpamAssassin: another package here needs the system's package"
+elif ( . ./frontend/sa-pin.sh; sa_source_here ); then
+    echo "skip - the question about SpamAssassin: this host has a release from the installer already"
+    # (it stays one, unasked)
+    cp_pin "no-such-system-1 $here"
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && ! shown "Install SpamAssassin $pinned from its own release?" \
+        && shown "from its own release, as now" \
+        && ok "a host that has a release from the installer: not asked, and it stays one (SPAMASSASSIN=source)" \
+        || { fail "a host that has a release from the installer (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
+elif ( . ./frontend/sa-pin.sh; _p=$(sa_package_version); [ -n "$_p" ] && ! sa_older "$_p" "$pinned" ); then
+    echo "skip - the question about SpamAssassin: the system's package here is no older than the pin's release"
 else
     cp_pin "no-such-system-1 $here"
     # (yes as it comes)

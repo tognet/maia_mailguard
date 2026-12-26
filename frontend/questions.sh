@@ -232,7 +232,15 @@ case " $parts " in
         _sav=$(sa_pin VERSION)
         _sap=$(sa_package_version)
         _saneed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
-        if [ -n "$_saneed" ]; then
+        if sa_source_here; then
+            # a release installed this way is here already: it stays one,
+            # and nothing is asked
+            sa=source
+            sa_here=$(sa_perl_version | cut -d ' ' -f 1)
+        elif [ -n "$_sap" ] && ! sa_older "$_sap" "$_sav"; then
+            # the system's package has caught up with the pin
+            sa=package
+        elif [ -n "$_saneed" ]; then
             ui_note "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON). This system's own package of it is ${_sap:-an earlier release}.
 
 The installer would install $_sav itself in place of the package, but other packages installed here need the system's package: $_saneed. So SpamAssassin stays the system's package, which the system updates." || leave
@@ -304,8 +312,17 @@ move) _maillines="$_maillines
 $_wd: moved aside, to /usr/local/www/apache24/maia.moved" ;;
 esac
 case "$sa" in
-source) _saline="
-SpamAssassin: $(sa_pin VERSION), from its own release; the system's package of it is removed" ;;
+source)
+    if [ -z "${sa_here:-}" ]; then
+        _saline="
+SpamAssassin: $(sa_pin VERSION), from its own release; the system's package of it is removed"
+    elif sa_older "$sa_here" "$(sa_pin VERSION)"; then
+        _saline="
+SpamAssassin: from its own release, as now; it moves from $sa_here to $(sa_pin VERSION)"
+    else
+        _saline="
+SpamAssassin: $sa_here, from its own release, as now"
+    fi ;;
 package) _saline="
 SpamAssassin: the system's package" ;;
 *) _saline= ;;

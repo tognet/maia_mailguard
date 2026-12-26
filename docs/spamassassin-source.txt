@@ -43,6 +43,14 @@ replaces it only where installer.tmpl asks:
 SPAMASSASSIN=package says the same as no line at all. With no one to show
 the choice to, the installer does the less intrusive of the two.
 
+A host that has Maia already: the upgrade offers the same, the same way.
+It asks, with yes as the answer offered, and unattended it keeps the
+system's package unless installer.tmpl has SPAMASSASSIN=source. See
+"SpamAssassin's own release" in upgrade.txt.
+
+A host that has a release installed this way already is not asked again,
+by the installer or by the upgrade: it stays one.
+
 
 What it does
 ------------
@@ -93,13 +101,36 @@ What changes for the host
 -------------------------
 
 The system's updates no longer cover SpamAssassin. A newer release reaches
-the host with a newer Maia Mailguard: the pin names it, and running that
-version's installer installs it.
+the host with a newer Maia Mailguard: the pin names it, and that version's
+upgrade (running its installer on the host) installs it over the one that
+is there, unasked. An older source tree does not take a host back: where
+the release on the host is newer than the pin's, it is left as it is.
 
 A package installed later that needs the system's SpamAssassin brings the
 package back, beside the release. Perl then still loads the release, and
 the package's own programs in /usr/bin would run with it: remove one of
 the two.
+
+
+The way back to the system's package
+------------------------------------
+
+After an upgrade that put the release in the package's place, that
+upgrade's rollback.sh puts the package back, with the rest of what it
+changed (see "Undoing it" in upgrade.txt). What it runs for that works by
+itself too, on any host that has a release installed this way:
+
+   systemctl stop maiad
+   sh linux/scripts/spamassassin-package-back.sh
+   systemctl start maiad
+
+It installs the system's package again (and sa-compile, spamd or spamc,
+where they were removed with it), removes the release from /usr/local, and
+sets maia.conf's $sa_learn and the nightly sa-update back. The settings
+stay, but for the files that came with the release and that the package
+does not have (v403.pre, say, which loads a plugin an earlier SpamAssassin
+lacks): they move to a folder in /var/backups. If the package cannot be
+installed, the release is put back as it was.
 
 
 Another place to download from
@@ -121,3 +152,10 @@ files/spamassassin.pin has the release's version and the SHA-256 checksum
 of its .tar.gz, and the name and checksum of the rules released with it,
 all from the release's announcement. A new release is those four lines,
 and a run of the tests.
+
+MAIA_SPAMASSASSIN_PIN, in the installer's environment, names another file
+in the same form, to use in the pin's place: for a site that moves to a
+release before this source tree does. The tests use it too
+(tests/linux/spamassassin-older.pin).
+
+   MAIA_SPAMASSASSIN_PIN=/root/sa/spamassassin.pin ./install

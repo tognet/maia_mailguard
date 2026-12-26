@@ -450,8 +450,10 @@ if [ "$sa_mode" = source ]; then
         && ok "maia.conf's \$sa_learn is /usr/local/bin/sa-learn" || fail "maia.conf's \$sa_learn is not /usr/local/bin/sa-learn"
     grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
         && ok "/etc/maia/spamassassin-source says which release it is" || fail "/etc/maia/spamassassin-source is missing or wrong"
-    crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
-        && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
+    if command -v crontab >/dev/null 2>&1; then
+        crontab -u root -l 2>/dev/null | grep -q '/usr/local/bin/sa-update' \
+            && ok "the nightly job runs /usr/local/bin/sa-update" || fail "the nightly job does not run /usr/local/bin/sa-update"
+    fi
     # (the Perl modules the package needed stay, though nothing holds them)
     if command -v apt-get >/dev/null 2>&1; then
         _gone=$(apt-get -s autoremove 2>/dev/null | grep '^Remv ' | grep -i -e 'perl' | head -n 5)
@@ -1067,6 +1069,25 @@ if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+# the way back from SpamAssassin's own release to the system's package,
+# last: what is tested above is the release
+if [ "$sa_mode" = source ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the system's package of SpamAssassin again (linux/scripts/spamassassin-package-back.sh)"
+    grep -v '^#' /etc/maia/spamassassin-source
+    systemctl stop maiad 2>/dev/null
+    if sh linux/scripts/spamassassin-package-back.sh >/tmp/sa-back.log 2>&1; then
+        ok "it ran to its end"
+    else
+        fail "it stopped with status $?"
+    fi
+    sed 's/^/  /' /tmp/sa-back.log
+    sh tests/linux/spamassassin-package-back-test.sh /tmp/sa-back.log || fail "the way back to the package, above"
+    systemctl start maiad
+    for _ in $(seq 1 60); do (exec 3<>/dev/tcp/127.0.0.1/10024) 2>/dev/null && break; sleep 1; done
+    (exec 3<>/dev/tcp/127.0.0.1/10024) 2>/dev/null && ok "maiad starts with the package's SpamAssassin, and answers" \
+        || { fail "maiad does not answer with the package's SpamAssassin:"; journalctl --no-pager -q -u maiad -n 30 | cut -c1-200; }
 fi
 
 if [ "$failures" -gt 0 ]; then
