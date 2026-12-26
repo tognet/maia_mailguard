@@ -1689,7 +1689,9 @@ if [ -n "$conv_from" ]; then
         fi
         mkdir "$conv_to" && chown "$(owner_of "$old")" "$conv_to" && chmod "$(mode_of "$old")" "$conv_to"
         echo "$conv_to" >>"$backup/new.txt"
+        # (not those Maia shipped in the themes: this version brings its own)
         ( cd "$old" && find . -type f -name '.*' ) | sed 's|^\./||' | while read -r f; do
+            grep -q -x -F "$(sha256_of "$old/$f") php/$f" upgrade/shipped-checksums.txt && continue
             put "$old/$f" "$conv_to/$f" && echo "$conv_to/$f" >>"$backup/new.txt"
         done
         # the folders the themes are compiled in: as the old ones were
@@ -1785,11 +1787,17 @@ if [ "$has_web" = 1 ]; then
             ok "$theme, a theme this version no longer has, is now $backup/moved$theme"
         fi
     done
-    # what was changed here in a theme with new pages goes on in the theme
-    # that has the old ones
-    legacy_themes_carry "$web_path"
-    # single files an earlier version had and this one has not
-    old_web_files "$web_path"
+    if [ "$conv_fresh" = 1 ]; then
+        # a folder made above: only the site's dotfiles in it are not this
+        # version's, and rollback.sh removes it whole
+        : >"$tmp/web-old-kept"
+    else
+        # what was changed here in a theme with new pages goes on in the
+        # theme that has the old ones
+        legacy_themes_carry "$web_path"
+        # single files an earlier version had and this one has not
+        old_web_files "$web_path"
+    fi
     [ "$count_old" -gt 0 ] && ok "files of an earlier version that this one no longer has are in $backup/moved$web_path now: $count_old"
     # a theme new in this version gets the folder Smarty compiles it in,
     # like the others: in a new folder, like the old folder's, or else as

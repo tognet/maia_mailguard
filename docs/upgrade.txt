@@ -401,7 +401,8 @@ connect, leaves the web interface as it is.
   - on a Linux install from before 1.05, the old folder moves to the backup
     folder, and this version is installed at the same place, in a new
     folder with the old one's owner and mode. Only its dotfiles (.htaccess
-    and the like) come across; the rest stays in the backup folder: the
+    and the like, but not those Maia shipped, as it shipped them) come
+    across; the rest stays in the backup folder: the
     old themes this version does not have are listed (not one Maia shipped,
     as it shipped it and unused), and the other files in
     web-not-carried.txt there. The themes' compiled folders get the
