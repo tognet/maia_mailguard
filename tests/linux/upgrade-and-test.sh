@@ -107,6 +107,11 @@ old_tpl=templates/domainsettings.tpl
 rm -f "php/themes/ocean_surf/$old_tpl" "php/themes/desert_sand/$old_tpl"
 echo "<!-- this site's own change -->" >>"/var/www/html/maia/themes/ocean_surf/$old_tpl"
 echo "added admin/dblib.php, and changed ocean_surf's $old_tpl, which this version does not have"
+# a template that this version has in the theme with the old pages only
+# (upgrade/legacy-themes.sh)
+login_tpl=templates/login.tpl
+echo "<!-- this site's own change -->" >>"/var/www/html/maia/themes/ocean_surf/$login_tpl"
+echo "changed ocean_surf's $login_tpl"
 # the dgm theme, which the earlier version has and this one does not: the
 # upgrade moves it to the backup folder, as no one has changed or used it
 had_dgm=0
@@ -232,6 +237,14 @@ grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl"
     && [ "$(listed_after 'this version no longer has them:')" = "themes/ocean_surf/$old_tpl " ] \
     && ok "ocean_surf's, which was changed, stays where it is, and is named" \
     || fail "ocean_surf's changed $old_tpl is gone, or not named: $(listed_after 'this version no longer has them:')"
+grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf_legacy/$login_tpl" \
+    && cmp -s "php/themes/ocean_surf_legacy/$login_tpl" "/var/www/html/maia/themes/ocean_surf_legacy/$login_tpl.pkgnew" \
+    && [ ! -e "/var/www/html/maia/themes/ocean_surf/$login_tpl" ] && [ -f "$backup/moved/var/www/html/maia/themes/ocean_surf/$login_tpl" ] \
+    && ok "ocean_surf's changed $login_tpl is in ocean_surf_legacy now, with a .pkgnew" \
+    || fail "ocean_surf's changed $login_tpl is not in ocean_surf_legacy with a .pkgnew"
+[ "$(listed_after 'do not show until the old pages are turned on:')" = "themes/ocean_surf_legacy/$login_tpl " ] \
+    && ok "the upgrade says how to turn the old pages on, for that one file" \
+    || fail "the upgrade does not name that one file: $(listed_after 'do not show until the old pages are turned on:')"
 [ -f "/var/www/html/maia/site-page.php" ] && [ "$(listed_after 'are not part of this version')" = "site-page.php " ] \
     && ok "the site's own page stays, and is the one file named as not part of this version" \
     || fail "the site's own page is gone, or is not the one file named as not part of this version: $(listed_after 'are not part of this version')"
@@ -320,6 +333,9 @@ cmp -s "$old/linux/extras/maiad.service" /etc/systemd/system/maiad.service \
     && grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl" && [ -f "/var/www/html/maia/site-page.php" ] \
     && ok "admin/dblib.php and desert_sand's $old_tpl are back, and the files that stayed are still there" \
     || fail "admin/dblib.php or a $old_tpl is not back as it was"
+grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$login_tpl" && [ ! -e "/var/www/html/maia/themes/ocean_surf_legacy" ] \
+    && ok "ocean_surf's changed $login_tpl is back, and ocean_surf_legacy is gone" \
+    || fail "ocean_surf's $login_tpl is not back, or ocean_surf_legacy is still there: $(find "/var/www/html/maia/themes/ocean_surf_legacy" 2>/dev/null | head -n 5 | tr '\n' ' ')"
 if [ "$had_dgm" = 1 ]; then
     cmp -s "$old/php/themes/dgm/code/smarty.php" /var/www/html/maia/themes/dgm/code/smarty.php \
         && [ -d /var/www/html/maia/themes/dgm/compiled ] \

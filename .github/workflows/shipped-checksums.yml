@@ -10,8 +10,9 @@ name: shipped-checksums
 #
 #   sh upgrade/make-shipped-checksums.sh
 #
-# It also runs tests/upgrade/old-files-test.sh: what an upgrade does with the
-# files that are gone. See docs/upgrade.txt. It takes less than a minute.
+# It also runs the quick tests in tests/upgrade: what an upgrade does with the
+# files that are gone, and with what a site changed in a theme whose old pages
+# are a legacy theme now. See docs/upgrade.txt. It takes less than a minute.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -23,7 +24,7 @@ on:
       - 'files/clamav.cf'
       - 'files/sanesecurity.cf'
       - 'upgrade/**'
-      - 'tests/upgrade/old-files-test.sh'
+      - 'tests/upgrade/**'
       - '.github/workflows/shipped-checksums.yml'
   push:
     branches: [maiad-hardening]
@@ -35,7 +36,7 @@ on:
       - 'files/clamav.cf'
       - 'files/sanesecurity.cf'
       - 'upgrade/**'
-      - 'tests/upgrade/old-files-test.sh'
+      - 'tests/upgrade/**'
       - '.github/workflows/shipped-checksums.yml'
   workflow_dispatch:
 
@@ -60,3 +61,6 @@ jobs:
 
       - name: What an upgrade does with the files that are gone
         run: sh tests/upgrade/old-files-test.sh
+
+      - name: What an upgrade does with a site's changes to the old themes
+        run: sh tests/upgrade/legacy-themes-test.sh

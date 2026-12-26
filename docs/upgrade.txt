@@ -115,6 +115,27 @@ What it does
    - a file Maia never had at its place is the site's own, and stays. The
      end of the upgrade names those that are PHP.
 
+   Ocean Surf and Desert Sand have new pages now. The old pages are themes
+   of their own, Ocean Surf Legacy and Desert Sand Legacy. The upgrade that
+   first brings them carries what this site changed in the old ones over:
+   - a file changed on this host goes into the legacy theme, with this
+     version's beside it as <file>.pkgnew. The old one moves to the backup
+     folder, unless the theme with the new pages has that file too (a logo,
+     say): then the change stays there as well;
+   - a file the site added to the old theme (a picture, say) is copied to
+     the legacy theme, and stays in the old one.
+   None of it changes which theme anyone has: the new pages show after the
+   upgrade. The end of the upgrade names the changes that do not show in
+   them. To use the old pages, log in as the superadministrator:
+   1. Under Admin > Themes, install the legacy theme.
+   2. Each account can choose it on its Settings page then. To have it on
+      the login page and for new accounts, choose it for the domain @.
+      (Admin > Domains).
+   3. To move every account of a theme to the legacy one, uninstall the
+      theme they have under Admin > Themes, after step 2: its accounts get
+      the default theme, which is that of the domain @. now. The theme can
+      be installed again afterwards.
+
    For every .pkgnew, the difference from the file in use is saved under
    diffs/ in the backup folder. Merge what you want of the .pkgnew into the
    file, then delete the .pkgnew.
@@ -912,7 +933,9 @@ the removal of any file from php/, has to come with the list made again:
 
 The "shipped-checksums" workflow fails when the list is not current. It also
 runs tests/upgrade/old-files-test.sh, a quick test of what happens to the
-files that a version no longer has (upgrade/old-files.sh).
+files that a version no longer has (upgrade/old-files.sh), and
+tests/upgrade/legacy-themes-test.sh, one of what happens to a site's changes
+to a theme whose old pages are a legacy theme now (upgrade/legacy-themes.sh).
 
 The installers' package lines are in linux/packages/<installer>.sh and
 freebsd/scripts/{scanner,web}-packages.sh, which the installers and the

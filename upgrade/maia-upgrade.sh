@@ -44,7 +44,9 @@
 #      (upgrade/shipped-checksums.txt); one changed on this host is kept,
 #      with this version beside it as .pkgnew and the difference saved.
 #      Files of the web interface that an earlier version had and this one
-#      has not move to the backup folder (upgrade/old-files.sh);
+#      has not move to the backup folder (upgrade/old-files.sh). What this
+#      site changed in a theme that has new pages now goes on in the legacy
+#      theme, which has the old ones (upgrade/legacy-themes.sh);
 #   6. starts maiad if this host scans mail, checks that it answers, runs
 #      configtest.pl and sums up.
 #
@@ -1068,6 +1070,8 @@ nothing="nothing was changed"
 . ./upgrade/requirements.sh
 # the web interface's files that this version no longer has
 . ./upgrade/old-files.sh
+# what the site changed in a theme that has new pages now
+. ./upgrade/legacy-themes.sh
 packages_find
 need_scan=0; need_web=0; need_php=0
 # web_hold: why the web interface is left as it is, if it is
@@ -1432,6 +1436,12 @@ echo "    this version beside them as .pkgnew"
 if [ "$has_web" = 1 ]; then
     echo "  - files of the web interface that an earlier version had, and this one has not,"
     echo "    move to the backup folder; a theme's file that was changed here stays"
+    legacy_themes_new "$web_dir" >"$tmp/legacy-new"
+    if [ -s "$tmp/legacy-new" ]; then
+        echo "  - the themes get new pages. The old pages stay, as themes of their own:"
+        echo "    $(legacy_names <"$tmp/legacy-new"). What was changed here in the"
+        echo "    old ones goes on in those"
+    fi
 fi
 if [ "$upgrade_db" = 1 ]; then
     [ "$dump" = 1 ] && echo "  - the database is dumped with $dump_tool, and its layout is upgraded" \
@@ -1752,6 +1762,7 @@ fi
 if [ "$has_web" = 1 ]; then
     stage "Upgrading the web interface"
     ( cd php && find . -type f ) | sed 's|^\./||' | sort >"$tmp/web"
+    legacy_themes_new "$web_path" >"$tmp/legacy-new"
     while read -r f; do
         case "$f" in
         themes/*) shipped "php/$f" "$web_path/$f" "php/$f" ;;
@@ -1774,6 +1785,9 @@ if [ "$has_web" = 1 ]; then
             ok "$theme, a theme this version no longer has, is now $backup/moved$theme"
         fi
     done
+    # what was changed here in a theme with new pages goes on in the theme
+    # that has the old ones
+    legacy_themes_carry "$web_path"
     # single files an earlier version had and this one has not
     old_web_files "$web_path"
     [ "$count_old" -gt 0 ] && ok "files of an earlier version that this one no longer has are in $backup/moved$web_path now: $count_old"
@@ -2254,6 +2268,7 @@ if [ -s "$backup/kept.txt" ]; then
     echo "The differences are in $backup/diffs. Merge what you want of the"
     echo ".pkgnew into each file, then delete the .pkgnew."
 fi
+[ -f "$tmp/legacy-carried" ] && legacy_themes_say "$web_path"
 if [ -s "$tmp/web-old-kept" ] 2>/dev/null; then
     echo
     warn "These theme files in $web_path were changed here, and this version no longer has them:"
