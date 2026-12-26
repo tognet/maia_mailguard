@@ -110,8 +110,10 @@ backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
 # installed_check LOG: install-and-test.sh's checks of the install that is
 # here, and the warnings in the installer's output LOG
 installed_check() {
-    # (its checks of SpamAssassin's own release read where it came from here)
-    [ "$sa_mode" = source ] && [ "$1" != /tmp/install.log ] && cp "$1" /tmp/install.log
+    # (its checks of what the installer said read it here: where
+    # SpamAssassin's own release came from, and on NetBSD whether a package
+    # replaced MariaDB's client)
+    [ "$1" = /tmp/install.log ] || cp "$1" /tmp/install.log
     install_test && ok "install-and-test.sh passes on the new install" \
         || fail "install-and-test.sh found problems on the new install, above"
     if sh tests/warnings.sh "$platform" install:"$1"; then

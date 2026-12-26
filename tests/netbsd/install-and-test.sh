@@ -140,7 +140,9 @@ if [ -n "$_s" ]; then
     [ -n "$_c" ] && [ "$_c" = "$_s" ] && ok "MariaDB's client and server are of one release, $_c" \
         || fail "MariaDB's client is $_c and its server $_s"
 fi
-if grep -A 3 -E 'packages? to upgrade:' /tmp/install.log | grep -q 'mariadb-client-'; then
+if [ ! -s /tmp/install.log ]; then
+    fail "the installer's output is not in /tmp/install.log: whether a package replaced MariaDB's client is not known"
+elif grep -A 3 -E 'packages? to upgrade:' /tmp/install.log | grep -q 'mariadb-client-'; then
     fail "a package replaced MariaDB's client with another release's during the install:"
     grep -A 3 -E 'packages? to upgrade:' /tmp/install.log | head -n 8
 else
