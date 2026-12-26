@@ -489,7 +489,9 @@ done
 wrong=
 for f in installers/*-[0-9]*.sh; do
     _n=$(basename "$f" .sh)
-    system "${_n%-*}" "${_n##*-}$(case "$_n" in ubuntu-*) echo .04 ;; esac)"
+    _v=${_n##*-}
+    case "$_n" in ubuntu-*) _v=$_v.04 ;; esac
+    system "${_n%-*}" "$_v"
     MAIA_OS_RELEASE=$work/os-release sh ./install -n >"$work/out" 2>&1
     [ "$?" = 0 ] && grep -q "^  sh $f\$" "$work/out" || wrong="$wrong $_n"
     case "$_n" in
