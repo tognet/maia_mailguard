@@ -129,6 +129,13 @@ others=$(for f in /var/lib/maia/scripts/*.pl; do head -n 1 "$f" | grep -q '^#!/u
 # Perl's MySQL driver: DBD::mysql 4.052, built against MariaDB's client
 dbd=$(perl -MDBD::mysql -e 'print $DBD::mysql::VERSION' 2>/dev/null)
 [ "$dbd" = 4.052 ] && ok "DBD::mysql 4.052 is built" || fail "DBD::mysql is '$dbd', not 4.052"
+# (NetBSD 11 ends a program whose isspace() is given a signed char: the driver
+# is built so that it is not)
+got=$(perl -MDBI -e 'our ($dsn, $username, $password); do "/etc/maia/maia.conf";
+    print DBI->connect($dsn, $username, $password)->selectrow_array("SELECT LENGTH(?)", undef, "\x84\xe0\x19")' 2>&1)
+status=$?
+[ "$status" = 0 ] && [ "$got" = 3 ] && ok "it takes a value that starts with a byte beyond ASCII" \
+    || fail "a value that starts with a byte beyond ASCII ends Perl with status $status: $got"
 pkg_info -q -e 'p5-DBD-mysql-[0-9]*' && fail "pkgsrc's p5-DBD-mysql is installed" || ok "pkgsrc's p5-DBD-mysql is not installed"
 pkg_info -q -e 'mariadb-client-[0-9]*' && ok "MariaDB's client is installed" || fail "MariaDB's client is gone"
 # (one release of MariaDB for the client and the server, the one pkgsrc's

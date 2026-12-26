@@ -104,6 +104,11 @@ sh tests/found-screen.sh "$installer" && ok "what is here is shown, and can be l
     || fail "the installer's first screen on a host with Maia is not right, above"
 
 note "the upgrade"
+# (Perl's MySQL driver as an installer before this built it, which NetBSD 11
+# stops: nothing says how it was built)
+driver_note=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"} =~ s/[.]pm$//r')/maia-unsigned-char
+[ -f "$driver_note" ] && ok "the installer built DBD::mysql with characters unsigned" || fail "there is no $driver_note"
+rm -f "$driver_note"
 echo UPGRADE >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
@@ -116,6 +121,13 @@ if sh tests/warnings.sh "netbsd-$release" upgrade:/tmp/upgrade.log; then
     ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
 else
     fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
+if [ "${release%%.*}" -ge 11 ]; then
+    grep -q "Perl's MySQL driver, DBD::mysql, is built again" /tmp/upgrade.log && [ -f "$driver_note" ] \
+        && ok "the upgrade built DBD::mysql again, for NetBSD 11" || fail "the upgrade did not build DBD::mysql again"
+else
+    grep -q 'DBD::mysql, is built again' /tmp/upgrade.log && fail "the upgrade built DBD::mysql again, though NetBSD $release takes it as it is" \
+        || ok "DBD::mysql is left as it is: NetBSD $release takes it"
 fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
 # NetBSD's own Postfix is the one in use here (as before 1.0.6, above): the
