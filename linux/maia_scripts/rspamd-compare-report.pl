@@ -20,7 +20,10 @@
 # This script reads those lines from the logs given (or from standard
 # input) and prints how often the two agreed, what rspamd would have done,
 # who was right about the items users confirmed, what rspamd was taught,
-# how long it took to answer and how often it gave no answer. It needs no
+# how long it took to answer and how often it gave no answer. From the
+# lines maiad writes at $log_level 2, with each engine's rules and their
+# scores, it also works out what a score made of both would have been,
+# with rules of your choice left out of one or the other. It needs no
 # database and no configuration, only the log lines; give it both maiad's
 # log and process-quarantine.pl's, in any order. Lines of anything else
 # are passed over. A file whose name ends in .gz is read uncompressed.
@@ -45,6 +48,21 @@ lines from the logs given, or from standard input, and prints a summary.
                         its action is add header, rewrite subject or reject
   --list N              list up to N items of each kind of disagreement,
                         newest first (default 10; 0 lists none)
+
+For the score made of both, worked out from maiad's lines at $log_level 2:
+
+  --leave-out LIST      rules not counted, as ENGINE:WHAT with commas
+                        between: ENGINE is sa or rspamd, WHAT is auth (SPF,
+                        DKIM, DMARC, ARC), blocklists, bayes, or a rule's
+                        name, where * stands for any characters; such as
+                        sa:auth,rspamd:bayes,sa:KAM_*
+  --rspamd-factor F     what rspamd's score is multiplied by, to bring it
+                        to SpamAssassin's scale (default: --sa-level
+                        divided by --rspamd-level, or by 6 without it)
+  --weight W            SpamAssassin's share in the average, from 0 to 1
+                        (default 0.5)
+  --cap N               how much rspamd's score may add or take away in
+                        the capped score (default 3)
   --help                this text
 USAGE
 }
@@ -76,9 +94,16 @@ my $sa_level = 5;
 my $rspamd_level;
 my $list = 10;
 my $help = 0;
+my ($leave_out, $rspamd_factor);
+my $weight = 0.5;
+my $cap = 3;
 GetOptions('sa-level=s'     => \$sa_level,
            'rspamd-level=s' => \$rspamd_level,
            'list=i'         => \$list,
+           'leave-out=s'    => \$leave_out,
+           'rspamd-factor=s' => \$rspamd_factor,
+           'weight=s'       => \$weight,
+           'cap=s'          => \$cap,
            'help'           => \$help)
     or do { usage(); exit 2; };
 if ($help) { usage(); exit 0; }
@@ -87,6 +112,52 @@ bail("--sa-level takes a score, such as 5 or 6.5") if $sa_level !~ $number;
 bail("--rspamd-level takes a score, such as 6 or 15")
     if defined $rspamd_level && $rspamd_level !~ $number;
 bail("--list takes a number of 0 or more") if $list < 0;
+bail("--rspamd-factor takes a number above 0, such as 0.83")
+    if defined $rspamd_factor && ($rspamd_factor !~ $number || $rspamd_factor <= 0);
+bail("--weight takes a number from 0 to 1, such as 0.5")
+    if $weight !~ $number || $weight < 0 || $weight > 1;
+bail("--cap takes a number of 0 or more, such as 3") if $cap !~ $number || $cap < 0;
+
+# The rules both engines have of one kind, by their names. What is left out
+# of a score made of both is named by these, or by a rule's own name.
+my %group = (
+    sa => {
+        auth       => qr/^(?:T_)?(?:SPF|DKIM|DMARC|ARC)_|^KAM_DMARC/,
+        blocklists => qr/^(?:T_)?(?:RCVD_IN_|URIBL_|DNS_FROM_|HASHBL_)/,
+        bayes      => qr/^BAYES_\d+$/,
+    },
+    rspamd => {
+        auth       => qr/^(?:R_SPF|R_DKIM|DKIM|DMARC|ARC)_/,
+        blocklists => qr/^(?:RBL_|RWL_|RCVD_IN_|RECEIVED_SPAMHAUS|DNSWL_|URIBL_|DBL_|SURBL_
+                             |SEM_URIBL|MSBL_|SPAMHAUS_|RSPAMD_URIBL|RSPAMD_EMAILBL|MAILSPIKE)
+                         |_SURBL$/x,
+        bayes      => qr/^BAYES_(?:SPAM|HAM)$/,
+    },
+);
+
+# left_out LIST: "sa:auth,rspamd:bayes" as { sa => [patterns], rspamd =>
+# [patterns], label => the list as it is shown }.
+sub left_out($) {
+    my ($spec) = @_;
+    my %out = (sa => [], rspamd => [], label => 'none');
+    my @shown;
+    for my $part (grep { $_ ne '' } split(/[,\s]+/, $spec)) {
+        my ($engine, $what) = $part =~ /^(sa|rspamd):(\S+)$/
+            or bail("--leave-out: \"$part\" is not ENGINE:WHAT, such as sa:auth or rspamd:BAYES_SPAM");
+        my $pattern = $group{$engine}{$what};
+        if (!$pattern) {
+            bail("--leave-out: \"$what\" is not auth, blocklists, bayes or a rule's name")
+                if $what !~ /^[A-Za-z0-9_*]+$/ || $what =~ /^[a-z]+$/;
+            (my $re = quotemeta($what)) =~ s/\\\*/.*/g;
+            $pattern = qr/^$re$/;
+        }
+        push(@{$out{$engine}}, $pattern);
+        push(@shown, $part);
+    }
+    $out{label} = join(',', @shown) if @shown;
+    \%out;
+}
+my $chosen = defined $leave_out ? left_out($leave_out) : undef;
 
 # The actions that stand for "spam" when --rspamd-level is not given. The
 # others rspamd has are no action, greylist and soft reject: a delay, not a
@@ -97,7 +168,9 @@ my %spam_action = map { $_ => 1 } ('add header', 'rewrite subject', 'reject');
 
 my %item;          # mail_id => { sa, score, required, action, time, skipped }
 my @unnumbered;    # items logged with mail_id=x: counted, not joined
-my %symbols;       # mail_id => [ symbol names ]
+my %symbols;       # mail_id => { rspamd's symbol => its score }
+my %sa_tests;      # mail_id => { SpamAssassin's rule => its score }
+my $first_with_tests;   # the lowest mail_id that has an sa-tests line
 my %confirmed;     # mail_id => 'spam' | 'ham'
 my %learn_outcome; # learned as spam / learned as ham / learned already / not learned => count
 my %not_learned;   # reason => count
@@ -130,11 +203,17 @@ sub read_line($) {
         }
     } elsif ($line =~ /rspamd-compare: mail_id=(\S+) symbols=(.*)$/) {
         my ($ids, $list_of_symbols) = ($1, $2);
-        my @names;
-        push(@names, $1) while $list_of_symbols =~ /([^,()\s]+)\(-?[0-9.]+\)/g;
+        my %score;
+        $score{$1} = $2 while $list_of_symbols =~ /([^,()\s]+)\((-?[0-9.]+)\)/g;
         for my $id (split(/,/, $ids)) {
-            $symbols{$id} = [@names] if $id =~ /^\d+$/;
+            $symbols{$id} = {%score} if $id =~ /^\d+$/;
         }
+    } elsif ($line =~ /rspamd-compare: mail_id=(\d+) sa-tests=(\S+)/) {
+        my ($id, $tests) = ($1, $2);
+        my %score;
+        $score{$1} = $2 while $tests =~ /([^,=\s]+)=(-?[0-9.]+)/g;
+        $sa_tests{$id} = \%score;
+        $first_with_tests = $id if !defined $first_with_tests || $id < $first_with_tests;
     } elsif ($line =~ /rspamd-compare: rspamd was asked and gave no usable answer: (.*?)\s*$/) {
         my $reason = $1;
         $pauses++ if $reason =~ s/; that is \d+ in a row, it is not asked again for \d+ s$//;
@@ -393,7 +472,7 @@ sub top_symbols($@) {
     for my $id (@ids) {
         next if !$symbols{$id};
         $with++;
-        $count{$_}++ for @{$symbols{$id}};
+        $count{$_}++ for keys %{$symbols{$id}};
     }
     return if !$with;
     my @top = (sort { $count{$b} <=> $count{$a} || $a cmp $b } keys %count)[0 .. 9];
@@ -408,6 +487,118 @@ if (grep { $symbols{$_} } @spam_for_rspamd_only, @spam_for_sa_only) {
     top_symbols('spam for rspamd only', @spam_for_rspamd_only);
     top_symbols('spam for SpamAssassin only', @spam_for_sa_only);
     print "\n";
+}
+
+# --- a score made of both --------------------------------------------------
+#
+# What a score made of SpamAssassin's and rspamd's would have been, with
+# some rules left out of one or the other so that what both check is not
+# counted twice. It needs each engine's rules with their scores, which maiad
+# logs at $log_level 2; an item counts when it has rspamd's symbols and is
+# no older than the first item with SpamAssassin's rules in the log (one
+# without such a line after that had no rule hit).
+
+# counted ENGINE, ID, LEFT-OUT: the engine's score for the item without the
+# rules left out.
+sub counted($$$) {
+    my ($engine, $id, $out) = @_;
+    my $score = $engine eq 'sa' ? $item{$id}{sa} : $item{$id}{score};
+    my $rules = ($engine eq 'sa' ? $sa_tests{$id} : $symbols{$id}) || {};
+    for my $pattern (@{$out->{$engine}}) {
+        for my $name (grep { $_ =~ $pattern } keys %$rules) {
+            $score -= $rules->{$name};
+        }
+    }
+    $score;
+}
+
+my $factor = defined $rspamd_factor ? $rspamd_factor
+           : $sa_level > 0 ? $sa_level / (defined $rspamd_level && $rspamd_level > 0 ? $rspamd_level : 6)
+           : 1;
+my @formulas = (
+    ['sum',     sub { $_[0] + $factor * $_[1] }],
+    ['average', sub { $weight * $_[0] + (1 - $weight) * $factor * $_[1] }],
+    ['capped',  sub { my $r = $factor * $_[1];
+                      $_[0] + ($r > $cap ? $cap : $r < -$cap ? -$cap : $r) }],
+);
+
+my @both = defined $first_with_tests
+    ? grep { $symbols{$_} && $_ >= $first_with_tests } @numbered : ();
+if (@both) {
+    my @confirmed_both = grep { $confirmed{$_} } @both;
+    my $spam = grep { $confirmed{$_} eq 'spam' } @confirmed_both;
+    print "A score made of both\n\n";
+    printf "Worked out for %s with both engines' rules in the log, %d of them\n" .
+           "confirmed by users (%d spam, %d not spam). An item counts as spam from %s.\n" .
+           "rspamd's score is multiplied by %.2f, to SpamAssassin's scale (--rspamd-factor).\n\n",
+        plural(scalar @both, 'item'), scalar @confirmed_both, $spam,
+        @confirmed_both - $spam, $sa_level, $factor;
+    printf "  sum      SpamAssassin's score plus rspamd's\n" .
+           "  average  %s of SpamAssassin's and %s of rspamd's (--weight)\n" .
+           "  capped   SpamAssassin's, plus rspamd's kept within %s either way (--cap)\n\n",
+        $weight, 1 - $weight, $cap;
+
+    my @variants = map { left_out($_) }
+        ('', 'sa:auth', 'sa:auth,sa:blocklists', 'sa:auth,rspamd:blocklists',
+         'sa:auth,sa:bayes', 'sa:auth,rspamd:bayes');
+    push(@variants, $chosen) if $chosen && !grep { $_->{label} eq $chosen->{label} } @variants;
+    my $shown = $chosen || $variants[1];
+
+    # wrong VERDICT: among the confirmed items, how many spam it misses and
+    # how many non-spam it counts as spam, as "missed / wrongly".
+    my $wrong = sub {
+        my ($verdict) = @_;
+        my ($missed, $wrongly) = (0, 0);
+        for my $id (@confirmed_both) {
+            my $is_spam = $verdict->($id) ? 1 : 0;
+            $missed++  if $confirmed{$id} eq 'spam' && !$is_spam;
+            $wrongly++ if $confirmed{$id} eq 'ham'  &&  $is_spam;
+        }
+        sprintf('%d / %d', $missed, $wrongly);
+    };
+    if (@confirmed_both) {
+        print "Confirmed items each would get wrong: spam missed / non-spam counted as spam\n\n";
+        # row LABEL, CELLS: one line of the table, without spaces at its end.
+        my $row = sub {
+            my ($label, @cells) = @_;
+            if (length($label) > 34) { print "  $label\n"; $label = ''; }
+            my $line = sprintf('  %-34s' . ' %-12s' x @cells, $label, @cells);
+            $line =~ s/\s+$//;
+            print "$line\n";
+        };
+        $row->('SpamAssassin alone', $wrong->(sub { sa_spam($item{$_[0]}) }));
+        $row->('rspamd alone', $wrong->(sub { rspamd_spam($item{$_[0]}) }));
+        print "\n";
+        $row->('both, with these rules left out', map { $_->[0] } @formulas);
+        for my $v (@variants) {
+            $row->($v->{label}, map {
+                my $formula = $_->[1];
+                $wrong->(sub { $formula->(counted('sa', $_[0], $v), counted('rspamd', $_[0], $v)) >= $sa_level });
+            } @formulas);
+        }
+        print "\n";
+    } else {
+        print "None of these items is confirmed yet, so there is nothing to say who is right.\n\n";
+    }
+
+    printf "On all %s, against SpamAssassin alone (left out: %s):\n",
+        plural(scalar @both, 'item'), $shown->{label};
+    for my $f (@formulas) {
+        my ($more, $fewer) = (0, 0);
+        for my $id (@both) {
+            my $is_spam = $f->[1]->(counted('sa', $id, $shown), counted('rspamd', $id, $shown)) >= $sa_level;
+            my $was_spam = sa_spam($item{$id});
+            $more++  if $is_spam && !$was_spam;
+            $fewer++ if !$is_spam && $was_spam;
+        }
+        printf "  %-8s %d more counted as spam, %d fewer\n", $f->[0], $more, $fewer;
+    }
+    print "\nrspamd's own total is not always the plain sum of its symbols, so a score\n",
+          "with symbols left out is close to what rspamd would give, not exact.\n\n";
+} elsif (@judged) {
+    print "A score made of both: not worked out. It needs each engine's rules with\n",
+          "their scores (the sa-tests and symbols lines), which maiad logs at\n",
+          "\$log_level 2.\n\n";
 }
 
 exit 0;
