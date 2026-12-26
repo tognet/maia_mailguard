@@ -249,6 +249,8 @@ rather than everything since the start.
                         (default: by rspamd's action, see below)
   --list N              how many items of each kind of disagreement to
                         list, newest first (default 10; 0 for none)
+  --leave-out LIST, --rspamd-factor F, --weight W, --cap N
+                        for the score made of both, see below
 
 It prints:
 
@@ -298,6 +300,54 @@ rspamd's symbols where the two disagreed. With maiad at $log_level 2, the
 symbols rspamd gave most often on the items only one of the two counted
 as spam. Logging to syslog, maiad splits a line longer than 980 characters
 in two, and the symbols on the second part are not counted.
+
+A score made of both. What Maia would have decided had it used both
+engines' scores together. It is worked out for the items that have both
+engines' rules in the log (the sa-tests and symbols lines of $log_level 2),
+in three ways:
+
+  sum      SpamAssassin's score plus rspamd's
+  average  a share of each: half and half, or as --weight says
+  capped   SpamAssassin's score, plus rspamd's kept within --cap (3)
+           either way
+
+rspamd's score is first multiplied by --rspamd-factor, to bring it to
+SpamAssassin's scale: by default --sa-level divided by --rspamd-level, or
+by 6, the score from which rspamd adds its header unless told otherwise.
+An item then counts as spam from --sa-level.
+
+Both engines check some of the same things, and a plain sum counts those
+twice. So the table shows each of the three with different rules left out
+of one engine or the other, and for each how many of the confirmed items
+it would get wrong, as spam missed / non-spam counted as spam, under the
+same figures for SpamAssassin alone and rspamd alone:
+
+  none                         every rule of both counts
+  sa:auth                      SPF, DKIM, DMARC and ARC from rspamd only
+  sa:auth,sa:blocklists        and DNS and URL blocklists from rspamd only
+  sa:auth,rspamd:blocklists    ... or from SpamAssassin only
+  sa:auth,sa:bayes             and Bayes from rspamd only
+  sa:auth,rspamd:bayes         ... or from SpamAssassin only
+
+--leave-out adds a row of your own choosing: a list of ENGINE:WHAT with
+commas between, where ENGINE is sa or rspamd and WHAT is auth, blocklists,
+bayes, or a rule's name (* stands for any characters), such as
+
+  --leave-out sa:auth,rspamd:bayes,sa:KAM_*
+
+The groups go by the rules' names; a rule of your own that checks a
+blocklist under another kind of name has to be named. Under the table, for
+that row (or sa:auth without --leave-out), is how many of all the items
+would be counted as spam that SpamAssassin alone did not count, and the
+other way round.
+
+Three things to keep in mind. The engines ran with everything on, so
+leaving a rule out afterwards is not quite what turning it off would have
+done: rspamd's total is not always the plain sum of its symbols, and what
+each engine learned by itself from its own score stays as it was. With few
+confirmed items the best row can be luck; it takes a few hundred before
+the differences between rows mean much. And users confirm what they look
+at, as said above.
 
 An item is what Maia stores: with a Bayes database for each account a
 message can be stored as several items, each with its own SpamAssassin
