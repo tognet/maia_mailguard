@@ -1,3 +1,10 @@
+NOTE: this is a historical document, kept as it was written for Maia
+1.04x. It has not been reviewed for this version, and parts of it no
+longer apply. We recommend installing Maia with its installer instead:
+run ./install from the top of the source tree (see README.md).
+
+------------------------------------------------------------------------
+
 This procedure documents the install process for maia maiguard 1.04x.
 
 We assume you have a working OS install. We've only tested on
@@ -26,7 +33,6 @@ spamassassin
 Install the following perl modules -
 DBI 
 Archive::Zip
-BerkeleyDB
 Convert::TNEF
 Convert::UUlib
 CPAN 
@@ -93,14 +99,12 @@ You will want to edit the database connection string, user and password,
 as well as details about your domain, organization and other items.
 
 $ mkdir -p  /var/lib/maia/tmp
-$ mkdir -p  /var/lib/maia/db
 $ mkdir -p  /var/lib/maia/scripts
 $ mkdir -p  /var/lib/maia/templates
 $ install -o root -g root -m 755 maiad /usr/local/sbin/maiad
 $ ln -sfn /usr/local/sbin/maiad /var/lib/maia/maiad
 $ cp -r scripts/* /var/lib/maia/scripts/
 $ cp -r templates/* /var/lib/maia/templates/
-$ chown -R maia.maia /var/lib/maia/db
 $ chown -R maia.maia /var/lib/maia/tmp
 
 #
@@ -290,7 +294,7 @@ Here is an example crontab for root -
 In case you find anything else not working as advertised, please visit
 the issues page to see if there are workarounds -
 
-  https://github.com/einheit/maia_mailguard_1.05/issues
+  https://github.com/einheit/maia_mailguard/issues
 
 An older contributed install document can be found in docs/Install-maia-56e6.txt
 

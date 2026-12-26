@@ -80,8 +80,10 @@
     $lang['label_username'] =  "Brukernavn:";
     $lang['label_email'] =  "Epostadresse:";
     $lang['label_password'] =  "Passord:";
-    $lang['label_nt_domain'] =  "Domene:";
 
     // Buttons
     $lang['button_login'] =  "Logg inn";
+
+    // Not translated yet.
+    $lang['about'] = "A Virus and Spam Management Solution for Email";
 ?>

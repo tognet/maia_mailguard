@@ -206,7 +206,7 @@ CREATE TABLE maia_config (
    reporter_sitename			varchar(255),
    reporter_username			varchar(50),
    reporter_password			varchar(50),
-   size_limit				int unsigned DEFAULT '1000000',
+   size_limit				int unsigned DEFAULT '26214400', -- 25 MB
    oversize_policy			char(1) DEFAULT 'B' NOT NULL, -- 'P', 'B'
    sa_score_set				int unsigned DEFAULT '0' NOT NULL,
    key_file				varchar(255) DEFAULT 'blowfish.key',
@@ -713,7 +713,7 @@ INSERT INTO maia_languages (abbreviation, language_name) VALUES ('bo', 'Tibetan'
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('br', 'Brezhoneg');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('ca', 'Català');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('co', 'Corsican');
-INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cs', '&#x010C;etina');
+INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cs', '&#x010C;e&#x0161;tina');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cy', 'Cymraeg');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('da', 'Dansk');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('de', 'Deutsch');
@@ -765,7 +765,7 @@ INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lb', 'Lëtzebu
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('ln', 'Lingala');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lo', 'Laothian');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lt', 'Lietuvi&#x0173;');
-INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lv', 'Latvieu');
+INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lv', 'Latvie&#x0161;u');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mg', 'Malagasy');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mi', 'Maori');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mk', '&#x041C;&#x0430;&#x043A;&#x0435;&#x0434;&#x043E;&#x043D;&#x0441;&#x043A;&#x0438;');
@@ -846,8 +846,6 @@ UPDATE maia_languages SET installed = 'Y' WHERE abbreviation = 'en';
 
 INSERT INTO maia_themes VALUES (1, 'Ocean Surf', 'ocean_surf'); 
 INSERT INTO maia_themes VALUES (2, 'Desert Sand', 'desert_sand'); 
--- delaying this theme till 1.1
--- INSERT INTO maia_themes VALUES (3, 'DGM', 'dgm'); 
 
 -- Set SpamAssassin Bayes database defaults
 

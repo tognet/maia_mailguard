@@ -1,0 +1,13 @@
+# An earlier release of SpamAssassin, in the form of files/spamassassin.pin,
+# for the upgrade's test (tests/linux/upgrade-and-test.sh): a host is given
+# this one first, from Apache's archive, and the upgrade then has a release
+# to move it on from. The checksums are those of SpamAssassin's own
+# announcement of 4.0.0.
+VERSION=4.0.0
+SHA256=65979da7d103e3c37563f23a1a24f470090afb33664348968a00bf3d09a84f36
+RULES=Mail-SpamAssassin-rules-4.0.0.r1905950.tgz
+RULES_SHA256=ae4ffbb917ebc7fefa7240fc5bb5151dda663f8e4059161ad7c9b42eed1bac6d
+URL=https://downloads.apache.org/spamassassin/source/%s
+ARCHIVE=https://archive.apache.org/dist/spamassassin/source/%s
+REASON=is an earlier release, for the tests
+SYSTEMS=debian-12 debian-13 ubuntu-24 rhel-9 rocky-9 almalinux-9

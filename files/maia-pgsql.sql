@@ -190,7 +190,7 @@ CREATE TABLE maia_config (
    banner_title				VARCHAR(255) DEFAULT 'Maia Mailguard',
    use_icons				CHAR(1) DEFAULT 'Y' NOT NULL, -- 'Y', 'N'
    use_logo				CHAR(1) DEFAULT 'Y' NOT NULL, -- 'Y', 'N'
-   logo_url				VARCHAR(255) DEFAULT 'https://github.com/einheit/maia_mailguard_1.05',
+   logo_url				VARCHAR(255) DEFAULT 'https://github.com/einheit/maia_mailguard',
    logo_file				VARCHAR(255) DEFAULT 'images/maia-logotoolbar.gif',
    logo_alt_text			VARCHAR(255) DEFAULT 'Maia Mailguard Home Page',
    virus_info_url			VARCHAR(255) DEFAULT 'http://www.google.com/search?q=%%VIRUSNAME%%+virus+information',
@@ -202,7 +202,7 @@ CREATE TABLE maia_config (
    reporter_sitename			VARCHAR(255),
    reporter_username			VARCHAR(50),
    reporter_password			VARCHAR(50),
-   size_limit				INTEGER DEFAULT '1000000',
+   size_limit				INTEGER DEFAULT '26214400', -- 25 MB
    oversize_policy			CHAR(1) DEFAULT 'B' NOT NULL, -- 'P', 'B'
    sa_score_set				INTEGER DEFAULT '0' NOT NULL,
    key_file				VARCHAR(255) DEFAULT 'blowfish.key'
@@ -775,7 +775,7 @@ INSERT INTO maia_languages (abbreviation, language_name) VALUES ('bo', 'Tibetan'
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('br', 'Brezhoneg');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('ca', 'Català');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('co', 'Corsican');
-INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cs', '&#x010C;etina');
+INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cs', '&#x010C;e&#x0161;tina');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('cy', 'Cymraeg');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('da', 'Dansk');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('de', 'Deutsch');
@@ -827,7 +827,7 @@ INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lb', 'Lëtzebu
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('ln', 'Lingala');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lo', 'Laothian');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lt', 'Lietuvi&#x0173;');
-INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lv', 'Latvieu');
+INSERT INTO maia_languages (abbreviation, language_name) VALUES ('lv', 'Latvie&#x0161;u');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mg', 'Malagasy');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mi', 'Maori');
 INSERT INTO maia_languages (abbreviation, language_name) VALUES ('mk', '&#x041C;&#x0430;&#x043A;&#x0435;&#x0434;&#x043E;&#x043D;&#x0441;&#x043A;&#x0438;');
@@ -910,8 +910,6 @@ INSERT INTO maia_themes VALUES (1, 'Ocean Surf', 'ocean_surf');
 INSERT INTO maia_themes VALUES (2, 'Desert Sand', 'desert_sand'); 
 -- the ids above are given, so the sequence is moved on past them
 SELECT setval(pg_get_serial_sequence('maia_themes', 'id'), (SELECT MAX(id) FROM maia_themes));
--- delaying this theme till 1.1
---INSERT INTO maia_themes VALUES (3, 'DGM', 'dgm');
 
 -- Set SpamAssassin global variables
 

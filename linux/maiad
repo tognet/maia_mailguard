@@ -8,7 +8,7 @@
 #
 # Maia Mailguard was written by Robert LeBlanc <rjl@renaissoft.com> 
 # and David Morton <mortonda@dgrmm.net>, and is
-# available at https://github.com/einheit/maia_mailguard_1.05
+# available at https://github.com/einheit/maia_mailguard
 #
 # $Id: maiad 1579 2012-03-07 02:04:26Z dmorton $
 
@@ -95,8 +95,6 @@
 #  Amavis::Notify
 #  Amavis
 #optionally compiled-in packages: ---------------------------------------------
-#  Amavis::DB::SNMP
-#  Amavis::DB
 #  Amavis::Lookup::SQLfield
 #  Amavis::Lookup::SQL
 #  Amavis::Lookup::LDAP
@@ -405,9 +403,9 @@ sub ca($) {
 }
 
 $myproduct_name = 'maiad';
-$myversion_id = '1.0.4.1524'; $myversion_date = '20150107';
+$myversion_id = '1.0.6'; $myversion_date = '20261214';
 
-$myversion = "Maia Mailguard 1.0.4.1524";
+$myversion = "Maia Mailguard $myversion_id";
 $myversion_id_numeric =  # x.yyyzzz, allows numerical comparision, like Perl $]
   sprintf("%8.6f", $1 + ($2 + $3/1000)/1000)
   if $myversion_id =~ /^(\d+)(?:\.(\d*)(?:\.(\d*))?)?(.*)$/;
@@ -460,9 +458,11 @@ $spam_check_positive_ttl = 30*60;
 
 $SYSLOG_LEVEL = 'mail.debug';
 
-$enable_db = 0;           # load optional modules Amavis::DB & Amavis::DB::SNMP
+$enable_db = 0;           # no effect: maiad keeps no BerkeleyDB files any
+                          # more, and $db_home is not used either;
 $enable_global_cache = 0; # no effect: there is no result cache any more;
-                          # still accepted so that existing configs load
+                          # all three still accepted so that existing
+                          # configs load
 
 # Where to find SQL server(s) and database to support SQL lookups?
 # A list of triples: (dsn,user,passw). Specify more than one
@@ -1001,7 +1001,6 @@ sub read_config(@) {
   # some sensible defaults for essential settings
   $TEMPBASE     = "$MYHOME/tmp"               if !defined $TEMPBASE;
   $helpers_home = $MYHOME                     if !defined $helpers_home;
-  $db_home      = "$MYHOME/db"                if !defined $db_home;
   $lock_file    = "/var/lock/maia/maiad.lock" if !defined $lock_file;
   $pid_file     = "/var/run/maia/maiad.pid"   if !defined $pid_file;
   $encryption_key = undef;
@@ -3024,8 +3023,12 @@ sub maia_connect() {
     my($dbh) = maia_connect_to_sql(@lookup_sql_dsn);
     if (!defined($dbh)) {
        do_log(0, "Maia: [connect] SQL server(s) not reachable, ABORTING");
-       die;
+       die "SQL server(s) not reachable\n";
     } else {
+       # From here on a query that fails does not return false: it stops
+       # with an error. The "or do_log(...)" after the queries in this file
+       # are never reached. In check_mail() the error is caught, and the
+       # message is refused for now (451).
        $dbh->{'RaiseError'} = 1;
        my $dbtype = maia_get_database_type($dbh);
        if ($dbtype =~ /^mysql$/si) {
@@ -3046,8 +3049,13 @@ sub maia_connect() {
 sub maia_disconnect($) {
     my($dbh) = @_;
 
+    # When maia_connect() failed,
+    # no connection was made, so there is none to close. And a connection
+    # that broke must not stop the message's answer from going out.
+    return  if !defined($dbh);
     do_log(3, "Maia: [disconnect] Disconnecting from SQL database");
-    $dbh->disconnect();
+    eval { $dbh->disconnect(); 1 }
+        or do_log(1, sprintf("Maia: [disconnect] Couldn't disconnect: %s", $@));
     section_time("maia_disconnect");
 }
 
@@ -4290,84 +4298,7 @@ sub maia_store_mail($$$$$$@) {
                 $recipient_id = maia_get_recipient_id($dbh, $recipient, $system_default_user_is_local, @local_domain_tables);
                 if ($recipient_id > 0) {
 	                $recipient_id = validate($recipient_id, '^([1-9]+[0-9]*)$', 'si');
-                    my($total_oversized_items, $total_oversized_size, $newest_oversized_date);
-                    my($oldest_oversized_date, $smallest_oversized_size, $largest_oversized_size);
-                    $select = "SELECT total_oversized_items, " .
-                                     "total_oversized_size, " .
-                                     "oldest_oversized_date, " .
-                                     "smallest_oversized_size, " .
-                                     "largest_oversized_size " .
-                              "FROM maia_stats WHERE user_id = ?";
-                    $sth = $dbh->prepare($select)
-                        or do_log(0, sprintf("Maia: [store_mail] Couldn't prepare query: %s", $dbh->errstr));
-                    $sth->execute($recipient_id)
-                        or do_log(0, sprintf("Maia: [store_mail] Couldn't execute query: %s", $dbh->errstr));
-                    if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	                    $total_oversized_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                        if ($total_oversized_items == 1) {
-                            $total_oversized_size = $size;
-                            $smallest_oversized_size = $size;
-                            $largest_oversized_size = $size;
-                            $oldest_oversized_date = $received_date;
-                            $newest_oversized_date = $received_date;
-                        } else {
-	                        $total_oversized_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-	                        $newest_oversized_date = validate($received_date, '^(.*)$', 'si');
-                            $oldest_oversized_date = validate($row[2], '^(.*)$', 'si');
-                            if ($oldest_oversized_date == "") {
-                                $oldest_oversized_date = $received_date;
-                            }
-                            $smallest_oversized_size = validate($row[3], '^([0-9]*)$', 'si');
-                            if ($smallest_oversized_size > $size) {
-                                $smallest_oversized_size = $size;
-                            }
-                            $largest_oversized_size = validate($row[4], '^([0-9]*)$', 'si');
-                            if ($largest_oversized_size < $size) {
-                                $largest_oversized_size = $size;
-                            }
-                        }
-                        $update = "UPDATE maia_stats SET total_oversized_items = ?, " .
-                                                        "total_oversized_size = ?, " .
-                                                        "newest_oversized_date = ?, " .
-                                                        "oldest_oversized_date = ?, " .
-                                                        "smallest_oversized_size = ?, " .
-                                                        "largest_oversized_size = ? " .
-                                  "WHERE user_id = ?";
-                        $sth = $dbh->prepare($update)
-                            or do_log(0, sprintf("Maia: [store_mail] Couldn't prepare query: %s", $dbh->errstr));
-                        $sth->execute($total_oversized_items,
-                                      $total_oversized_size,
-                                      $newest_oversized_date,
-                                      $oldest_oversized_date,
-                                      $smallest_oversized_size,
-                                      $largest_oversized_size,
-                                      $recipient_id)
-                            or do_log(0, sprintf("Maia: [store_mail] Couldn't execute query: %s", $dbh->errstr));
-                    } else {   # user has no stats record, create one
-	                    $total_oversized_size = validate($size, '^([0-9]*)$', 'si');
-                        $smallest_oversized_size = $total_oversized_size;
-                        $largest_oversized_size = $total_oversized_size;
-                        $newest_oversized_date = validate($received_date, '^(.*)$', 'si');
-                        $oldest_oversized_date = $newest_oversized_date;
-                        $insert = "INSERT INTO maia_stats (user_id, " .
-                                                          "total_oversized_items, " .
-                                                          "total_oversized_size, " .
-                                                          "newest_oversized_date, " .
-                                                          "oldest_oversized_date, " .
-                                                          "smallest_oversized_size, " .
-                                                          "largest_oversized_size) " .
-                                  "VALUES (?,1,?,?,?,?,?)";
-                        $sth = $dbh->prepare($insert)
-                            or do_log(0, sprintf("Maia: [store_mail] Couldn't prepare query: %s", $dbh->errstr));
-                        $sth->execute($recipient_id,
-                                      $total_oversized_size,
-                                      $newest_oversized_date,
-                                      $oldest_oversized_date,
-                                      $smallest_oversized_size,
-                                      $largest_oversized_size)
-                            or do_log(0, sprintf("Maia: [store_mail] Couldn't execute query: %s", $dbh->errstr));
-                    }
-                    $sth->finish;
+                    maia_add_to_stats($dbh, $recipient_id, 'oversized', $size, $received_date, undef);
                 }
 
             }
@@ -4934,6 +4865,13 @@ sub maia_delete_mail($$) {
         $sth->execute($mail_id)
             or do_log(0, sprintf("Maia: [delete_mail] Couldn't execute query: %s", $dbh->errstr));
 
+        # Remove the recipients' references to it. After a failure in
+        # check_mail() they are still there, and were
+        # left behind as stray references for expire-quarantine-cache.pl.
+        $delete = "DELETE FROM maia_mail_recipients WHERE mail_id = ?";
+        $sth = $dbh->prepare($delete);
+        $sth->execute($mail_id);
+
         # Remove any references from maia_viruses_detected
         $delete = "DELETE FROM maia_viruses_detected WHERE mail_id = ?";
         $sth = $dbh->prepare($delete)
@@ -5010,6 +4948,79 @@ sub maia_cleanup($$) {
 #   (W)hitelisted sender
 #
 #   note, (X) used while message is in delivery
+# maia_stats_row(): makes sure the account has its row in maia_stats, which
+# holds its statistics: every count 0 and the dates empty until something
+# is added. Two deliveries for an account without a row can get here at
+# the same time; the INSERT of the one that comes second is refused (the
+# user_id is the table's key), and the row is there all the same. That
+# refusal used to stop the delivery with "451 4.5.0 Error in processing".
+sub maia_stats_row($$) {
+    my($dbh, $user_id) = @_;
+    my($sth, @row, $error);
+    $sth = $dbh->prepare("SELECT user_id FROM maia_stats WHERE user_id = ?");
+    $sth->execute($user_id);
+    @row = $sth->fetchrow_array();
+    $sth->finish;
+    return 1 if @row;
+    eval {
+        $dbh->do("INSERT INTO maia_stats (user_id) VALUES (?)", undef, $user_id);
+        1;
+    } or do {
+        $error = $@ ne '' ? $@ : "INSERT INTO maia_stats failed";
+        $sth = $dbh->prepare("SELECT user_id FROM maia_stats WHERE user_id = ?");
+        $sth->execute($user_id);
+        @row = $sth->fetchrow_array();
+        $sth->finish;
+        die $error if !@row;    # not made by another delivery: a real error
+        do_log(3, sprintf("Maia: [stats] Statistics row of user %ld made at the same time by another delivery",
+                          $user_id));
+    };
+    return 1;
+}
+
+
+# maia_add_to_stats(): adds one mail item to the account's statistics of a
+# kind (bad_header, banned_file, virus, oversized, suspected_spam, spam,
+# suspected_ham, ham, wl, bl): the count, the total size, the newest and
+# oldest dates, the smallest and largest sizes and, for the four kinds
+# with a score, the total, lowest and highest score. The first item of a
+# kind sets them all; the newest date is the last item's, the oldest is
+# kept once set.
+#
+# One UPDATE does it, so that deliveries at the same time each count:
+# reading the numbers first and writing new ones back lost one of them.
+# The count is set last, because MySQL gives a later column the value an
+# earlier one has just been set to, and PostgreSQL the old one; no other
+# column here reads one set before it, so both read the same.
+sub maia_add_to_stats($$$$$$) {
+    my($dbh, $user_id, $kind, $size, $received_date, $score) = @_;
+    my($first, @set, @bind, $sth);
+    $size = 0 if !defined($size) || $size eq '';
+    $first = "total_${kind}_items = 0";
+    push(@set, "total_${kind}_size = CASE WHEN $first THEN ? ELSE total_${kind}_size + ? END",
+               "newest_${kind}_date = ?",
+               "oldest_${kind}_date = CASE WHEN $first OR oldest_${kind}_date IS NULL THEN ? ELSE oldest_${kind}_date END",
+               "smallest_${kind}_size = CASE WHEN $first OR smallest_${kind}_size > ? THEN ? ELSE smallest_${kind}_size END",
+               "largest_${kind}_size = CASE WHEN $first OR largest_${kind}_size < ? THEN ? ELSE largest_${kind}_size END");
+    push(@bind, $size, $size, $received_date, $received_date, $size, $size, $size, $size);
+    if ($kind =~ /^(suspected_spam|spam|suspected_ham|ham)$/) {
+        $score = 0.0 if !defined($score) || $score eq '';
+        push(@set, "total_${kind}_score = CASE WHEN $first THEN ? ELSE total_${kind}_score + ? END",
+                   "lowest_${kind}_score = CASE WHEN $first OR lowest_${kind}_score > ? THEN ? ELSE lowest_${kind}_score END",
+                   "highest_${kind}_score = CASE WHEN $first OR highest_${kind}_score < ? THEN ? ELSE highest_${kind}_score END");
+        push(@bind, $score, $score, $score, $score, $score, $score);
+    }
+    push(@set, "total_${kind}_items = total_${kind}_items + 1");
+    maia_stats_row($dbh, $user_id);
+    $sth = $dbh->prepare("UPDATE maia_stats SET " . join(", ", @set) . " WHERE user_id = ?")
+        or do_log(0, sprintf("Maia: [stats] Couldn't prepare query: %s", $dbh->errstr));
+    $sth->execute(@bind, $user_id)
+        or do_log(0, sprintf("Maia: [stats] Couldn't execute query: %s", $dbh->errstr));
+    $sth->finish;
+    return 1;
+}
+
+
 sub maia_set_mail_status($$$$$$$) {
     my($dbh, $mail_id, $user_id, $enable_stats_tracking,
        $enable_false_negative_management, $enable_spamtraps, $status) = @_;
@@ -5116,863 +5127,13 @@ sub maia_set_mail_status($$$$$$$) {
         }
         $sth->finish;
 
-        # Bad Header found
-        if ($status =~ /^B$/si) {
-
-            my($total_bad_header_items, $total_bad_header_size, $newest_bad_header_date);
-            my($oldest_bad_header_date, $smallest_bad_header_size, $largest_bad_header_size);
-            $select = "SELECT total_bad_header_items, " .
-                             "total_bad_header_size, " .
-                             "oldest_bad_header_date, " .
-                             "smallest_bad_header_size, " .
-                             "largest_bad_header_size " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_bad_header_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_bad_header_items == 1) {
-                    $total_bad_header_size = $size;
-                    $smallest_bad_header_size = $size;
-                    $largest_bad_header_size = $size;
-                    $oldest_bad_header_date = $received_date;
-                    $newest_bad_header_date = $received_date;
-                } else {
-	                $total_bad_header_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_bad_header_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_bad_header_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_bad_header_date == "") {
-                        $oldest_bad_header_date = $received_date;
-                    }
-                    $smallest_bad_header_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_bad_header_size > $size) {
-                        $smallest_bad_header_size = $size;
-                    }
-                    $largest_bad_header_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_bad_header_size < $size) {
-                        $largest_bad_header_size = $size;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_bad_header_items = ?, " .
-                                                "total_bad_header_size = ?, " .
-                                                "newest_bad_header_date = ?, " .
-                                                "oldest_bad_header_date = ?, " .
-                                                "smallest_bad_header_size = ?, " .
-                                                "largest_bad_header_size = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_bad_header_items,
-                              $total_bad_header_size,
-                              $newest_bad_header_date,
-                              $oldest_bad_header_date,
-                              $smallest_bad_header_size,
-                              $largest_bad_header_size,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_bad_header_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_bad_header_size = $total_bad_header_size;
-                $largest_bad_header_size = $total_bad_header_size;
-                $newest_bad_header_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_bad_header_date = $newest_bad_header_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_bad_header_items, " .
-                                                  "total_bad_header_size, " .
-                                                  "newest_bad_header_date, " .
-                                                  "oldest_bad_header_date, " .
-                                                  "smallest_bad_header_size, " .
-                                                  "largest_bad_header_size) " .
-                          "VALUES (?,1,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_bad_header_size,
-                              $newest_bad_header_date,
-                              $oldest_bad_header_date,
-                              $smallest_bad_header_size,
-                              $largest_bad_header_size)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Banned File attachment found
-        } elsif ($status =~ /^F$/si) {
-
-            my($total_banned_file_items, $total_banned_file_size, $newest_banned_file_date);
-            my($oldest_banned_file_date, $smallest_banned_file_size, $largest_banned_file_size);
-            $select = "SELECT total_banned_file_items, " .
-                             "total_banned_file_size, " .
-                             "oldest_banned_file_date, " .
-                             "smallest_banned_file_size, " .
-                             "largest_banned_file_size " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_banned_file_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_banned_file_items == 1) {
-                    $total_banned_file_size = $size;
-                    $smallest_banned_file_size = $size;
-                    $largest_banned_file_size = $size;
-                    $oldest_banned_file_date = $received_date;
-                    $newest_banned_file_date = $received_date;
-                } else {
-	                $total_banned_file_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_banned_file_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_banned_file_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_banned_file_date == "") {
-                        $oldest_banned_file_date = $received_date;
-                    }
-                    $smallest_banned_file_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_banned_file_size > $size) {
-                        $smallest_banned_file_size = $size;
-                    }
-                    $largest_banned_file_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_banned_file_size < $size) {
-                        $largest_banned_file_size = $size;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_banned_file_items = ?, " .
-                                                "total_banned_file_size = ?, " .
-                                                "newest_banned_file_date = ?, " .
-                                                "oldest_banned_file_date = ?, " .
-                                                "smallest_banned_file_size = ?, " .
-                                                "largest_banned_file_size = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_banned_file_items,
-                              $total_banned_file_size,
-                              $newest_banned_file_date,
-                              $oldest_banned_file_date,
-                              $smallest_banned_file_size,
-                              $largest_banned_file_size,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_banned_file_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_banned_file_size = $total_banned_file_size;
-                $largest_banned_file_size = $total_banned_file_size;
-                $newest_banned_file_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_banned_file_date = $newest_banned_file_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_banned_file_items, " .
-                                                  "total_banned_file_size, " .
-                                                  "newest_banned_file_date, " .
-                                                  "oldest_banned_file_date, " .
-                                                  "smallest_banned_file_size, " .
-                                                  "largest_banned_file_size) " .
-                          "VALUES (?,1,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_banned_file_size,
-                              $newest_banned_file_date,
-                              $oldest_banned_file_date,
-                              $smallest_banned_file_size,
-                              $largest_banned_file_size)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Virus(es) found
-        } elsif ($status =~ /^V$/si) {
-
-            my($total_virus_items, $total_virus_size, $newest_virus_date);
-            my($oldest_virus_date, $smallest_virus_size, $largest_virus_size);
-            $select = "SELECT total_virus_items, " .
-                             "total_virus_size, " .
-                             "oldest_virus_date, " .
-                             "smallest_virus_size, " .
-                             "largest_virus_size " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_virus_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_virus_items == 1) {
-                    $total_virus_size = $size;
-                    $smallest_virus_size = $size;
-                    $largest_virus_size = $size;
-                    $oldest_virus_date = $received_date;
-                    $newest_virus_date = $received_date;
-                } else {
-	                $total_virus_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_virus_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_virus_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_virus_date == "") {
-                        $oldest_virus_date = $received_date;
-                    }
-                    $smallest_virus_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_virus_size > $size) {
-                        $smallest_virus_size = $size;
-                    }
-                    $largest_virus_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_virus_size < $size) {
-                        $largest_virus_size = $size;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_virus_items = ?, " .
-                                                "total_virus_size = ?, " .
-                                                "newest_virus_date = ?, " .
-                                                "oldest_virus_date = ?, " .
-                                                "smallest_virus_size = ?, " .
-                                                "largest_virus_size = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_virus_items,
-                              $total_virus_size,
-                              $newest_virus_date,
-                              $oldest_virus_date,
-                              $smallest_virus_size,
-                              $largest_virus_size,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_virus_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_virus_size = $total_virus_size;
-                $largest_virus_size = $total_virus_size;
-                $newest_virus_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_virus_date = $newest_virus_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_virus_items, " .
-                                                  "total_virus_size, " .
-                                                  "newest_virus_date, " .
-                                                  "oldest_virus_date, " .
-                                                  "smallest_virus_size, " .
-                                                  "largest_virus_size) " .
-                          "VALUES (?,1,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_virus_size,
-                              $newest_virus_date,
-                              $oldest_virus_date,
-                              $smallest_virus_size,
-                              $largest_virus_size)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Suspected spam
-        } elsif ($status =~ /^[SP]$/si) {
-
-            my($total_suspected_spam_items, $total_suspected_spam_size, $newest_suspected_spam_date);
-            my($oldest_suspected_spam_date, $smallest_suspected_spam_size, $largest_suspected_spam_size);
-            my($total_suspected_spam_score, $lowest_suspected_spam_score, $highest_suspected_spam_score);
-            $select = "SELECT total_suspected_spam_items, " .
-                             "total_suspected_spam_size, " .
-                             "oldest_suspected_spam_date, " .
-                             "smallest_suspected_spam_size, " .
-                             "largest_suspected_spam_size, " .
-                             "total_suspected_spam_score, " .
-                             "lowest_suspected_spam_score, " .
-                             "highest_suspected_spam_score " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_suspected_spam_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_suspected_spam_items == 1) {
-                    $total_suspected_spam_size = $size;
-                    $smallest_suspected_spam_size = $size;
-                    $largest_suspected_spam_size = $size;
-                    $total_suspected_spam_score = $score;
-                    $lowest_suspected_spam_score = $score;
-                    $highest_suspected_spam_score = $score;
-                    $oldest_suspected_spam_date = $received_date;
-                    $newest_suspected_spam_date = $received_date;
-                } else {
-	                $total_suspected_spam_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_suspected_spam_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_suspected_spam_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_suspected_spam_date == "") {
-                        $oldest_suspected_spam_date = $received_date;
-                    }
-                    $smallest_suspected_spam_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_suspected_spam_size > $size) {
-                        $smallest_suspected_spam_size = $size;
-                    }
-                    $largest_suspected_spam_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_suspected_spam_size < $size) {
-                        $largest_suspected_spam_size = $size;
-                    }
-
-                    $total_suspected_spam_score = validate($row[5] + $score, '^([0-9\-\.]*)$', 'si');
-                    $lowest_suspected_spam_score = validate($row[6], '^([0-9\-\.]*)$', 'si');
-                    if ($lowest_suspected_spam_score > $score) {
-                        $lowest_suspected_spam_score = $score;
-                    }
-                    $highest_suspected_spam_score = validate($row[7], '^([0-9\-\.]*)$', 'si');
-                    if ($highest_suspected_spam_score < $score) {
-                        $highest_suspected_spam_score = $score;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_suspected_spam_items = ?, " .
-                                                "total_suspected_spam_size = ?, " .
-                                                "newest_suspected_spam_date = ?, " .
-                                                "oldest_suspected_spam_date = ?, " .
-                                                "smallest_suspected_spam_size = ?, " .
-                                                "largest_suspected_spam_size = ?, " .
-                                                "total_suspected_spam_score = ?, " .
-                                                "lowest_suspected_spam_score = ?, " .
-                                                "highest_suspected_spam_score = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_suspected_spam_items,
-                              $total_suspected_spam_size,
-                              $newest_suspected_spam_date,
-                              $oldest_suspected_spam_date,
-                              $smallest_suspected_spam_size,
-                              $largest_suspected_spam_size,
-                              $total_suspected_spam_score,
-                              $lowest_suspected_spam_score,
-                              $highest_suspected_spam_score,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_suspected_spam_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_suspected_spam_size = $total_suspected_spam_size;
-                $largest_suspected_spam_size = $total_suspected_spam_size;
-                $newest_suspected_spam_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_suspected_spam_date = $newest_suspected_spam_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_suspected_spam_items, " .
-                                                  "total_suspected_spam_size, " .
-                                                  "newest_suspected_spam_date, " .
-                                                  "oldest_suspected_spam_date, " .
-                                                  "smallest_suspected_spam_size, " .
-                                                  "largest_suspected_spam_size, " .
-                                                  "total_suspected_spam_score, " .
-                                                  "lowest_suspected_spam_score, " .
-                                                  "highest_suspected_spam_score) " .
-                          "VALUES (?,1,?,?,?,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_suspected_spam_size,
-                              $newest_suspected_spam_date,
-                              $oldest_suspected_spam_date,
-                              $smallest_suspected_spam_size,
-                              $largest_suspected_spam_size,
-                              $score,
-                              $score,
-                              $score)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Confirmed Spam (e.g. in a spam-trap)
-        } elsif ($status =~ /^C$/si) {
-
-            if ($score eq undef) {
-                $score = 0.0;
-            }
-            my($total_spam_items, $total_spam_size, $newest_spam_date);
-            my($oldest_spam_date, $smallest_spam_size, $largest_spam_size);
-            my($total_spam_score, $lowest_spam_score, $highest_spam_score);
-            $select = "SELECT total_spam_items, " .
-                             "total_spam_size, " .
-                             "oldest_spam_date, " .
-                             "smallest_spam_size, " .
-                             "largest_spam_size, " .
-                             "total_spam_score, " .
-                             "lowest_spam_score, " .
-                             "highest_spam_score " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_spam_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_spam_items == 1) {
-                    $total_spam_size = $size;
-                    $smallest_spam_size = $size;
-                    $largest_spam_size = $size;
-                    $total_spam_score = $score;
-                    $lowest_spam_score = $score;
-                    $highest_spam_score = $score;
-                    $oldest_spam_date = $received_date;
-                    $newest_spam_date = $received_date;
-                } else {
-	                $total_spam_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_spam_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_spam_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_spam_date == "") {
-                        $oldest_spam_date = $received_date;
-                    }
-                    $smallest_spam_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_spam_size > $size) {
-                        $smallest_spam_size = $size;
-                    }
-                    $largest_spam_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_spam_size < $size) {
-                        $largest_spam_size = $size;
-                    }
-
-                    $total_spam_score = validate($row[5] + $score, '^([0-9\-\.]*)$', 'si');
-                    $lowest_spam_score = validate($row[6], '^([0-9\-\.]*)$', 'si');
-                    if ($lowest_spam_score > $score) {
-                        $lowest_spam_score = $score;
-                    }
-                    $highest_spam_score = validate($row[7], '^([0-9\-\.]*)$', 'si');
-                    if ($highest_spam_score < $score) {
-                        $highest_spam_score = $score;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_spam_items = ?, " .
-                                                "total_spam_size = ?, " .
-                                                "newest_spam_date = ?, " .
-                                                "oldest_spam_date = ?, " .
-                                                "smallest_spam_size = ?, " .
-                                                "largest_spam_size = ?, " .
-                                                "total_spam_score = ?, " .
-                                                "lowest_spam_score = ?, " .
-                                                "highest_spam_score = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_spam_items,
-                              $total_spam_size,
-                              $newest_spam_date,
-                              $oldest_spam_date,
-                              $smallest_spam_size,
-                              $largest_spam_size,
-                              $total_spam_score,
-                              $lowest_spam_score,
-                              $highest_spam_score,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_spam_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_spam_size = $total_spam_size;
-                $largest_spam_size = $total_spam_size;
-                $newest_spam_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_spam_date = $newest_spam_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_spam_items, " .
-                                                  "total_spam_size, " .
-                                                  "newest_spam_date, " .
-                                                  "oldest_spam_date, " .
-                                                  "smallest_spam_size, " .
-                                                  "largest_spam_size, " .
-                                                  "total_spam_score, " .
-                                                  "lowest_spam_score, " .
-                                                  "highest_spam_score) " .
-                          "VALUES (?,1,?,?,?,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_spam_size,
-                              $newest_spam_date,
-                              $oldest_spam_date,
-                              $smallest_spam_size,
-                              $largest_spam_size,
-                              $score,
-                              $score,
-                              $score)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Suspected Ham
-        } elsif ($status =~ /^H$/si) {
-
-            my($total_suspected_ham_items, $total_suspected_ham_size, $newest_suspected_ham_date);
-            my($oldest_suspected_ham_date, $smallest_suspected_ham_size, $largest_suspected_ham_size);
-            my($total_suspected_ham_score, $lowest_suspected_ham_score, $highest_suspected_ham_score);
-            $select = "SELECT total_suspected_ham_items, " .
-                             "total_suspected_ham_size, " .
-                             "oldest_suspected_ham_date, " .
-                             "smallest_suspected_ham_size, " .
-                             "largest_suspected_ham_size, " .
-                             "total_suspected_ham_score, " .
-                             "lowest_suspected_ham_score, " .
-                             "highest_suspected_ham_score " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_suspected_ham_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_suspected_ham_items == 1) {
-                    $total_suspected_ham_size = $size;
-                    $smallest_suspected_ham_size = $size;
-                    $largest_suspected_ham_size = $size;
-                    $total_suspected_ham_score = $score;
-                    $lowest_suspected_ham_score = $score;
-                    $highest_suspected_ham_score = $score;
-                    $oldest_suspected_ham_date = $received_date;
-                    $newest_suspected_ham_date = $received_date;
-                } else {
-	                $total_suspected_ham_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_suspected_ham_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_suspected_ham_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_suspected_ham_date == "") {
-                        $oldest_suspected_ham_date = $received_date;
-                    }
-                    $smallest_suspected_ham_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_suspected_ham_size > $size) {
-                        $smallest_suspected_ham_size = $size;
-                    }
-                    $largest_suspected_ham_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_suspected_ham_size < $size) {
-                        $largest_suspected_ham_size = $size;
-                    }
-                    $total_suspected_ham_score = validate($row[5], '^([0-9\-\.]*)$', 'si');
-                    $total_suspected_ham_score += $score;
-                    $lowest_suspected_ham_score = validate($row[6], '^([0-9\-\.]*)$', 'si');
-                    if ($lowest_suspected_ham_score > $score) {
-                        $lowest_suspected_ham_score = $score;
-                    }
-                    $highest_suspected_ham_score = validate($row[7], '^([0-9\-\.]*)$', 'si');
-                    if ($highest_suspected_ham_score < $score) {
-                        $highest_suspected_ham_score = $score;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_suspected_ham_items = ?, " .
-                                                "total_suspected_ham_size = ?, " .
-                                                "newest_suspected_ham_date = ?, " .
-                                                "oldest_suspected_ham_date = ?, " .
-                                                "smallest_suspected_ham_size = ?, " .
-                                                "largest_suspected_ham_size = ?, " .
-                                                "total_suspected_ham_score = ?, " .
-                                                "lowest_suspected_ham_score = ?, " .
-                                                "highest_suspected_ham_score = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_suspected_ham_items,
-                              $total_suspected_ham_size,
-                              $newest_suspected_ham_date,
-                              $oldest_suspected_ham_date,
-                              $smallest_suspected_ham_size,
-                              $largest_suspected_ham_size,
-                              $total_suspected_ham_score,
-                              $lowest_suspected_ham_score,
-                              $highest_suspected_ham_score,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_suspected_ham_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_suspected_ham_size = $total_suspected_ham_size;
-                $largest_suspected_ham_size = $total_suspected_ham_size;
-                $newest_suspected_ham_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_suspected_ham_date = $newest_suspected_ham_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_suspected_ham_items, " .
-                                                  "total_suspected_ham_size, " .
-                                                  "newest_suspected_ham_date, " .
-                                                  "oldest_suspected_ham_date, " .
-                                                  "smallest_suspected_ham_size, " .
-                                                  "largest_suspected_ham_size, " .
-                                                  "total_suspected_ham_score, " .
-                                                  "lowest_suspected_ham_score, " .
-                                                  "highest_suspected_ham_score) " .
-                          "VALUES (?,1,?,?,?,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_suspected_ham_size,
-                              $newest_suspected_ham_date,
-                              $oldest_suspected_ham_date,
-                              $smallest_suspected_ham_size,
-                              $largest_suspected_ham_size,
-                              $score,
-                              $score,
-                              $score)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Confirmed Ham (e.g. false negative tracking is disabled)
-        } elsif ($status =~ /^G$/si) {
-
-            my($total_ham_items, $total_ham_size, $newest_ham_date);
-            my($oldest_ham_date, $smallest_ham_size, $largest_ham_size);
-            my($total_ham_score, $lowest_ham_score, $highest_ham_score);
-            $select = "SELECT total_ham_items, " .
-                             "total_ham_size, " .
-                             "oldest_ham_date, " .
-                             "smallest_ham_size, " .
-                             "largest_ham_size, " .
-                             "total_ham_score, " .
-                             "lowest_ham_score, " .
-                             "highest_ham_score " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_ham_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_ham_items == 1) {
-                    $total_ham_size = $size;
-                    $smallest_ham_size = $size;
-                    $largest_ham_size = $size;
-                    $total_ham_score = $score;
-                    $lowest_ham_score = $score;
-                    $highest_ham_score = $score;
-                    $oldest_ham_date = $received_date;
-                    $newest_ham_date = $received_date;
-                } else {
-	                $total_ham_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_ham_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_ham_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_ham_date == "") {
-                        $oldest_ham_date = $received_date;
-                    }
-                    $smallest_ham_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_ham_size > $size) {
-                        $smallest_ham_size = $size;
-                    }
-                    $largest_ham_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_ham_size < $size) {
-                        $largest_ham_size = $size;
-                    }
-                    $total_ham_score = validate($row[5], '^([0-9\-\.]*)$', 'si');
-                    $total_ham_score += $score;
-                    $lowest_ham_score = validate($row[6], '^([0-9\-\.]*)$', 'si');
-                    if ($lowest_ham_score > $score) {
-                        $lowest_ham_score = $score;
-                    }
-                    $highest_ham_score = validate($row[7], '^([0-9\-\.]*)$', 'si');
-                    if ($highest_ham_score < $score) {
-                        $highest_ham_score = $score;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_ham_items = ?, " .
-                                                "total_ham_size = ?, " .
-                                                "newest_ham_date = ?, " .
-                                                "oldest_ham_date = ?, " .
-                                                "smallest_ham_size = ?, " .
-                                                "largest_ham_size = ?, " .
-                                                "total_ham_score = ?, " .
-                                                "lowest_ham_score = ?, " .
-                                                "highest_ham_score = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_ham_items,
-                              $total_ham_size,
-                              $newest_ham_date,
-                              $oldest_ham_date,
-                              $smallest_ham_size,
-                              $largest_ham_size,
-                              $total_ham_score,
-                              $lowest_ham_score,
-                              $highest_ham_score,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_ham_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_ham_size = $total_ham_size;
-                $largest_ham_size = $total_ham_size;
-                $newest_ham_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_ham_date = $newest_ham_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_ham_items, " .
-                                                  "total_ham_size, " .
-                                                  "newest_ham_date, " .
-                                                  "oldest_ham_date, " .
-                                                  "smallest_ham_size, " .
-                                                  "largest_ham_size, " .
-                                                  "total_ham_score, " .
-                                                  "lowest_ham_score, " .
-                                                  "highest_ham_score) " .
-                          "VALUES (?,1,?,?,?,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_ham_size,
-                              $newest_ham_date,
-                              $oldest_ham_date,
-                              $smallest_ham_size,
-                              $largest_ham_size,
-                              $score,
-                              $score,
-                              $score)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Whitelisted sender
-        } elsif ($status =~ /^W$/si) {
-
-            my($total_wl_items, $total_wl_size, $newest_wl_date);
-            my($oldest_wl_date, $smallest_wl_size, $largest_wl_size);
-            $select = "SELECT total_wl_items, " .
-                             "total_wl_size, " .
-                             "oldest_wl_date, " .
-                             "smallest_wl_size, " .
-                             "largest_wl_size " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_wl_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_wl_items == 1) {
-                    $total_wl_size = $size;
-                    $smallest_wl_size = $size;
-                    $largest_wl_size = $size;
-                    $oldest_wl_date = $received_date;
-                    $newest_wl_date = $received_date;
-                } else {
-	                $total_wl_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_wl_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_wl_date = validate($row[2], '^(.*)$', 'si');
-                    if ($oldest_wl_date == "") {
-                        $oldest_wl_date = $received_date;
-                    }
-                    $smallest_wl_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_wl_size > $size) {
-                        $smallest_wl_size = $size;
-                    }
-                    $largest_wl_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_wl_size < $size) {
-                        $largest_wl_size = $size;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_wl_items = ?, " .
-                                                "total_wl_size = ?, " .
-                                                "newest_wl_date = ?, " .
-                                                "oldest_wl_date = ?, " .
-                                                "smallest_wl_size = ?, " .
-                                                "largest_wl_size = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_wl_items,
-                              $total_wl_size,
-                              $newest_wl_date,
-                              $oldest_wl_date,
-                              $smallest_wl_size,
-                              $largest_wl_size,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_wl_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_wl_size = $total_wl_size;
-                $largest_wl_size = $total_wl_size;
-                $newest_wl_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_wl_date = $newest_wl_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_wl_items, " .
-                                                  "total_wl_size, " .
-                                                  "newest_wl_date, " .
-                                                  "oldest_wl_date, " .
-                                                  "smallest_wl_size, " .
-                                                  "largest_wl_size) " .
-                          "VALUES (?,1,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_wl_size,
-                              $newest_wl_date,
-                              $oldest_wl_date,
-                              $smallest_wl_size,
-                              $largest_wl_size)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
-        # Blacklisted sender
-        } elsif ($status =~ /^L$/si) {
-
-            my($total_bl_items, $total_bl_size, $newest_bl_date);
-            my($oldest_bl_date, $smallest_bl_size, $largest_bl_size);
-            $select = "SELECT total_bl_items, " .
-                             "total_bl_size, " .
-                             "oldest_bl_date, " .
-                             "smallest_bl_size, " .
-                             "largest_bl_size " .
-                      "FROM maia_stats WHERE user_id = ?";
-            $sth = $dbh->prepare($select)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-            $sth->execute($user_id)
-                or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            if (@row = $sth->fetchrow_array()) {   # user already has a stats record, update it
-	            $total_bl_items = validate($row[0] + 1, '^([0-9]*)$', 'si');
-                if ($total_bl_items == 1) {
-                    $total_bl_size = $size;
-                    $smallest_bl_size = $size;
-                    $largest_bl_size = $size;
-                    $oldest_bl_date = $received_date;
-                    $newest_bl_date = $received_date;
-                } else {
-	                $total_bl_size = validate($row[1] + $size, '^([0-9]*)$', 'si');
-                    $newest_bl_date = validate($received_date, '^(.*)$', 'si');
-                    $oldest_bl_date = validate($row[2], '^(.*)$', 'si');
-                     if ($oldest_bl_date == "") {
-                        $oldest_bl_date = $received_date;
-                    }
-                    $smallest_bl_size = validate($row[3], '^([0-9]*)$', 'si');
-                    if ($smallest_bl_size > $size) {
-                        $smallest_bl_size = $size;
-                    }
-                    $largest_bl_size = validate($row[4], '^([0-9]*)$', 'si');
-                    if ($largest_bl_size < $size) {
-                        $largest_bl_size = $size;
-                    }
-                }
-                $update = "UPDATE maia_stats SET total_bl_items = ?, " .
-                                                "total_bl_size = ?, " .
-                                                "newest_bl_date = ?, " .
-                                                "oldest_bl_date = ?, " .
-                                                "smallest_bl_size = ?, " .
-                                                "largest_bl_size = ? " .
-                          "WHERE user_id = ?";
-                $sth = $dbh->prepare($update)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($total_bl_items,
-                              $total_bl_size,
-                              $newest_bl_date,
-                              $oldest_bl_date,
-                              $smallest_bl_size,
-                              $largest_bl_size,
-                              $user_id)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            } else {   # user has no stats record, create one
-	            $total_bl_size = validate($size, '^([0-9]*)$', 'si');
-                $smallest_bl_size = $total_bl_size;
-                $largest_bl_size = $total_bl_size;
-                $newest_bl_date = validate($received_date, '^(.*)$', 'si');
-                $oldest_bl_date = $newest_bl_date;
-                $insert = "INSERT INTO maia_stats (user_id, " .
-                                                  "total_bl_items, " .
-                                                  "total_bl_size, " .
-                                                  "newest_bl_date, " .
-                                                  "oldest_bl_date, " .
-                                                  "smallest_bl_size, " .
-                                                  "largest_bl_size) " .
-                          "VALUES (?,1,?,?,?,?,?)";
-                $sth = $dbh->prepare($insert)
-                   or do_log(0, sprintf("Maia: [set_mail_status] Couldn't prepare query: %s", $dbh->errstr));
-                $sth->execute($user_id,
-                              $total_bl_size,
-                              $newest_bl_date,
-                              $oldest_bl_date,
-                              $smallest_bl_size,
-                              $largest_bl_size)
-                    or do_log(0, sprintf("Maia: [set_mail_status] Couldn't execute query: %s", $dbh->errstr));
-            }
-            $sth->finish;
-
+        # Add the item to the recipient's statistics of its kind
+        my %stats_kind = ('B' => 'bad_header', 'F' => 'banned_file', 'V' => 'virus',
+                          'S' => 'suspected_spam', 'P' => 'suspected_spam', 'C' => 'spam',
+                          'H' => 'suspected_ham', 'G' => 'ham', 'W' => 'wl', 'L' => 'bl');
+        my $kind = $stats_kind{uc($status)};
+        if (defined($kind)) {
+            maia_add_to_stats($dbh, $user_id, $kind, $size, $received_date, $score);
         }
     }
     section_time("maia_set_mail_status");
@@ -8623,7 +7784,6 @@ use vars qw(@ISA);
 delete @ENV{'IFS', 'CDPATH', 'ENV', 'BASH_ENV'};
 
 use vars qw(
-  $extra_code_db
   $extra_code_sql $extra_code_ldap
   $extra_code_in_amcl $extra_code_in_smtp
   $extra_code_antivirus $extra_code_antispam $extra_code_unpackers);
@@ -8631,7 +7791,6 @@ use vars qw(
 use vars qw(%modules_basic);
 use vars qw($spam_level $spam_status $spam_report $autolearn_status);
 use vars qw($user_id_sql $wb_listed_sql $implicit_maps_inserted);
-use vars qw($db_env $snmp_db);
 use vars qw($body_digest);
 use vars qw(%builtins);    # customizable notification messages
 use vars qw($child_invocation_count $child_task_count);
@@ -8705,7 +7864,7 @@ sub after_chroot_init() {
       Mail::ClamAV Mail::SpamAssassin Mail::SpamAssassin::SpamCopURI URI
       Razor2::Client::Version Mail::SPF::Query Authen::SASL
       Net::DNS Net::SMTP Net::Cmd Net::Server Net::LDAP
-      DBI BerkeleyDB DB_File SAVI Unix::Syslog Time::HiRes);
+      DBI DB_File SAVI Unix::Syslog Time::HiRes);
     do_log(0, sprintf("Module %-19s %s", $m, $m->VERSION || '?'));
   }
   if (c('forward_method') eq '' && $extra_code_in_smtp) {
@@ -8713,7 +7872,6 @@ sub after_chroot_init() {
              "DISABLING SMTP-in AS A PRECAUTION");
     $extra_code_in_smtp = undef;
   }
-  do_log(0,"Amavis::DB code       ".($extra_code_db     ?'':" NOT")." loaded");
   do_log(0,"Lookup::SQL code      ".($extra_code_sql    ?'':" NOT")." loaded");
   do_log(0,"Lookup::LDAP code     ".($extra_code_ldap   ?'':" NOT")." loaded");
   do_log(0,"AMCL-in protocol code ".($extra_code_in_amcl?'':" NOT")." loaded");
@@ -8933,18 +8091,6 @@ sub pre_loop_hook {
     elsif ($errn)         { die "TEMPBASE directory inaccessible, $!: $name" }
     elsif (!-d _)         { die "TEMPBASE is not a directory: $name" }
     elsif (!-w _)         { die "TEMPBASE directory is not writable: $name" }
-    if ($extra_code_db) {  # i.e. $enable_db is on
-      my($name) = $db_home;
-      $name = "$daemon_chroot_dir $name"  if $daemon_chroot_dir ne '';
-      $errn = stat($db_home) ? 0 : 0+$!;
-      if ($errn == ENOENT) {
-        die "Please create an empty directory $name to hold a database".
-            " (config variable \$db_home)\n" }
-      elsif ($errn) { die "db_home inaccessible, $!: $name" }
-      elsif (!-d _) { die "db_home is not a directory : $name" }
-      elsif (!-w _) { die "db_home directory is not writable: $name" }
-      Amavis::DB::init(1);
-    }
     if ($QUARANTINEDIR ne '') {
       my($name) = $QUARANTINEDIR;
       $name = "$daemon_chroot_dir $name"  if $daemon_chroot_dir ne '';
@@ -8984,17 +8130,7 @@ sub child_init_hook {
   local $SIG{CHLD} = 'DEFAULT';
   $0 = 'maiad (virgin child)';
   eval {
-    $db_env = $snmp_db = undef;  # just in case
     Amavis::Timing::init(); snmp_counters_init();
-    if ($extra_code_db) {
-      $db_env = Amavis::DB->new;  # get access to a bdb environment
-      $snmp_db = Amavis::DB::SNMP->new($db_env);
-      $snmp_db->register_proc('')  if defined $snmp_db;  # process alive & idle
-    }
-    if ($extra_code_db) {  # is it worth reporting the timing?
-      section_time('bdb-open');
-      do_log(2, Amavis::Timing::report());  # report elapsed times
-    }
     # give each child process its own random sequence; perl picks the
     # seed itself (nothing security related relies on rand() any more)
     srand();
@@ -9015,7 +8151,6 @@ sub post_accept_hook {
   Amavis::Timing::go_busy('hi ');
   # establish initial time right after 'accept'
   Amavis::Timing::init(); snmp_counters_init();
-  $snmp_db->register_proc('A')  if defined $snmp_db;  # in 'accept' state
   load_policy_bank('');    # start with a builting policy bank
 }
 
@@ -9269,7 +8404,6 @@ sub post_process_request_hook {
   debug_oneshot(0);
   $0 = sprintf("maiad (ch%d-avail)", $child_invocation_count);
   alarm(0); do_log(5,"post_process_request_hook: timer stopped");
-  $snmp_db->register_proc('')  if defined $snmp_db; # process is alive and idle
   Amavis::Timing::go_idle('bye'); Amavis::Timing::report_load();
 }
 
@@ -9289,9 +8423,6 @@ sub child_finish_hook {
   $sql_wblist = undef;   # calls Amavis::Lookup::SQL::DESTROY
   $sql_policy = undef;   # calls Amavis::Lookup::SQL::DESTROY
   $ldap_policy = undef;  # calls Amavis::Lookup::LDAP::DESTROY
-  eval { $snmp_db->register_proc(undef) }  if defined $snmp_db;  # going away
-  $snmp_db = undef;      # calls Amavis::DB::SNMP::DESTROY
-  $db_env = undef;
 }
 
 sub END {                # runs before exiting the module
@@ -9301,9 +8432,6 @@ sub END {                # runs before exiting the module
   $sql_wblist = undef;   # at end calls Amavis::Lookup::SQL::DESTROY
   $sql_policy = undef;   # at end calls Amavis::Lookup::SQL::DESTROY
   $ldap_policy = undef;  # at end calls Amavis::Lookup::LDAP::DESTROY
-  eval { $snmp_db->register_proc(undef) }  if defined $snmp_db;  # going away
-  $snmp_db = undef;      # at end calls Amavis::DB::SNMP::DESTROY
-  $db_env = undef;
 }
 
 # implements Postfix TCP lookup server, see tcp_table(5) man page; experimental
@@ -9406,6 +8534,10 @@ sub mime_ambiguity($) {
   undef;
 }
 
+# check_mail's warning that the size limit is above max_allowed_packet: the
+# two numbers it was last given for, in this process
+my $maia_size_warned;
+
 # Checks the message stored on a file. File must already
 # be open on file handle $msginfo->mail_text; it need not be positioned
 # properly, check_mail must not close the file handle.
@@ -9415,7 +8547,6 @@ sub check_mail($$$$) {
   local ($1);
 
   my($am_id) = am_id();
-  $snmp_db->register_proc($am_id)  if defined $snmp_db;
   my($fh) = $msginfo->mail_text; my(@recips) = @{$msginfo->recips};
 
   $MSGINFO = $msginfo;  # ugly - save in a global, to make it accessible
@@ -9506,8 +8637,14 @@ sub check_mail($$$$) {
     if (maia_get_database_type($dbh) =~ /^mysql$/si) {
         my $mysql_size_limit = maia_get_mysql_size_limit($dbh);
         if ($size_limit > $mysql_size_limit) {
-            do_log(0, sprintf("Maia: [check_mail] WARNING: Size limit (%ld) > max_allowed_packet (%ld); effective size limit is %ld bytes",
-                   $size_limit, $mysql_size_limit, $mysql_size_limit - 1024));
+            # said once by each child, and again when either number changes,
+            # not for every message
+            my $warned = "$size_limit/$mysql_size_limit";
+            if (($maia_size_warned // '') ne $warned) {
+                do_log(0, sprintf("Maia: [check_mail] WARNING: Size limit (%ld) > max_allowed_packet (%ld); effective size limit is %ld bytes",
+                       $size_limit, $mysql_size_limit, $mysql_size_limit - 1024));
+                $maia_size_warned = $warned;
+            }
             $size_limit = $mysql_size_limit - 1024; # allow a small padding margin
         }
     }
@@ -9694,12 +8831,6 @@ sub check_mail($$$$) {
              @detecting_scanners = ('maiad');
              $av_output = UNSCANNABLE_AMBIGUOUS . ": $why\n";
            }
-         }
-         if (defined $snmp_db && @virusname) {
-           $which_section = "read_counters";
-           $virus_dejavu = 1  if !grep {$_==0}  # none with counter zero or undef
-                   @{$snmp_db->read_counters(map {"virus.byname.$_"} @virusname)};
-           section_time($which_section);
          }
        }
     }
@@ -10476,8 +9607,6 @@ sub check_mail($$$$) {
     section_time($which_section);
 
     $which_section = 'finishing';
-    $snmp_db->update_counters  if defined $snmp_db;
-    section_time('update_snmp');
 
   };  # end eval
   # every mail item stored for this message (an undefined id is passed
@@ -10486,7 +9615,8 @@ sub check_mail($$$$) {
   my(@mail_ids) = grep { !$seen_mail_id{defined $_ ? $_ : ''}++ }
                        ($mail_id, map { $_->maia_mail_id }
                                       @{$msginfo->per_recip_data});
-  if ($@ ne '') {
+  my($failed) = $@ ne '' ? 1 : 0;
+  if ($failed) {
     chomp($@);
     my($timed_out) = $@ =~ /\btimed out\z/ ? 1 : 0;
     # a timeout has been acted upon here, the timer need not come back;
@@ -10501,9 +9631,22 @@ sub check_mail($$$$) {
       next  if $r->recip_done;
       $r->recip_smtp_response($smtp_resp); $r->recip_done(1);
     }
-    maia_delete_mail($dbh, $_)  for @mail_ids;
-  } else {
-    maia_cleanup($dbh, $_)  for @mail_ids;
+  }
+  # The database work below is outside the eval above, and a query that
+  # fails stops with an error (see maia_connect). Unless it is caught here,
+  # the answer decided above never goes out: the connection is dropped, and
+  # a message that was delivered already is sent again.
+  for my $id (@mail_ids) {
+    last  if !defined($dbh);
+    if ($failed) {
+      eval { maia_delete_mail($dbh, $id); 1 }
+        or do_log(-1, sprintf("Maia: [check_mail] Couldn't remove mail item %s after the failure: %s",
+                              defined $id ? $id : '-', $@));
+    } else {
+      eval { maia_cleanup($dbh, $id); 1 }
+        or do_log(-1, sprintf("Maia: [check_mail] Couldn't clean up mail item %s: %s",
+                              defined $id ? $id : '-', $@));
+    }
   }
   maia_disconnect($dbh);
   # evidence is preserved in case of trouble only if that is allowed
@@ -10528,7 +9671,6 @@ sub check_mail($$$$) {
     elsif ($dsn_sent==2) { $which_counter = 'InDiscards' }
   }
   snmp_count($which_counter);
-  $snmp_db->register_proc('.')  if defined $snmp_db;  # content checking done
 
   $MSGINFO = undef;  # release global reference to msginfo object
   ($smtp_resp, $exit_code, $preserve_evidence);
@@ -11559,7 +10701,6 @@ $Amavis::Conf::notify_spam_admin_templ  = '';  # not used
 $Amavis::Conf::notify_spam_recips_templ = '';  # not used
 do { local($/) = "__DATA__\n";   # set line terminator to this string
   chomp($_ = <Amavis::DATA>)  for (
-    $extra_code_db,
     $extra_code_sql, $extra_code_ldap,
     $extra_code_in_amcl, $extra_code_in_smtp,
     $extra_code_antivirus, $extra_code_antispam, $extra_code_unpackers,
@@ -11654,11 +10795,6 @@ if (defined $desired_user && $daemon_user ne '') {
 
 # compile optional modules if needed
 # %modules_basic = %INC;  # helps to track missing modules in chroot
-if (!$enable_db) { $extra_code_db = undef }
-else {
-  eval $extra_code_db or die "Problem in Amavis::DB or Amavis::DB::SNMP code: $@";
-  $extra_code_db = 1;         # release memory occupied by the source code
-}
 if (!@lookup_sql_dsn) { $extra_code_sql = undef }
 else {
   eval $extra_code_sql or die "Problem in the Lookup::SQL code: $@";
@@ -11823,269 +10959,6 @@ exit 1;
 
 __DATA__
 #
-package Amavis::DB::SNMP;
-use strict;
-use re 'taint';
-
-BEGIN {
-  import Amavis::Conf qw($myversion $myhostname);
-  import Amavis::Util qw(ll do_log snmp_counters_get);
-}
-
-use BerkeleyDB;
-
-BEGIN {
-  use Exporter ();
-  use vars qw(@ISA @EXPORT @EXPORT_OK %EXPORT_TAGS $VERSION);
-  $VERSION = '2.034';
-  @ISA = qw(Exporter);
-}
-
-# open existing databases (called by each child process)
-sub new {
-  my($class,$db_env) = @_; my($env) = $db_env->get_db_env;
-  defined $env or die "BDB bad db env.: $BerkeleyDB::Error, $!.";
-  my($dbs) = BerkeleyDB::Hash->new(-Filename=>'snmp.db', -Env=>$env);
-  defined $dbs or die "BDB no dbS: $BerkeleyDB::Error, $!.";
-  my($dbn) = BerkeleyDB::Hash->new(-Filename=>'nanny.db', -Env=>$env);
-  defined $dbn or die "BDB no dbN: $BerkeleyDB::Error, $!.";
-  bless { 'db_snmp'=>$dbs, 'db_nanny'=>$dbn }, $class;
-}
-
-sub DESTROY {
-  my($self) = shift;
-  eval { do_log(5,"Amavis::DB::SNMP called") };
-  for my $db ($self->{'db_snmp'}, $self->{'db_nanny'}) {
-    if (defined $db) {
-      eval { $db->db_close==0 or die "db_close: $BerkeleyDB::Error, $!." };
-      if ($@ ne '') { warn "BDB S+N DESTROY $@" }
-      $db = undef;
-    }
-  }
-}
-
-#sub lock_stat($) {
-# my($label) = @_;
-# my($s) = qx'/usr/local/bin/db_stat-4.2 -c -h /var/lib/maia/db | /usr/local/bin/perl -ne \'$a{$2}=$1 if /^(\d+)\s+Total number of locks (requested|released)/; END {printf("%d, %d\n",$a{requested}, $a{requested}-$a{released})}\'';
-# do_log(0, "lock_stat $label: $s");
-#}
-
-# insert startup time SNMP entry, called from the master process at startup
-# (a classical subroutine, not a method)
-sub put_initial_snmp_data($) {
-  my($db) = @_;
-  my($cursor) = $db->db_cursor(DB_WRITECURSOR);
-  defined $cursor or die "BDB S db_cursor: $BerkeleyDB::Error, $!.";
-  for my $obj (['sysDescr',    'STR', $myversion],
-               ['sysObjectID', 'OID', '1.3.6.1.4.1.27756.1.1'],
-                 # iso.org.dod.internet.private.enterprise.renaissoft.maia.maiad
-               ['sysUpTime',   'INT', int(time)],
-                 # later it must be converted to timeticks (10ms since start)
-               ['sysContact',  'STR', ''],
-               ['sysName',     'STR', $myhostname],
-               ['sysLocation', 'STR', ''],
-               ['sysServices', 'INT', 64],  # application
-  ) {
-    my($key,$type,$val) = @$obj;
-    $cursor->c_put($key, sprintf("%s %s",$type,$val), DB_KEYLAST) == 0
-      or die "BDB S c_put: $BerkeleyDB::Error, $!.";
-  };
-  $cursor->c_close==0 or die "BDB S c_close: $BerkeleyDB::Error, $!.";
-}
-
-sub update_counters {
-  my($self) = @_;
-  my($counter_names_ref) = snmp_counters_get();
-  my($eval_stat,$interrupt); $interrupt = '';
-  if (defined $counter_names_ref && @$counter_names_ref) {
-    my($db) = $self->{'db_snmp'}; my($cursor);
-    my($h1) = sub { $interrupt = $_[0] };
-    local(@SIG{qw(INT HUP TERM TSTP QUIT ALRM USR1 USR2)}) = ($h1) x 8;
-    local($1);
-    eval {  # ensure cursor will be unlocked even in case of errors or signals
-      $cursor = $db->db_cursor(DB_WRITECURSOR);  # obtain write lock
-      defined $cursor or die "db_cursor: $BerkeleyDB::Error, $!.";
-      for my $key (@$counter_names_ref) {
-        my($counter_name,$counter_incr) = ref($key) ? @$key : ($key,1);
-        my($val,$flags); my($type) = 'C32';
-        my($stat) = $cursor->c_get($counter_name,$val,DB_SET);
-        if ($stat==0) {  # exists, update it
-          if ($val =~ /^\Q$type\E (\d+)\z/o) { $val = $1 }
-          else { do_log(-2,"WARN: counter syntax? $val, clearing"); $val = 0 }
-          $flags = DB_CURRENT; $val = $val+$counter_incr;
-        } else {  # create new entry
-          $stat==DB_NOTFOUND  or die "c_get: $BerkeleyDB::Error, $!.";
-          $flags = DB_KEYLAST; $val = $counter_incr;
-        }
-        $cursor->c_put($counter_name, sprintf("%s %010d",$type,$val),$flags)==0
-          or die "c_put: $BerkeleyDB::Error, $!.";
-      }
-      $cursor->c_close==0 or die "c_close: $BerkeleyDB::Error, $!.";
-      $cursor = undef;
-    };
-    $eval_stat = $@;
-    if (defined $db) {
-      $cursor->c_close  if defined $cursor;  # unlock, ignoring status
-      $cursor = undef;
-      if ($eval_stat eq '') {
-#       my($stat); $db->db_sync();  # not really needed
-#       $stat==0 or warn "BDB S db_sync, status $stat: $BerkeleyDB::Error, $!.";
-      }
-    }
-  }
-  delete $self->{'cnt'};
-  if ($interrupt ne '') { kill($interrupt,$$) }  # resignal
-  elsif ($eval_stat ne '')
-    { chomp($eval_stat); die "update_counters: BDB S $eval_stat\n" }
-}
-
-sub read_counters {
-  my($self,@counter_names) = @_;
-  my($eval_stat,$interrupt); $interrupt = '';
-  my($db) = $self->{'db_snmp'}; my($cursor); my(@values);
-  my($h1) = sub { $interrupt = $_[0] };
-  local(@SIG{qw(INT HUP TERM TSTP QUIT ALRM USR1 USR2)}) = ($h1) x 8;
-  local($1);
-  eval {  # ensure cursor will be unlocked even in case of errors or signals
-    $cursor = $db->db_cursor;  # obtain read lock
-    defined $cursor or die "db_cursor: $BerkeleyDB::Error, $!.";
-    for my $cname (@counter_names) {
-      my($val); my($stat) = $cursor->c_get($cname,$val,DB_SET);
-      push(@values, $stat==0 ? $val : undef);
-      $stat==0 || $stat==DB_NOTFOUND  or die "c_get: $BerkeleyDB::Error, $!.";
-    }
-    $cursor->c_close==0 or die "c_close: $BerkeleyDB::Error, $!.";
-    $cursor = undef;
-  };
-  $eval_stat = $@;
-  if (defined $db) {
-    $cursor->c_close  if defined $cursor;  # unlock, ignoring status
-    $cursor = undef;
-  }
-  if ($interrupt ne '') { kill($interrupt,$$) }  # resignal
-  elsif ($eval_stat ne '')
-    { chomp($eval_stat); die "read_counters: BDB S $eval_stat\n" }
-  my($type) = 'C32';
-  for my $val (@values) {
-    if (!defined($val)) {}  # keep undefined
-    elsif ($val =~ /^\Q$type\E (\d+)\z/o) { $val = 0+$1 }
-    else { do_log(-2,"WARN: counter syntax? $val"); $val = undef }
-  }
-  \@values;
-}
-
-sub register_proc {
-  my($self,$task_id) = @_;
-  my($db) = $self->{'db_nanny'}; my($cursor);
-  my($val,$new_val); my($key) = sprintf("%05d",$$);
-  $new_val = sprintf("%010d %-12s", time, $task_id)  if defined $task_id;
-  my($eval_stat,$interrupt); $interrupt = '';
-  my($h1) = sub { $interrupt = $_[0] };
-  local(@SIG{qw(INT HUP TERM TSTP QUIT ALRM USR1 USR2)}) = ($h1) x 8;
-  eval {  # ensure cursor will be unlocked even in case of errors or signals
-    $cursor = $db->db_cursor(DB_WRITECURSOR);  # obtain write lock
-    defined $cursor or die "db_cursor: $BerkeleyDB::Error, $!.";
-    my($stat) = $cursor->c_get($key,$val,DB_SET);
-    $stat==0 || $stat==DB_NOTFOUND or die "c_get: $BerkeleyDB::Error, $!.";
-    if ($stat==0 && !defined $task_id) {  # remove existing entry
-      $cursor->c_del==0 or die "c_del: $BerkeleyDB::Error, $!.";
-    } elsif (defined $task_id && !($stat==0 && $new_val eq $val)) {
-      # add new, or update existing entry if different
-      $cursor->c_put($key, $new_val,
-                     $stat==0 ? DB_CURRENT : DB_KEYLAST ) == 0
-        or die "c_put: $BerkeleyDB::Error, $!.";
-    }
-    $cursor->c_close==0 or die "c_close: $BerkeleyDB::Error, $!.";
-    $cursor = undef;
-  };
-  $eval_stat = $@;
-  if (defined $db) {
-    $cursor->c_close  if defined $cursor;  # unlock, ignoring status
-    $cursor = undef;
-    if ($eval_stat eq '') {
-#     my($stat) = $db->db_sync();  # not really needed
-#     $stat==0 or warn "BDB N db_sync, status $stat: $BerkeleyDB::Error, $!.";
-    }
-  }
-  if ($interrupt ne '') { kill($interrupt,$$) }  # resignal
-  elsif ($eval_stat ne '')
-    { chomp($eval_stat); die "register_proc: BDB N $eval_stat\n" }
-}
-
-1;
-
-#
-package Amavis::DB;
-use strict;
-use re 'taint';
-
-BEGIN {
-  import Amavis::Conf qw($db_home $daemon_chroot_dir);
-  import Amavis::Util qw(untaint ll do_log);
-}
-
-use BerkeleyDB;
-
-BEGIN {
-  use Exporter ();
-  use vars qw(@ISA @EXPORT @EXPORT_OK %EXPORT_TAGS $VERSION);
-  $VERSION = '2.034';
-  @ISA = qw(Exporter);
-}
-
-# create new databases, then close them (called by the parent process)
-# (called only if $db_home is nonempty)
-sub init($) {
-  my($predelete) = @_;  # delete existing db files first?
-  my($name) = $db_home;
-  $name = "$daemon_chroot_dir $name"  if $daemon_chroot_dir ne '';
-  if ($predelete) {     # delete old database files; this includes cache.db
-                        # and cache-expiry.db of the former result cache,
-                        # which are no longer created
-    local(*DIR); my($f);
-    opendir(DIR,$db_home) or die "Can't open directory $name: $!";
-    while (defined($f = readdir(DIR))) {
-      next  if ($f eq '.' || $f eq '..') && -d _;
-      if ($f =~ /^(__db\.\d+|(cache-expiry|cache|snmp|nanny)\.db)\z/s) {
-        $f = untaint($f);
-        unlink("$db_home/$f") or die "Can't delete file $name/$f: $!";
-      }
-    }
-    closedir(DIR) or die "Can't close directory $name: $!";
-  }
-  my($env) = BerkeleyDB::Env->new(-Home=>$db_home, -Mode=>0640,
-    -Flags=> DB_CREATE | DB_INIT_CDB | DB_INIT_MPOOL);
-  defined $env or die "BDB bad db env. at $db_home: $BerkeleyDB::Error, $!.";
-  do_log(0, sprintf("Creating db in %s/; BerkeleyDB %s, libdb %s",
-                    $name, BerkeleyDB->VERSION, $BerkeleyDB::db_version));
-  my($dbs) = BerkeleyDB::Hash->new(
-    -Filename=>'snmp.db', -Flags=>DB_CREATE, -Env=>$env );
-  defined $dbs or die "BDB no dbS: $BerkeleyDB::Error, $!.";
-  my($dbn) = BerkeleyDB::Hash->new(
-    -Filename=>'nanny.db', -Flags=>DB_CREATE, -Env=>$env );
-  defined $dbn or die "BDB no dbN: $BerkeleyDB::Error, $!.";
-
-  Amavis::DB::SNMP::put_initial_snmp_data($dbs);
-  for my $db ($dbs, $dbn)
-    { $db->db_close==0 or die "BDB db_close: $BerkeleyDB::Error, $!." }
-}
-
-# open an existing databases environment (called by each child process)
-sub new {
-  my($class) = @_; my($env);
-  if (defined $db_home) {
-    $env = BerkeleyDB::Env->new(
-      -Home=>$db_home, -Mode=>0640, -Flags=> DB_INIT_CDB | DB_INIT_MPOOL);
-    defined $env or die "BDB bad db env. at $db_home: $BerkeleyDB::Error, $!.";
-  }
-  bless \$env, $class;
-}
-sub get_db_env { my($self) = shift; $$self }
-
-1;
-
-__DATA__
-#
 package Amavis::Lookup::SQLfield;
 use strict;
 use re 'taint';
@@ -12241,6 +11114,8 @@ sub store_dbh($$$) {
   my($self, $dbh, $select_clause) = @_;
   $self->{dbh} = $dbh;  # save DBI handle
   $self->{select_clause} = $select_clause;
+  # statements prepared on an earlier connection are of no use on this one
+  delete $self->{$_}  for grep { /^sth\d+\z/ } keys %$self;
   $self->clear_cache;   # let's start afresh just in case
   $self;
 }
@@ -12279,8 +11154,8 @@ sub clear_cache {
 # The domain part is always lowercased when constructing a key,
 # the localpart is lowercased unless $localpart_is_case_sensitive is true.
 #
-sub lookup_sql($$$;$) {
-  my($self, $addr,$get_all,$extra_args) = @_;
+sub lookup_sql($$$;$$) {
+  my($self, $addr,$get_all,$extra_args,$retrying) = @_;
   local ($1);
   my(@matchingkey,@result);
   if (!defined $extra_args &&
@@ -12371,9 +11246,15 @@ sub lookup_sql($$$;$) {
     do_log(-1, "lookup_sql: $DBI::err, $DBI::errstr");
     if (!$sth) {}
     elsif ($sth->err eq '2006' || $sth->errstr =~ /\bserver has gone away\b/ ||
-           $sth->err eq '2013' || $sth->errstr =~ /\bLost connection to\b/) {
+           $sth->err eq '2013' || $sth->errstr =~ /\bLost connection to\b/ ||
+           !eval { $self->{dbh}->ping }) {
+      # The connection is gone. This process keeps it from one message to
+      # the next, so a restart of the SQL server closes it under us; with
+      # PostgreSQL every lookup on it failed from then on. Connect again, and
+      # try the lookup once more on a new connection.
       do_log(-1,"NOTICE: Disconnected from SQL server");
-      $sql_connected = 0;  $self->{dbh}->disconnect;  $self->{dbh} = undef;
+      $sql_connected = 0;  eval { $self->{dbh}->disconnect };  $self->{dbh} = undef;
+      return $self->lookup_sql($addr, $get_all, $extra_args, 1)  if !$retrying;
     }
     die $err;
   }
@@ -13431,7 +12312,7 @@ sub process_smtp_request($$$$) {
       };
       /^HELP\z/ && do {
         $self->smtp_resp(1,"214 2.0.0 See Maia Mailguard home page at:\n".
-                           "https://github.com/einheit/maia_mailguard_1.05");
+                           "https://github.com/einheit/maia_mailguard");
         last;
       };
       /^AUTH\z/ && @{ca('auth_mech_avail')} && do {  # rfc2554
@@ -13636,7 +12517,21 @@ sub process_smtp_request($$$$) {
               $addr_unq = lc(unquote_rfc2821_local($addr));
           }
           my($recip_size_limit); my($mslm) = ca('message_size_limit_maps');
-          $recip_size_limit = lookup(0,$addr_unq, @$mslm)  if @$mslm;
+          # The limit can come from the SQL policy. When that lookup fails,
+          # as it does while the database is down, this recipient is refused
+          # for now: the error used to end the session without an answer.
+          my($lookup_ok) = eval {
+            $recip_size_limit = lookup(0,$addr_unq, @$mslm)  if @$mslm;
+            1;
+          };
+          if (!$lookup_ok) {
+            my($err) = $@; chomp($err);
+            die "timed out\n"  if $err eq "timed out";  # out of time, give up
+            do_log(-1, $self->{proto}." TEMPFAIL 'RCPT TO' <$addr>: lookup failed: $err");
+            $self->smtp_resp(0,"451 4.3.0 Recipient <$addr>: lookup failed, try again later",
+                             0, $cmd);
+            last;
+          }
           if ($recip_size_limit && $recip_size_limit < 65536)
             { $recip_size_limit = 65536 }  # rfc2821 requires at least 64k
           if ($recip_size_limit > $max_recip_size_limit)
