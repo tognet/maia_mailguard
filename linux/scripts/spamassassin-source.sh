@@ -28,8 +28,10 @@
 #    against the pin's SHA-256. MAIA_SPAMASSASSIN_URL names another place to
 #    get them from first (a mirror, or file:///folder/%s); the checksums are
 #    the pin's all the same.
-# 3. It builds the release, with the Perl modules the system's packages
-#    have: those stay the system's, and get its updates.
+# 3. It adds the pin's fix (PATCH), where the pin has one: a change of
+#    SpamAssassin's own that the release does not have yet. Then it builds
+#    the release, with the Perl modules the system's packages have: those
+#    stay the system's, and get its updates.
 # 4. Only then it removes the system's package. Its Perl modules are marked
 #    as installed by hand first, so that a later clean-up does not take them.
 #    Its settings stay where they are (/etc/spamassassin, or
@@ -45,7 +47,8 @@
 #    leaves /etc/maia/spamassassin-source, which says which release this is.
 #
 # On a host that has a release installed this way already, the same steps
-# install the pinned release over it when that is newer: there is no
+# install the pinned release over it when that is newer, or when it is the
+# same one with a fix that the release here was built without: there is no
 # package to remove then. An older pin leaves a newer release as it is.
 # The upgrade does both too, for a host that has Maia already
 # (upgrade/maia-upgrade.sh).
@@ -307,6 +310,36 @@ sa_second_package_out() {
   return 0
 }
 
+# sa_patch_add: the pin's fix is added to the release's source ($sa_src), if
+# the pin has one. (patch itself is not on every host: a small system of the
+# RHEL family has none.) Status 1, having said why, when it cannot be.
+sa_patch_add() {
+  _fix=$(sa_pin PATCH)
+  [ -n "$_fix" ] || return 0
+  _file=$(dirname "$sa_pin_file")/$_fix
+  if [ ! -f "$_file" ]; then
+    fail "$_file, the fix that files/spamassassin.pin names, is not there"
+    return 1
+  fi
+  if ! command -v patch >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y patch
+    else
+      dnf install -y patch
+    fi >"$sa_work/patch.log" 2>&1 </dev/null
+  fi
+  if ! command -v patch >/dev/null 2>&1; then
+    fail "patch is needed to add SpamAssassin's own fix to it, and could not be installed"
+    return 1
+  fi
+  if ! patch -d "$sa_src" -p1 -s -f -N -F 0 <"$_file" >"$sa_work/patch.log" 2>&1; then
+    fail "SpamAssassin's own fix, $_fix, does not fit SpamAssassin $sa_ver:"
+    head -n 5 "$sa_work/patch.log" | sed 's/^/  /'
+    return 1
+  fi
+  ok "SpamAssassin's own fix is added to it: $_fix"
+}
+
 # sa_source_prepare: the pinned release, downloaded, checked and built, in
 # $sa_work; nothing on the host has changed yet. Status 1, having said why,
 # when it could not be.
@@ -338,6 +371,11 @@ sa_source_prepare() {
   sa_src=$sa_work/Mail-SpamAssassin-$sa_ver
   if ! ( cd "$sa_work" && tar -xzf "$_file" ) || [ ! -f "$sa_src/Makefile.PL" ]; then
     fail "$_file could not be unpacked"
+    sa_done_with
+    return 1
+  fi
+  if ! sa_patch_add; then
+    fail "nothing of SpamAssassin has changed"
     sa_done_with
     return 1
   fi
@@ -436,6 +474,10 @@ sa_source_put() {
     echo "# package. The system's updates do not cover it: running a newer Maia"
     echo "# Mailguard's installer again installs the release that one has."
     echo "VERSION=$sa_ver"
+    if [ -n "$(sa_pin PATCH)" ]; then
+      echo "# SpamAssassin's own fix that was added to it"
+      echo "PATCH=$(sa_pin PATCH)"
+    fi
     echo "INSTALLED=$(date +%Y-%m-%d)"
     echo "# the system's packages that were removed for it, and spamd's unit if"
     echo "# that was set to start at boot: spamassassin-package-back.sh installs"
@@ -452,10 +494,10 @@ sa_source_install() {
   stage "Installing SpamAssassin $_ver from its own release"
 
   # here already, or a newer release is: the pin of an older source tree
-  # does not take a host back
+  # does not take a host back (sa_source_current, frontend/sa-pin.sh)
   _have=$(sa_perl_version | cut -d ' ' -f 1)
   if sa_source_here; then
-    if [ -x /usr/local/bin/spamassassin ] && ! sa_older "$_have" "$_ver"; then
+    if [ -x /usr/local/bin/spamassassin ] && sa_source_current; then
       if [ "$_have" = "$_ver" ]; then
         ok "SpamAssassin $_ver is installed from its own release already"
       else
@@ -464,7 +506,12 @@ sa_source_install() {
       sa_paths_set
       return 0
     fi
-    echo "SpamAssassin $_have, installed from its own release, moves to $_ver."
+    if [ "$_have" = "$_ver" ]; then
+      echo "SpamAssassin $_ver, installed from its own release, is built and installed again,"
+      echo "now with SpamAssassin's own fix for $(sa_pin PATCH_REASON)." | fold -s -w 76
+    else
+      echo "SpamAssassin $_have, installed from its own release, moves to $_ver."
+    fi
   else
     _others=$(sa_package_needed_by)
     if [ -n "$_others" ]; then

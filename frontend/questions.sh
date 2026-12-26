@@ -232,6 +232,8 @@ case " $parts " in
         _sav=$(sa_pin VERSION)
         _sap=$(sa_package_version)
         _saneed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
+        _safix=
+        [ -n "$(sa_pin PATCH)" ] && _safix=" The installer adds SpamAssassin's own fix for $(sa_pin PATCH_REASON)."
         if sa_source_here; then
             # a release installed this way is here already: it stays one,
             # and nothing is asked
@@ -241,14 +243,14 @@ case " $parts " in
             # the system's package has caught up with the pin
             sa=package
         elif [ -n "$_saneed" ]; then
-            ui_note "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON). This system's own package of it is ${_sap:-an earlier release}.
+            ui_note "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON).$_safix This system's own package of it is ${_sap:-an earlier release}.
 
 The installer would install $_sav itself in place of the package, but other packages installed here need the system's package: $_saneed. So SpamAssassin stays the system's package, which the system updates." || leave
             sa=package
         else
-            ui_yesno "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON). This system's own package of it is ${_sap:-an earlier release}.
+            ui_yesno "SpamAssassin" "SpamAssassin does Maia's spam scoring. Its current release is $_sav, which $(sa_pin REASON).$_safix This system's own package of it is ${_sap:-an earlier release}.
 
-The installer can install $_sav itself, from Apache's own download, in place of the system's package:
+The installer can install $_sav itself, from Apache's own download, in place of the system's package, and Maia recommends it:
 - It is built on this host and installed under /usr/local, with the Perl modules of the system's packages.
 - The system's package of SpamAssassin is removed. The system's updates no longer cover SpamAssassin.
 - A newer release comes with a newer Maia Mailguard: running its installer again installs it.
@@ -319,6 +321,9 @@ SpamAssassin: $(sa_pin VERSION), from its own release; the system's package of i
     elif sa_older "$sa_here" "$(sa_pin VERSION)"; then
         _saline="
 SpamAssassin: from its own release, as now; it moves from $sa_here to $(sa_pin VERSION)"
+    elif ! sa_source_current; then
+        _saline="
+SpamAssassin: $sa_here, from its own release, as now; it is installed again, with SpamAssassin's own fix for TxRep"
     else
         _saline="
 SpamAssassin: $sa_here, from its own release, as now"

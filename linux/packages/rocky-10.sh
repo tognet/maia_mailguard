@@ -17,7 +17,10 @@ install_scanner_packages() {
   yum install -y file
   yum install -y tar
   yum install -y perl-DBI 
-  yum install -y spamassassin
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place, under /usr/local: linux/scripts/spamassassin-source.sh)
+  perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null \
+    || yum install -y spamassassin
   yum install -y perl-Archive-Zip
   yum install -y perl-Convert-UUlib
   yum install -y perl-DBD-MySQL perl-DBD-Pg

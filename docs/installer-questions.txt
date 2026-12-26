@@ -59,8 +59,8 @@ On a host that has no Maia Mailguard
    again.
 
 5. SpamAssassin, on a system whose own package of it is behind (Debian 12
-   and 13, Ubuntu 24.04 and the RHEL 9 family, as files/spamassassin.pin
-   names them), for a host that gets it: whether the installer installs
+   and 13, Ubuntu 24.04 and the RHEL 9 and 10 families, as
+   files/spamassassin.pin names them), for a host that gets it: whether the installer installs
    SpamAssassin's current release itself, from Apache's own download, in
    place of the system's package. The answer offered is yes. See
    spamassassin-source.txt.
