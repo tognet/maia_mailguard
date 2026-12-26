@@ -114,6 +114,12 @@ How
                install with questions offers to. The same line asks an
                unattended upgrade for it. See spamassassin-source.txt.
 
+   SA_CHANNELS  rules for SpamAssassin from channels that others publish,
+               with a space between: kam for the KAM rules, or a publisher's
+               channel file by its full path. For a new install; on a host
+               that has Maia, ./install --sa-add-channel=kam adds them. See
+               sa-channels.txt.
+
    TXREP       repair, for an unattended upgrade: where SpamAssassin's record
                of senders (TxRep) is kept in SQL and is not right, it is set
                right. Without the line the upgrade only says so. See

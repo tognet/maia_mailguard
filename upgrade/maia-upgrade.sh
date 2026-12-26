@@ -1871,6 +1871,15 @@ if [ "$has_scripts" = 1 ]; then
     done
     config "$cfg_tpl/maia.conf.tmpl" "$conf_dir/maia.conf"
 fi
+# The channels of rules that were added here (frontend/sa-channels.sh): what
+# updates them, and the files of those this version knows, whose keys may
+# have changed
+if [ -f /usr/local/sbin/maia-sa-update ]; then
+    program files/maia-sa-update /usr/local/sbin/maia-sa-update
+    for f in files/sa-channels/*.conf; do
+        [ -f "$sa_dir/maia-channels/$(basename "$f")" ] && program "$f" "$sa_dir/maia-channels/$(basename "$f")"
+    done
+fi
 
 if [ "$has_web" = 1 ]; then
     stage "Upgrading the web interface"
@@ -2082,6 +2091,15 @@ filter_left() {
     echo "Where this host has the web interface alone, take the filter out (the web"
     echo "interface sends its own mail through 127.0.0.1:10025, which is not filtered):"
     echo "  ${pf_sbin:+$pf_sbin/}postconf -X content_filter && ${pf_sbin:+$pf_sbin/}postfix reload"
+}
+# channels_left: a host that scans mail and has no channel of rules added
+# (frontend/sa-channels.sh): that there is an option for it
+channels_left() {
+    [ "$has_scanner" = 1 ] || return 0
+    ls "$sa_dir"/maia-channels/*.conf >/dev/null 2>&1 && return 0
+    echo
+    echo "SpamAssassin can have the KAM rules too: ./install --sa-add-channel=kam (see"
+    echo "docs/sa-channels.txt)."
 }
 # txr_left: TxRep, kept in SQL here, is not right, and was not set right
 txr_left() {
@@ -2336,6 +2354,7 @@ if [ "$backup_made" = 0 ]; then
     sa_left
     txr_left
     cron_left
+    channels_left
     if [ -s "$tmp/pending" ]; then
         echo
         warn "These are still waiting for their .pkgnew to be merged in:"
@@ -2402,6 +2421,7 @@ exchange_left
 netbsd_postfix_left
 sa_left
 cron_left
+channels_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
 [ "$enable_change" = disable ] && echo "maiad is no longer set to start at boot."
 if [ "$from_package" = 1 ]; then

@@ -332,6 +332,12 @@ package) _saline="
 SpamAssassin: the system's package" ;;
 *) _saline= ;;
 esac
+# (the option --sa-add-channel: frontend/sa-channels.sh)
+case " $parts " in
+*" scan "* | *" cron "*)
+    [ -n "${MAIA_SA_CHANNELS:-}" ] && _saline="$_saline
+More rules for SpamAssassin:$MAIA_SA_CHANNELS" ;;
+esac
 summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more host for a Maia Mailguard that works already." )
 
 On this host: $(part_words)

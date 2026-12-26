@@ -88,6 +88,11 @@ alone.
 load-sa-rules.pl, half an hour later, loads the rules into Maia's
 database.
 
+Where a channel of rules that others publish was added (./install
+--sa-add-channel=kam, say), the line runs /usr/local/sbin/maia-sa-update in
+place of sa-update: it updates SpamAssassin's own rules and the channels'.
+See sa-channels.txt.
+
 A crontab that runs Maia's scripts already (root's: sa-update) is left as
 the installer finds it. Where a Linux system has no cron (Arch, a container
 image), the installer installs it (cron, or cronie) and sets it to run.

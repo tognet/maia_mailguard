@@ -15,9 +15,13 @@
 #   --unattended    MAIA_INSTALL_UNATTENDED=1
 #   --verbose       MAIA_INSTALL_VERBOSE=1
 #   --rescue        MAIA_INSTALL_RESCUE=1
+#   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
+#                   space between), on a host that has no Maia yet
 #
 # An option that is something to do instead of installing is in opt_do:
-# help, which (-n), show-roles or cron; else opt_do is install.
+# help, which (-n), show-roles, cron or sa-channels; else opt_do is install.
+# (sa-channels, on a host that has no Maia: options_do makes it install, with
+# the channels as a setting.)
 
 # options_usage: the one line for an option that cannot be used
 options_usage() {
@@ -53,12 +57,24 @@ answered with yes.
                   no more (below)
   --rescue        start over, on a host whose Maia Mailguard is past
                   upgrading (below)
+  --sa-add-channel=NAME     more rules for SpamAssassin, KAM's for one:
+  --sa-remove-channel=NAME  kam (below)
 
 --cron puts Maia's maintenance jobs in the crontab of Maia's account, and
 sa-update in root's. It shows the jobs first, and asks. ONE host of a
 Maia Mailguard runs them, as a rule the one with the web interface: on
 two hosts, every user gets each quarantine digest and reminder twice.
 See docs/cronjob.txt.
+
+--sa-add-channel=NAME adds more rules to SpamAssassin, from a channel that
+others publish, and updates them each night:
+
+  kam             the KAM rules (kam.sa-channels.mcgrail.com)
+  /path/FILE      any other publisher's channel file, by its full path
+
+On a host that has Maia it does that and stops. On a new one, Maia is
+installed with the rules. --sa-remove-channel=NAME takes them out again.
+See docs/sa-channels.txt.
 
 --rescue is for a host whose Maia Mailguard, or the mail setup around
 it, is past upgrading:
@@ -89,7 +105,7 @@ HELP
 # options_read ARGS: 0 when every option could be used; 2, having said
 # which could not, otherwise
 options_read() {
-    opt_do=install
+    opt_do=install opt_channels_add= opt_channels_remove=
     _help=0 _which=0 _roles=0 _cron=0
     for _o in "$@"; do
         case "$_o" in
@@ -116,6 +132,21 @@ options_read() {
         --show-roles | --showroles) _roles=1 ;;
         --cron) _cron=1 ;;
         --rescue) MAIA_INSTALL_RESCUE=1; export MAIA_INSTALL_RESCUE ;;
+        --sa-add-channel=*)
+            _ch=${_o#--sa-add-channel=}
+            case "$_ch" in
+            *[[:space:]]* | '') _chf= ;;
+            */*) _chf=$_ch ;;
+            *) _chf=files/sa-channels/$_ch.conf ;;
+            esac
+            if [ -z "$_chf" ] || [ ! -f "$_chf" ]; then
+                echo "--sa-add-channel takes $(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//; s/ /, /g'), or a publisher's channel file by its full path: not '$_ch'" >&2
+                options_usage
+                return 2
+            fi
+            opt_channels_add="$opt_channels_add $_ch"
+            ;;
+        --sa-remove-channel=?*) opt_channels_remove="$opt_channels_remove ${_o#--sa-remove-channel=}" ;;
         *)
             echo "unknown option: $_o" >&2
             options_usage
@@ -128,12 +159,15 @@ options_read() {
     elif [ "$_which" = 1 ]; then opt_do=which
     elif [ "$_roles" = 1 ]; then opt_do=show-roles
     elif [ "$_cron" = 1 ]; then opt_do=cron
+    elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
     fi
     return 0
 }
 
-# options_do: for show-roles and cron, which need no installer: done, and
-# its status is theirs. (help and which are the caller's to do.)
+# options_do: for show-roles, cron and sa-channels, which need no installer:
+# done, and its status is theirs. (help and which are the caller's to do.)
+# sa-channels on a host that has no Maia, or with --rescue, is an install
+# with the channels: opt_do is install then, and the caller goes on.
 options_do() {
     case "$opt_do" in
     show-roles)
@@ -146,5 +180,22 @@ options_do() {
         fi
         ;;
     cron) sh ./upgrade/maia-upgrade.sh --cron ;;
+    sa-channels)
+        if [ "${MAIA_INSTALL_RESCUE:-0}" != 1 ] && sh ./upgrade/maia-upgrade.sh --installed; then
+            _chs=0
+            # shellcheck disable=SC2086
+            if [ -n "$opt_channels_remove" ]; then sh ./frontend/sa-channels.sh remove $opt_channels_remove || _chs=$?; fi
+            # shellcheck disable=SC2086
+            if [ -n "$opt_channels_add" ]; then sh ./frontend/sa-channels.sh add $opt_channels_add || _chs=$?; fi
+            return "$_chs"
+        fi
+        if [ -z "$opt_channels_add" ]; then
+            echo "No Maia Mailguard was found on this host: there is no channel to remove." >&2
+            return 1
+        fi
+        MAIA_SA_CHANNELS=$opt_channels_add
+        export MAIA_SA_CHANNELS
+        opt_do=install
+        ;;
     esac
 }
