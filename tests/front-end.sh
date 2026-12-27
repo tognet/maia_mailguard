@@ -1067,7 +1067,7 @@ elif ( . ./frontend/sa-pin.sh; sa_package_ahead "$(sa_package_version)" ); then
 else
     # (yes as it comes)
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
-    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned?" \
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned-$_tag?" \
         && shown "SpamAssassin: $pinned-$_tag, patched ($fixes fixes); it replaces the" && shown "no longer cover SpamAssassin" \
         && shown "Maia recommends it" \
         && ok "the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
