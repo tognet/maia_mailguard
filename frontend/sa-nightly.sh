@@ -24,8 +24,8 @@
 sa_nightly_root=${MAIA_NIGHTLY_ROOT:-}
 
 # sa_names_update FILE [always]: the program that updates the rules, as this
-# file names it outside its comments, where that program is there (always:
-# also where it is not): sa-update, Maia's maia-sa-update, or what
+# file names it outside its comments, where that program is there and not
+# switched off (always: also where it is not): sa-update, Maia's maia-sa-update, or what
 # Debian's and Fedora's packages run it by
 sa_names_update() {
   sed -e '/^[[:space:]]*#/d' "$1" 2>/dev/null \
@@ -34,7 +34,7 @@ sa_names_update() {
         if [ "${2:-}" = always ]; then
           echo "$_w"
         elif [ "${_w#/}" != "$_w" ]; then
-          if [ -f "$sa_nightly_root$_w" ]; then echo "$_w"; fi
+          if [ -f "$sa_nightly_root$_w" ] && ! sa_nightly_off "$sa_nightly_root$_w"; then echo "$_w"; fi
         elif PATH=${cron_path:-/usr/local/bin:/usr/bin}:$PATH command -v "$_w" >/dev/null 2>&1; then
           echo "$_w"
         fi
@@ -54,15 +54,21 @@ sa_nightly_one() {
   if echo "$_prog" | grep -q maia-sa-update; then echo "maia $2"; else echo "own $2"; fi
 }
 
-# sa_nightly_off FILE: a daily script that is there, and switched off:
-# Debian's, which does nothing without CRON=1 (its timer does the work), and
-# that of FreeBSD's sa-utils, with daily_sa_enable="NO"
+# sa_nightly_off FILE: a job's script that is there, and does nothing here:
+# Debian's, which does nothing without CRON=1 (its timer does the work); that
+# of FreeBSD's sa-utils, with daily_sa_enable="NO"; and that of Fedora and the
+# RHEL family, which their sa-update.timer runs. That timer is on as it comes,
+# but the script looks for mimedefang, spamd, amavisd or spampd, and leaves
+# the rules alone where it finds none of them: it does not know maiad. With
+# SAUPDATE=yes it does not look.
 sa_nightly_off() {
   if grep -q '^CRON=0' "$1" 2>/dev/null; then
     ! grep -q '^[[:space:]]*CRON=["'\'']\{0,1\}1' "$sa_nightly_root/etc/default/spamassassin" 2>/dev/null
   elif grep -q 'daily_sa_enable' "$1" 2>/dev/null; then
     cat "$sa_nightly_root/etc/periodic.conf" "$sa_nightly_root/etc/periodic.conf.local" 2>/dev/null \
       | grep '^[[:space:]]*daily_sa_enable=' | tail -n 1 | grep -q -i '=["'\'']\{0,1\}no'
+  elif grep -q '^[^#]*SAUPDATE' "$1" 2>/dev/null; then
+    ! grep -q '^[[:space:]]*SAUPDATE=["'\'']\{0,1\}yes' "$sa_nightly_root/etc/sysconfig/sa-update" 2>/dev/null
   else
     return 1
   fi
@@ -102,7 +108,8 @@ sa_nightly() {
     [ -n "$_un" ] || _un=${_tm%.timer}.service
     systemctl cat "$_un" 2>/dev/null </dev/null | sed -n 's/^ExecStart[A-Za-z]*=[-@:+!]*//p' >"$_nt/unit"
     for _ex in $(awk '{ print $1 }' "$_nt/unit"); do
-      if [ -f "$sa_nightly_root$_ex" ] && head -n 1 "$sa_nightly_root$_ex" 2>/dev/null | LC_ALL=C grep -q '^#!'; then
+      if [ -f "$sa_nightly_root$_ex" ] && head -n 1 "$sa_nightly_root$_ex" 2>/dev/null | LC_ALL=C grep -q '^#!' \
+          && ! sa_nightly_off "$sa_nightly_root$_ex"; then
         cat "$sa_nightly_root$_ex" >>"$_nt/unit"
       fi
     done

@@ -1276,9 +1276,9 @@ if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
                 echo "New rules come out on most days. They are fetched here by $_by, which"
                 echo "goes with the system's package of SpamAssassin."
             else
-                echo "New rules come out on most days, and nothing on this host fetches them: there"
-                echo "is no job for that in root's crontab or cron's other files, among the daily"
-                echo "scripts, or as a timer."
+                echo "New rules come out on most days, and nothing on this host fetches them: no"
+                echo "job that does it is on, in root's crontab or cron's other files, among the"
+                echo "daily scripts, or as a timer."
             fi
             echo "Each host that scans mail needs its own: this is not one of the maintenance"
             echo "jobs, which one host only runs. maiad is restarted when there are new rules."

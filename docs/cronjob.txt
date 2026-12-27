@@ -23,6 +23,10 @@ up (cron_install, in installer-lib.sh), by the parts a host has
   goes with that package when Maia's takes its place. It knows root's
   crontab, cron's other files, the daily scripts, periodic's on FreeBSD
   (the package sa-utils), and systemd's timers. Unattended, it only warns.
+  (Fedora and the RHEL family have sa-update.timer, which is on, and still
+  does not count: its script updates the rules only where it finds mimedefang,
+  spamd, amavisd or spampd, and it does not know maiad. It does count with
+  SAUPDATE=yes in /etc/sysconfig/sa-update.)
   To add it by itself, from the source tree, as root:
 
      sh frontend/sa-nightly.sh

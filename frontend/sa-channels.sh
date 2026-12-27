@@ -192,7 +192,7 @@ sa_channels_nightly() {
       echo "SpamAssassin's own rules are updated here by $_by,"
       echo "which does not fetch a channel's. maia-sa-update fetches both."
     else
-      echo "Nothing on this host fetches new rules yet: there is no job for that in root's"
+      echo "Nothing on this host fetches new rules yet: no job that does it is on, in root's"
       echo "crontab or cron's other files, among the daily scripts, or as a timer."
     fi
     if ! sa_nightly_ask; then
