@@ -10,9 +10,9 @@ Dovecot checks too, or - where there is none. (Dovecot takes a password without 
 itself, by any of its addresses, and from no other: that is not tried
 here, but its setting is, by tests/mailboxes-test.sh.)
 
-Each check prints "ok   - ..." or "FAIL - ...". Port 587 is tested last
-with a message to USER@DOMAIN, Subject "Maia submission test", which the
-caller looks for in the mailbox. Exit status: the number of failed checks.
+Each check prints "ok   - ..." or "FAIL - ...". Ports 465 and 587 are tested last
+with a message each to USER@DOMAIN, Subjects "Maia submissions test" and "Maia
+submission test", which the caller looks for in the mailbox. Exit status: the number of failed checks.
 """
 import http.client
 import imaplib
@@ -62,6 +62,36 @@ def unknown_refused():
     s.quit()
     if code // 100 != 5:
         return "RCPT TO:<no-such-account@%s>: %d %s" % (domain, code, msg.decode(errors="replace"))
+
+
+# port 465: TLS from the start
+def submissions_sends():
+    s = smtplib.SMTP_SSL("127.0.0.1", 465, context=ctx, timeout=60)
+    s.login(user, password)
+    s.sendmail(mailbox, [mailbox], "From: %s\r\nTo: %s\r\nSubject: Maia submissions test\r\n\r\n"
+               "Sent through port 465, logged in.\r\n" % (mailbox, mailbox))
+    s.quit()
+
+
+def submissions_needs_login():
+    s = smtplib.SMTP_SSL("127.0.0.1", 465, context=ctx, timeout=60)
+    s.ehlo()
+    s.mail(mailbox)
+    code, msg = s.rcpt("someone@example.org")
+    s.quit()
+    if code // 100 == 2:
+        return "RCPT TO:<someone@example.org> without a login: %d %s" % (code, msg.decode(errors="replace"))
+
+
+def submissions_wrong_password():
+    s = smtplib.SMTP_SSL("127.0.0.1", 465, context=ctx, timeout=60)
+    try:
+        s.login(user, password + "-wrong")
+    except smtplib.SMTPAuthenticationError:
+        s.quit()
+        return None
+    s.quit()
+    return "a wrong password logged in"
 
 
 def submission_needs_tls():
@@ -215,5 +245,8 @@ check("port 587: the address, %s, logs in" % mailbox, submission_full_address)
 check("IMAP refuses %s@not-maia.example: no domain but %s is dropped" % (user, domain), other_domain_refused)
 if web_url != "-":
     check("Maia's web interface: %s logs in with the mailbox's password" % mailbox, web_login)
+check("port 465 takes no mail for elsewhere without a login", submissions_needs_login)
+check("port 465 refuses a wrong password", submissions_wrong_password)
+check("port 465, logged in as %s: a message to %s is taken" % (user, mailbox), submissions_sends)
 check("port 587, logged in as %s: a message to %s is taken" % (user, mailbox), submission_sends)
 sys.exit(failures)

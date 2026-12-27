@@ -61,12 +61,12 @@ after)
     # the ports, and the firewall
     ports=
     has scan && ports="25"
-    has web && ports="$ports 80"
-    if has scan && grep -q '^DELIVERY=local' installer.tmpl; then ports="$ports 587 143 993 110 995"; fi
+    has web && ports="$ports 80 443"
+    if has scan && grep -q '^DELIVERY=local' installer.tmpl; then ports="$ports 587 465 143 993 110 995"; fi
     if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
         grep -q 'on this host lets in what Maia needs: ports' "$log" && ok "the installer says that the firewall lets the ports in" || fail "the installer does not say that the firewall lets the ports in"
         for p in $ports; do
-            case "$p" in 25) s=smtp ;; 80) s=http ;; 587) s=smtp-submission ;; 143) s=imap ;; 993) s=imaps ;; 110) s=pop3 ;; 995) s=pop3s ;; esac
+            case "$p" in 25) s=smtp ;; 80) s=http ;; 443) s=https ;; 465) s=smtps ;; 587) s=smtp-submission ;; 143) s=imap ;; 993) s=imaps ;; 110) s=pop3 ;; 995) s=pop3s ;; esac
             if firewall-cmd -q --query-service="$s" && firewall-cmd -q --permanent --query-service="$s"; then ok "firewalld lets $s in, now and after a reboot"; else fail "firewalld does not let $s in: $(firewall-cmd --list-services)"; fi
         done
     elif [ -n "$ports" ]; then

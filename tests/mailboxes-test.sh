@@ -52,6 +52,11 @@ if grep -q '^submission[[:space:]]' "$(postconf -h config_directory)/master.cf";
 else
     fail "master.cf has no submission service"
 fi
+if grep -q '^465[[:space:]]' "$(postconf -h config_directory)/master.cf"; then
+    ok "and the one on port 465, with TLS from the start"
+else
+    fail "master.cf has no service on port 465"
+fi
 got=$(postfix check 2>&1)
 if [ -z "$got" ]; then ok "postfix check has nothing to say"; else fail "postfix check: $got"; fi
 
@@ -84,18 +89,19 @@ esac || fail "tester's password could not be set"
 "$python" tests/mail-logins.py "$domain" tester "$password" "$web_url"
 failures=$((failures + $?))
 
-# the message sent through port 587, in the mailbox
+# the messages sent through ports 465 and 587, in the mailbox
 home=$(getent passwd tester 2>/dev/null | cut -d: -f6)
 [ -n "$home" ] || home=$(grep '^tester:' /etc/passwd | cut -d: -f6)
 n=0
 while [ "$n" -lt 120 ]; do
-    grep -l -s '^Subject: Maia submission test' "$home"/Maildir/new/* "$home"/Maildir/cur/* >/dev/null 2>&1 && break
+    grep -l -s '^Subject: Maia submission test' "$home"/Maildir/new/* "$home"/Maildir/cur/* >/dev/null 2>&1 \
+        && grep -l -s '^Subject: Maia submissions test' "$home"/Maildir/new/* "$home"/Maildir/cur/* >/dev/null 2>&1 && break
     sleep 1
     n=$((n + 1))
 done
 if [ "$n" -lt 120 ]; then
-    ok "the message sent through port 587 is in $home/Maildir"
+    ok "the messages sent through ports 587 and 465 are in $home/Maildir"
 else
-    fail "the message sent through port 587 is not in $home/Maildir"
+    fail "the messages sent through ports 587 and 465 are not in $home/Maildir: $(grep -h -s '^Subject:' "$home"/Maildir/new/* "$home"/Maildir/cur/* | tr '\n' ' ')"
 fi
 exit "$failures"

@@ -61,6 +61,9 @@ cat >>/tmp/own-master.cf <<'OWN'
 submission inet n       -       n       -       -       smtpd
   -o syslog_name=postfix/own-submission
   -o smtpd_tls_security_level=encrypt
+465        inet n       -       n       -       -       smtpd
+  -o syslog_name=postfix/own-submissions
+  -o smtpd_tls_wrappermode=yes
 OWN
 cat /tmp/own-master.cf >"$mcf"
 found=$(mail_setup_found "$pc")
@@ -81,7 +84,7 @@ case "$($pc -h mailbox_command)" in
 "$procmail "*) ok "its delivery through procmail is kept" ;;
 *) fail "its delivery: mailbox_command = $($pc -h mailbox_command)" ;;
 esac
-grep -q '^submission inet' "$mcf" && grep -q 'own-submission' "$mcf" && ! grep -q '^# begin maia submission' "$mcf" \
+grep -q '^submission inet' "$mcf" && grep -q 'own-submission$' "$mcf" && [ "$(grep -c '^465 ' "$mcf")" = 1 ] && ! grep -q '^# begin maia submission' "$mcf" \
   && ok "its submission service is kept, and Maia's is not added" || fail "master.cf's submission services were changed"
 
 # 2. moved aside, with MAIL_SETUP=replace
@@ -98,7 +101,7 @@ saved=$(grep -l "this host's own Dovecot configuration" "$dv"-save-* 2>/dev/null
   || fail "Postfix's certificate: $($pc -h smtpd_tls_cert_file)"
 [ -z "$($pc -h mailbox_command)" ] && [ "$($pc -h home_mailbox)" = Maildir/ ] \
   && ok "Postfix delivers to ~/Maildir" || fail "Postfix's delivery: mailbox_command = $($pc -h mailbox_command)"
-grep -q '^#submission inet' "$mcf" && grep -q '^#.*own-submission' "$mcf" && grep -q '^# begin maia submission' "$mcf" \
+grep -q '^#submission inet' "$mcf" && grep -q '^#465 ' "$mcf" && [ "$(grep -c '^465 ' "$mcf")" = 1 ] && grep -q '^#.*own-submission' "$mcf" && grep -q '^# begin maia submission' "$mcf" \
   && ok "its submission service is commented out, and Maia's added" || fail "master.cf's submission services are not as they should be"
 saved=$(grep -l 'own-submission' "$mcf"-save-* 2>/dev/null | head -n 1)
 [ -n "$saved" ] && ok "master.cf as it was is kept beside it: $saved" || fail "master.cf as it was is not kept beside it"
