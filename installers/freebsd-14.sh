@@ -331,9 +331,10 @@ fi
 [ "$DB_INST" -eq 1 ] && ITEMS="$ITEMS
 mysql_enable"
 
+# (also where rc.conf has said no to one, or has its line as a comment)
 for item in $ITEMS
 do
-    grep $item $TGT || echo "$item=yes" >> $TGT
+    sysrc -f $TGT "$item=YES"
 done
 
 stage "Setting up Postfix"
@@ -389,11 +390,7 @@ clamd_socket_folder /usr/local/etc/clamd.conf
 fi
 for i in apache24 php_fpm postfix maiad clamav_clamd clamav_freshclam mysql-server
 do
-    case "$i" in
-    mysql-server) rcvar=mysql_enable ;;
-    *)            rcvar=${i}_enable ;;
-    esac
-    grep -q -i "^${rcvar}=\"*yes" /etc/rc.conf || continue
+    service $i enabled 2>/dev/null || continue
     if service $i status >/dev/null 2>&1; then
         service $i restart
     else
@@ -402,7 +399,7 @@ do
 done
 # clamd: said plainly when it did not start, with what to do
 sleep 2
-if grep -q -i '^clamav_clamd_enable="*yes' /etc/rc.conf && ! service clamav_clamd status >/dev/null 2>&1; then
+if service clamav_clamd enabled 2>/dev/null && ! service clamav_clamd status >/dev/null 2>&1; then
     warn "clamd did not start. Until it does, maiad scans for viruses with clamscan"
     warn "alone, which is much slower."
     if ls /var/db/clamav/main.c[vl]d >/dev/null 2>&1; then
@@ -451,9 +448,13 @@ cron_summary
 echo
 echo    "A good sanity check now is configtest.pl, for what maiad and the scripts need:"
 echo    "  /usr/local/share/maia-mailguard/scripts/configtest.pl"
-echo    "and, once the web server answers (the firewall may have to let http in),"
+echo    "and, once the web server answers,"
 echo    "admin/configtest.php, for what the web interface needs:"
 echo    "  http://$host/maia/admin/configtest.php"
+
+# the ports that have to be open (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary
 
 # Last, and on its own: how to become the web interface's administrator.
 # With mailboxes on this host, the web interface takes their logins
@@ -473,4 +474,6 @@ fi
 echo
 else
 next_steps_subset "/usr/local/share/maia-mailguard/scripts/configtest.pl"
+. ./frontend/firewall.sh
+firewall_summary
 fi

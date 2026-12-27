@@ -382,3 +382,8 @@ cron_summary
 else
 next_steps_subset "su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 fi
+
+# last, so that it is not missed: the ports that have to be open
+# (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary

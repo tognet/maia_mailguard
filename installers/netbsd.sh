@@ -482,3 +482,8 @@ echo "own postconf, postqueue and postfix first, in /usr/sbin, which work on"
 echo "/etc/postfix, not in use: run pkgsrc's by their path, such as"
 echo "  /usr/pkg/sbin/postconf, /usr/pkg/sbin/postqueue -p, /usr/pkg/sbin/postfix reload"
 echo "(docs/README-netbsd.txt)."
+
+# last, so that it is not missed: the ports that have to be open
+# (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary

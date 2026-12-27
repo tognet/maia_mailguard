@@ -641,6 +641,85 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
     [ "$ck_cron" = 1 ] || ck_note "Maia's maintenance jobs are not this host's: one host alone runs them"
 fi
 
+# ------------------------------------- what is to run after a reboot, too
+
+# ck_runs SERVICE, ck_boots SERVICE: it runs; and it is set to start at boot
+# (on Linux, or something that is does start it: a socket, another service)
+ck_runs() {
+    case "$OS" in
+    freebsd) service "$1" onestatus ;;
+    openbsd) rcctl check "$1" ;;
+    netbsd) [ -x "/etc/rc.d/$1" ] && "/etc/rc.d/$1" onestatus ;;
+    *) systemctl -q is-active "$1.service" ;;
+    esac >/dev/null 2>&1 </dev/null
+}
+ck_boots() {
+    case "$OS" in
+    freebsd) service "$1" enabled ;;
+    openbsd) rcctl ls on | grep -q -x -e "$1" ;;
+    netbsd) ( . /etc/rc.subr; load_rc_config "$1"; checkyesno "$1" ) ;;
+    *) systemctl -q is-enabled "$1.service" || systemctl show -p WantedBy -p RequiredBy -p TriggeredBy "$1.service" | grep -q '=.' ;;
+    esac >/dev/null 2>&1 </dev/null
+}
+# ck_turn_on SERVICE: how it is set to start at boot, and started
+ck_turn_on() {
+    case "$OS" in
+    freebsd) echo "sysrc $( [ "$1" = mysql-server ] && echo mysql || echo "$1" | tr - _ )_enable=YES, and service $1 start" ;;
+    openbsd) echo "rcctl enable $1, and rcctl start $1" ;;
+    netbsd) echo "$1=YES in /etc/rc.conf, and /etc/rc.d/$1 start" ;;
+    *) echo "systemctl enable --now $1" ;;
+    esac
+}
+: >"$tmp/ck-services"
+[ "$role_mx" = 0 ] || echo postfix >>"$tmp/ck-services"
+[ "$ck_scan" = 0 ] || printf '%s\n' clamav-daemon clamd@scan clamd clamav_clamd >>"$tmp/ck-services"
+[ "$ck_web" = 0 ] || { web_servers | cut -d '|' -f 1; printf '%s\n' php-fpm php_fpm php83_fpm php_fpm83; } >>"$tmp/ck-services"
+if grep -q ' on localhost ' "$tmp/ck-where"; then
+    printf '%s\n' mariadb mysql mysqld mysql-server postgresql pgsql >>"$tmp/ck-services"
+fi
+[ $((ck_scan + ck_cron)) = 0 ] || printf '%s\n' cron crond cronie >>"$tmp/ck-services"
+echo dovecot >>"$tmp/ck-services"
+# (one can have two names: Debian's MariaDB answers to mysql, too)
+: >"$tmp/ck-up"
+while IFS= read -r _s <&4; do
+    ck_runs "$_s" || continue
+    [ "$OS" != linux ] || _s=$(systemctl show -p Id "$_s.service" 2>/dev/null | sed -n 's/^Id=\(.*\)\.service$/\1/p')
+    [ -z "$_s" ] || grep -q -x -F -e "$_s" "$tmp/ck-up" || echo "$_s" >>"$tmp/ck-up"
+done 4<"$tmp/ck-services"
+if [ -s "$tmp/ck-up" ] || [ "$ck_scan" = 1 ]; then
+    ck_head Services "What is to run after the next boot, too"
+    : >"$tmp/ck-boots"
+    while IFS= read -r _s <&4; do
+        if ck_boots "$_s"; then
+            echo "$_s" >>"$tmp/ck-boots"
+        else
+            ck_warn "$_s runs, and is not set to start at boot: after the next one it does not" "$(ck_turn_on "$_s")"
+        fi
+    done 4<"$tmp/ck-up"
+    [ ! -s "$tmp/ck-boots" ] || ck_ok "set to start at boot: $(awk '{ s = s (NR == 1 ? "" : ", ") $0 } END { print s }' "$tmp/ck-boots")"
+    # what fetches ClamAV's signatures: its own service, or a job
+    if [ "$ck_scan" = 1 ]; then
+        _fr=
+        for _s in clamav-freshclam clamav_freshclam freshclam freshclamd; do ck_runs "$_s" && _fr=$_s; done
+        if [ -n "$_fr" ]; then
+            if ck_boots "$_fr"; then ck_ok "ClamAV's signatures are kept up to date by $_fr"
+            else ck_warn "$_fr, which keeps ClamAV's signatures up to date, is not set to start at boot" "$(ck_turn_on "$_fr")"; fi
+        else
+            _by=
+            job_files >"$tmp/job-files"
+            while IFS='|' read -r _where _f; do
+                if [ -z "$_by" ] && grep -v '^[[:space:]]*#' "$_f" 2>/dev/null | grep -q freshclam; then _by=$_where; fi
+            done <"$tmp/job-files"
+            if [ -n "$_by" ]; then
+                ck_ok "ClamAV's signatures are fetched by a job: $_by"
+            elif command -v freshclam >/dev/null 2>&1; then
+                case "$OS" in freebsd) _s=clamav_freshclam ;; openbsd) _s=freshclam ;; netbsd) _s=freshclamd ;; *) _s=clamav-freshclam ;; esac
+                ck_warn "nothing keeps ClamAV's signatures up to date: $_s does not run, and no job runs freshclam" "$(ck_turn_on "$_s")"
+            fi
+        fi
+    fi
+fi
+
 # ----------------------------------------------- the mail's way through
 
 # ck_greets WHAT HOST PORT DO: something greets there as a mail server does
@@ -834,6 +913,41 @@ if [ "$ck_web" = 1 ]; then
         [ -d "$web_dir/themes/$_t/compiled" ] || [ ! -d "php/themes/$_t" ] || echo "themes/$_t/compiled"
     done >"$tmp/ck-compiled"
     [ ! -s "$tmp/ck-compiled" ] || ck_bad "folders that PHP writes to are missing: $(ck_names "$tmp/ck-compiled")" "./install makes them"
+fi
+
+# --------------------------------------------------------- the firewall
+
+. ./frontend/firewall.sh
+fw_ports "$role_mx" "$ck_web" "$( [ "$role_mx$_imap" = 11 ] && echo 1 || echo 0 )" >"$tmp/ck-ports"
+if [ -s "$tmp/ck-ports" ]; then
+    ck_head Firewall "The firewall"
+    _fw=$(fw_what)
+    : >"$tmp/ck-in"; : >"$tmp/ck-out"
+    case "$_fw" in
+    firewalld | firewalld-boot | ufw)
+        while IFS='|' read -r _p _s _w <&4; do
+            # (the web interface with TLS alone is as good)
+            if fw_lets "$_fw" "$_p" "$_s" || { [ "$_p" = 80 ] && fw_lets "$_fw" 443 https; }; then
+                echo "$_p|$_s|$_w" >>"$tmp/ck-in"
+            else
+                echo "$_p|$_s|$_w" >>"$tmp/ck-out"
+            fi
+        done 4<"$tmp/ck-ports"
+        ;;
+    esac
+    _name=${_fw%-boot}
+    if [ -s "$tmp/ck-out" ]; then
+        _now="does not let these ports in, as far as its rules by name and number say"
+        [ "$_fw" != firewalld-boot ] || _now="is off now, starts with the next boot, and does not let these ports in then"
+        ck_warn "$_name $_now: $(awk -F'|' '{ s = s (NR == 1 ? "" : ", ") $1 " (" $3 ")" } END { print s }' "$tmp/ck-out")" \
+            "$(fw_how "$_fw" "$tmp/ck-out" | awk '{ s = s (NR == 1 ? "" : "; ") $0 } END { print s }')"
+    fi
+    [ ! -s "$tmp/ck-in" ] || ck_ok "$_name lets in: ports $(fw_list 1 ", " <"$tmp/ck-in")"
+    case "$_fw" in
+    firewalld | firewalld-boot | ufw) ck_note "a firewall in front of this host (a router's, a cloud provider's) is not seen from here" ;;
+    pf | npf | ipfw) ck_note "$_fw is on here, and its rules are not looked at. The network has to reach these ports: $(fw_list 1 ", " <"$tmp/ck-ports")" ;;
+    *) ck_note "no firewall that this knows of is on here. The network has to reach these ports, through any in front of this host too: $(fw_list 1 ", " <"$tmp/ck-ports")" ;;
+    esac
 fi
 
 # ------------------------------------------------------- certificates

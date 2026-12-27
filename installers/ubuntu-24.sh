@@ -66,10 +66,10 @@ export DEBIAN_FRONTEND=noninteractive
 # basic sanity check -
 apt-get update
 
-# set locale for apt 
+# en_US.UTF-8, beside the languages this host has (locale_en_us,
+# installer-lib.sh)
 apt-get install -y locales
-cp ${OS}/extras/locale.gen /etc
-/usr/sbin/locale-gen
+locale_en_us
 
 # make sure git is installed for fixes
 apt-get install -y git
@@ -78,7 +78,7 @@ apt-get install -y git
 apt-get -y install perl
 
 # make sure we have postfix
-apt-get remove --purge exim4  exim4-base  exim4-config exim4-daemon-light
+apt-get remove -y --purge exim4  exim4-base  exim4-config exim4-daemon-light
 apt-get install -y postfix
 
 # find out what we need to change
@@ -275,12 +275,10 @@ systemctl enable --now clamav-freshclam
 clamav_signatures
 systemctl enable --now clamav-daemon
 
-# start maiad 
-systemctl start maiad
-
-# load the spamassassin rulesets -
-#
+# Maia's own rules for SpamAssassin, before maiad starts, which reads them then
 cp files/*.cf /etc/mail/spamassassin/
+systemctl start maiad || fail "maiad did not start: journalctl -u maiad may say why"
+
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
 # (the system's package of SpamAssassin has spamd; its own release, where
@@ -329,7 +327,11 @@ fi
 systemctl restart postfix
 
 
-host=$(tmpl HOST)
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name): the short name is seldom one a browser elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
 
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
@@ -354,8 +356,6 @@ echo
 echo
 echo    "at this point, a good sanity check would be to run"
 echo    " su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
-echo
-echo    "You may now need to edit firewall to allow http access"
 echo
 echo    "If configtest.pl passes, check the web configuration at"
 echo    " http://$host/maia/admin/configtest.php"
@@ -383,4 +383,9 @@ echo
 else
 next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
 fi
+
+# last, so that it is not missed: the ports that have to be open
+# (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary
 
