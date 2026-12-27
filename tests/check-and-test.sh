@@ -132,6 +132,14 @@ if [ -f "$conf/maiad.conf" ] && perl upgrade/check.pl greet 127.0.0.1 10024 10 '
     answers || fail "maiad does not answer after a restart"
 fi
 
+# (clamd reads its signatures before it answers, for a minute or more after an
+# install)
+clamd_up() {
+    _n=0
+    while [ "$_n" -lt 60 ] && ! perl upgrade/check.pl clamd "$conf/maiad.conf" | grep -q '^ok '; do sleep 3; _n=$((_n + 1)); done
+}
+[ ! -f "$conf/maiad.conf" ] || clamd_up
+
 # (the test machine for NetBSD comes without cron running)
 if [ "$(uname -s)" = NetBSD ] && ! /etc/rc.d/cron onestatus; then
     echo "cron does not run on this machine: it is started for the test"
@@ -203,9 +211,7 @@ broken)
     answers && ok "maiad answers again" || fail "maiad does not answer again"
     _n=0; until listens 80 || [ "$_n" -ge 30 ]; do sleep 1; _n=$((_n + 1)); done
     listens 80 && ok "and the web server" || fail "the web server does not answer again"
-    # (clamd reads its signatures first)
-    _n=0
-    while [ "$_n" -lt 60 ] && ! perl upgrade/check.pl clamd "$conf/maiad.conf" | grep -q '^ok '; do sleep 3; _n=$((_n + 1)); done
+    clamd_up
 
     # 3. all is as it was
     whole
