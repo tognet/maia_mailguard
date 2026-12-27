@@ -156,6 +156,8 @@ https_off() {
     ;;
   netbsd) https_include /usr/pkg/etc/httpd/httpd.conf "" ;;
   openbsd) https_include /etc/httpd.conf "" ;;
+  # (its ssl.conf would stay in the way)
+  rhel) [ "${_hi:-0}" = 0 ] || yum remove -y mod_ssl >/dev/null 2>&1 ;;
   esac
   rm -f "$https_file"
 }
@@ -206,10 +208,16 @@ https_setup() {
   _hn=$(tmpl WEBSRV)
   [ -n "$_hn" ] || _hn=$(tmpl FQDN)
   _he=$(mktemp /tmp/maia-https.XXXXXX) || return 0
+  _hi=0
   # what it takes, by system
   case "$https_on" in
   debian) a2enmod -q ssl >"$_he" 2>&1 ;;
-  rhel) rpm -q mod_ssl >/dev/null 2>&1 || yum install -y mod_ssl ;;
+  rhel)
+    if ! rpm -q mod_ssl >/dev/null 2>&1; then yum install -y mod_ssl && _hi=1; fi
+    # (the certificate that mod_ssl's own ssl.conf names: this makes it, as
+    # httpd's next start would)
+    [ -s /etc/pki/tls/certs/localhost.crt ] || systemctl start httpd-init.service >/dev/null 2>&1
+    ;;
   esac
   https_conf "$_hn" >"$https_file"
   chmod 644 "$https_file"
