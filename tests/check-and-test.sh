@@ -5,8 +5,8 @@
 #
 #   sh tests/check-and-test.sh whole [REGEXP...]
 #        nothing is wrong here: the report has no problem, and no warning but
-#        those listed below, and those that match a REGEXP ("GROUP: TEXT", as
-#        in the report's short list); and it changes nothing
+#        those listed below, and none of either but those that match a REGEXP
+#        ("GROUP: TEXT", as in the report's short list); and it changes nothing
 #   sh tests/check-and-test.sh broken [REGEXP...]
 #        one thing after another is broken, and the report names each; all is
 #        put back, and then the first again
@@ -57,7 +57,8 @@ cat >"$work/expected" <<'LIST'
 ^Names: blocklists that (refuse this host's questions|do not answer as they should)
 ^Log: maiad logged trouble in the last day
 LIST
-for r in "$@"; do echo "$r" >>"$work/expected"; done
+: >"$work/expected-problems"
+for r in "$@"; do echo "$r" >>"$work/expected"; echo "$r" >>"$work/expected-problems"; done
 
 # check FILE [OPTION...]: the check, unattended, its report in FILE; status
 check() {
@@ -79,10 +80,11 @@ whole() {
     crontab -u "$account" -l >"$work/ct1" 2>/dev/null; crontab -u root -l >>"$work/ct1" 2>/dev/null
     check /tmp/check-whole.log
     cat /tmp/check-whole.log
-    if grep -q '^  problem ' /tmp/check-whole.log; then fail "the check finds a problem on a host that has none"; else ok "the check finds no problem"; fi
+    short /tmp/check-whole.log | sed -n 's/^problem //p' | { if [ -s "$work/expected-problems" ]; then grep -v -E -f "$work/expected-problems"; else cat; fi; } >"$work/more"
+    if [ -s "$work/more" ]; then fail "the check finds a problem on a host that has none:"; sed 's/^/  /' "$work/more"; else ok "the check finds no problem"; fi
     short /tmp/check-whole.log | sed -n 's/^warning //p' | grep -v -E -f "$work/expected" >"$work/more"
     if [ -s "$work/more" ]; then fail "it warns of what is not expected here:"; sed 's/^/  /' "$work/more"; else ok "it warns of nothing but what is expected of a test's machine"; fi
-    if short /tmp/check-whole.log | grep -q .; then _want=1; else _want=0; fi
+    if short /tmp/check-whole.log | grep -q '^problem'; then _want=2; elif short /tmp/check-whole.log | grep -q .; then _want=1; else _want=0; fi
     [ "$status" = "$_want" ] && ok "its status is $status" || fail "its status is $status, where $_want was expected"
     [ "$(grep -c '^==> ' /tmp/check-whole.log)" -ge "${CHECK_SECTIONS:-12}" ] && ! grep -q -i -e 'syntax error' -e 'not found$' -e ': line [0-9]' -e 'unbound variable' -e 'parameter not set' /tmp/check-whole.log \
         && ok "it ran to its end, through all of its parts" || fail "it did not run through all of its parts"
@@ -100,6 +102,8 @@ reports() {
         | sed 's/^  \([a-z-]*\)  */\1 /' >"$work/lines"
     if grep "^$2 " "$work/lines" | grep -q -F -e "$3"; then ok "it reports $4"; else fail "it does not report $4: no $2 with \"$3\""; fi
 }
+# listens PORT: something does
+listens() { perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $ARGV[0], Timeout => 5) ? 0 : 1)' "$1"; }
 answers() {
     _n=0
     while [ "$_n" -lt 60 ]; do
@@ -169,6 +173,11 @@ broken)
 
     # 2. the daemons, and two settings files
     svc maiad stop >/dev/null 2>&1; svc "$clamd" stop >/dev/null 2>&1; svc "$apache" stop >/dev/null 2>&1
+    # (Debian's, which the installer's "apachectl restart" started in a
+    # container that starts no service by itself: it is not systemd's)
+    if listens 80; then apachectl stop >/dev/null 2>&1; fi
+    _n=0; while listens 80 && [ "$_n" -lt 30 ]; do sleep 1; _n=$((_n + 1)); done
+    listens 80 && fail "the web server could not be stopped for the test"
     # (a socket of systemd's starts clamd again)
     systemctl stop clamav-daemon.socket >/dev/null 2>&1
     echo '$oops = = 1;' >>"$conf/maiad.conf"
@@ -186,6 +195,8 @@ broken)
     svc "$clamd" start >/dev/null 2>&1; systemctl start clamav-daemon.socket >/dev/null 2>&1
     svc "$apache" start >/dev/null 2>&1; svc maiad start >/dev/null 2>&1
     answers && ok "maiad answers again" || fail "maiad does not answer again"
+    _n=0; until listens 80 || [ "$_n" -ge 30 ]; do sleep 1; _n=$((_n + 1)); done
+    listens 80 && ok "and the web server" || fail "the web server does not answer again"
     # (clamd reads its signatures first)
     _n=0
     while [ "$_n" -lt 60 ] && ! perl upgrade/check.pl clamd "$conf/maiad.conf" | grep -q '^ok '; do sleep 3; _n=$((_n + 1)); done

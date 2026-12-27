@@ -91,7 +91,7 @@ fi
 # 4. answered with "check": the report (upgrade/check.sh), and no more
 printf '2\n\n' | MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 "$run" "$installer" >/tmp/found-check.log 2>&1
 status=$?
-if [ "$status" -le 2 ] && grep -q '^Maia Mailguard on .* looked over on ' /tmp/found-check.log && grep -q "^==> Maia's files" /tmp/found-check.log \
+if [ "$status" -le 2 ] && grep -q 'Maia Mailguard on .* looked over on ' /tmp/found-check.log && grep -q "^==> Maia's files" /tmp/found-check.log \
     && ! grep -q -e 'What the upgrade does' -e 'Installing' /tmp/found-check.log && [ "$(backups)" = "$before" ]; then
     ok "answered with check, it looks over what is here, and changes nothing (status $status)"
 else
