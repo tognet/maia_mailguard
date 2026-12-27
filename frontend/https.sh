@@ -66,9 +66,9 @@ https_go() {
     # without it, a second one is started beside the first, and fails)
     _w=0
     until [ -s /var/run/httpd.pid ] || [ "$_w" -ge 15 ]; do sleep 1; _w=$((_w + 1)); done
-    $https_again
+    timeout 120 $https_again
     ;;
-  *) $https_again ;;
+  *) timeout 120 $https_again ;;
   esac
 }
 # https_modules: LoadModule lines for the modules that are not loaded yet
@@ -158,9 +158,11 @@ REDIRECT
 }
 # https_answers: port 443 of this host answers with TLS. (A port that is open is
 # not enough: Debian's Apache listens there as soon as mod_ssl is on, and
-# speaks plain http when no site has HTTPS.)
+# speaks plain http when no site has HTTPS. For 10 seconds at most: openssl
+# waits for ever on a server that takes the connection and says nothing, as
+# OpenBSD's httpd can while it restarts.)
 https_answers() {
-  openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE'
+  timeout 10 openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE'
 }
 # https_stock: what answers there is mod_ssl as the RHEL family's package has
 # it, with a certificate that it made itself: no settings of the site's own
