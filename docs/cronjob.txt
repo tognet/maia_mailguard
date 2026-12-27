@@ -16,6 +16,23 @@ up (cron_install, in installer-lib.sh), by the parts a host has
 - sa-update, in root's crontab, on every host that has SpamAssassin's
   rules: each one that scans, and the one with the maintenance jobs.
 
+  The upgrade looks whether anything does this on a host that scans, and
+  offers to add the line where nothing does: an install from before 1.0.6
+  has none, and the timer or daily script of the system's package of
+  SpamAssassin (spamassassin-maintenance.timer on Debian and Ubuntu, say)
+  goes with that package when Maia's takes its place. It knows root's
+  crontab, cron's other files, the daily scripts, periodic's on FreeBSD
+  (the package sa-utils), and systemd's timers. Unattended, it only warns.
+  (Fedora and the RHEL family have sa-update.timer, which is on, and still
+  does not count: its script updates the rules only where it finds mimedefang,
+  spamd, amavisd or spampd, and it does not know maiad. It does count with
+  SAUPDATE=yes in /etc/sysconfig/sa-update.)
+  To add it by itself, from the source tree, as root:
+
+     sh frontend/sa-nightly.sh
+
+  which does nothing where the rules are updated already, and says by what.
+
 An installer.tmpl written by hand, without PARTS, gets the maintenance
 jobs when it has DB_INSTALL (everything on this host); with the database
 on another server, add PARTS=mx scan web cron to have them here.

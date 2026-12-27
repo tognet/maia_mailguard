@@ -43,8 +43,13 @@ sa_sql_folder() {
 sa_sql_run() {
   [ -n "${cron_account:-}" ] || cron_values
   _sa_out=$(mktemp /tmp/maia-sa-sql.XXXXXX) || return 1
-  PATH=$cron_path:$PATH perl frontend/sa-sql.pl "$1" --account "${2:-$cron_account}" --dir "${3:-$(sa_sql_folder)}" \
-    --conf "${4:-maia.conf}" >"$_sa_out" 2>"$_sa_out.err" </dev/null
+  # (the tests of a setup have a limit: another session can hold a lock on
+  # what they need. What changes records has none.)
+  _sa_limit=0
+  [ "$1" = setup ] && _sa_limit=120
+  behind "SpamAssassin and the database" env PATH="$cron_path:$PATH" \
+    perl frontend/sa-sql.pl "$1" --account "${2:-$cron_account}" --dir "${3:-$(sa_sql_folder)}" \
+    --conf "${4:-maia.conf}" --limit "$_sa_limit" >"$_sa_out" 2>"$_sa_out.err"
   _sa_status=$?
   while read -r _kind _text; do
     case "$_kind" in

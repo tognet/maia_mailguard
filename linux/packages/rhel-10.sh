@@ -22,6 +22,9 @@ install_scanner_packages() {
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
   sa_no_package || yum install -y spamassassin
+  # gpg, with which sa-update checks the rules it fetches, and Encode::Detect:
+  # that package brings both, but Maia's SpamAssassin needs them without it
+  yum install -y gnupg2 perl-Encode-Detect
   yum install -y perl-Archive-Zip
   yum install -y perl-Convert-UUlib
   yum install -y perl-DBD-MySQL perl-DBD-Pg

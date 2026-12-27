@@ -63,6 +63,25 @@ MAIAPASS=$1
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+    [ -z "$unlock" ] || echo UPGRADE_UNLOCK >>installer.tmpl
+}
+unlock=
+locked() { pkg query -a '%k %n' | sed -n 's/^1 //p' | sort | tr '\n' ' '; }
+# refused_for_locks LOG NAME...: --rescue, unattended and without
+# UPGRADE_UNLOCK: it has to stop, and name these packages
+refused_for_locks() {
+    _log=$1
+    shift
+    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase sh "$installer" --rescue </dev/null >"$_log" 2>&1; then
+        fail "the installer went on"
+    else
+        ok "the installer stopped"
+    fi
+    sed -n '/What --rescue does/,$p' "$_log"
+    _named=1
+    for _p in "$@"; do sed -n '/^error: unattended: these packages are locked/,$p' "$_log" | grep -q -w -e "$_p" || _named=0; done
+    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$_log" && ! grep -q '^==> Starting over$' "$_log" \
+        && ok "it named what is locked ($*), and the line that lets it go on" || fail "it did not name what is locked"
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
 backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
@@ -113,6 +132,14 @@ grep -q 'other_app' /tmp/rescue-refused.log && grep -q 'needs MAIA_INSTALL_RESCU
 pkg info -e "$mariadb_server" && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
     && ok "nothing changed" || fail "something changed"
 
+note "MariaDB's packages are locked: without UPGRADE_UNLOCK, --rescue stops"
+for p in $(mariadb_pkgs); do pkg lock -y "$p"; done
+# shellcheck disable=SC2046
+refused_for_locks /tmp/rescue-locked-3.log $(mariadb_pkgs)
+pkg info -e "$mariadb_server" && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
+    && ok "nothing changed" || fail "something changed"
+unlock=1
+
 note "3. --rescue with MAIA_INSTALL_RESCUE_DBSERVER=erase: MariaDB goes, MySQL 8.4 and Maia come"
 pass3=$(newpass)
 tmpl "$pass3"
@@ -149,6 +176,17 @@ chmod 600 "$conf/tls/mail.key"
 sql "CREATE TABLE maia.rescue_marker (id INT); INSERT INTO maia.rescue_marker VALUES (1);"
 echo "# rescue-test marker" >>"$conf/maia.conf"
 n=$(backups)
+# (locked: two that --rescue removes, and one that only the install after it
+# names, among others on its line)
+locks="clamav p5-DBD-Pg postfix-mysql"
+for p in $locks; do pkg lock -y "$p"; done
+unlock=
+tmpl "$(newpass)"
+# shellcheck disable=SC2086
+refused_for_locks /tmp/rescue-locked-4.log $locks
+[ "$(sql 'SELECT id FROM maia.rescue_marker')" = 1 ] && [ "$(backups)" = "$n" ] && [ "$(locked)" = "$locks " ] \
+    && ok "nothing changed" || fail "something changed: locked now: $(locked)"
+unlock=1
 pass4=$(newpass)
 tmpl "$pass4"
 # (what the removal of the packages is not to take with it)
@@ -191,6 +229,11 @@ for _name in Postfix ClamAV; do
         && ok "$_name's packages were removed, and installed as on a new host" \
         || fail "$_name's packages were not removed and installed"
 done
+grep 'locked' /tmp/install-again.log
+grep -q '^  locked (pkg lock): postfix-mysql$' /tmp/install-again.log && [ "$(locked)" = "$locks " ] \
+    && ok "it said what is locked, and it is locked again: $locks" || fail "it did not say what is locked, or not all is locked again: $(locked)"
+grep -q '^ok: locked (pkg lock), and unlocked for this:.* p5-DBD-Pg' /tmp/install-again.log && ! grep -q 'may not be modified' /tmp/install-again.log \
+    && ok "the installer unlocked p5-DBD-Pg for its line of modules, and pkg refused none" || fail "a locked package was in the installer's way"
 grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ -n "$sigs_before" ] \
     && [ "$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)" = "$sigs_before" ] \
     && grep -q 'rescue-test marker' /var/db/spamassassin/rescue-test.marker 2>/dev/null \

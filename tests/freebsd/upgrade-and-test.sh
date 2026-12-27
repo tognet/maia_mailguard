@@ -321,6 +321,8 @@ fi
 grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-locked.log | cut -c1-200 | head -n 40
 [ "$(pkg query '%k' spamassassin)" = 1 ] && [ "$(sa_has)" = "$sa_was" ] && [ ! -e "$conf/spamassassin-source" ] \
     && ok "SpamAssassin is the system's package still, $sa_was, and locked" || fail "the locked package was changed"
+grep -q "^warning: Nothing on this host updates SpamAssassin's rules" /tmp/upgrade-locked.log && ! crontab -u root -l 2>/dev/null | grep -q sa-update \
+    && ok "it warned that nothing updates the rules, and added nothing unasked" || fail "it did not warn that nothing updates the rules"
 grep -q "warning: SpamAssassin is still the system's unpatched .*: its package is locked (pkg lock)" /tmp/upgrade-locked.log \
     && ! grep -q -e 'Installing SpamAssassin' -e 'may not be removed' /tmp/upgrade-locked.log \
     && ok "it warned of it, and built nothing" || fail "it did not warn of it, or built SpamAssassin all the same"
@@ -328,13 +330,18 @@ cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" 
 
 note "with questions: it says that the package is locked, and yes puts Maia's patched SpamAssassin in its place"
 rm -f installer.tmpl
-# (the roles, Enter; SpamAssassin, Enter, which is yes; and go ahead, y)
-printf '\n\ny\n' | MAIA_INSTALLER=$(basename "$installer" .sh) sh upgrade/maia-upgrade.sh >/tmp/upgrade-ask.log 2>&1 \
+# (the roles, Enter; SpamAssassin, Enter, which is yes; the nightly job for
+# its rules, which this install from before 1.0.6 has not, Enter; and go
+# ahead, y)
+printf '\n\n\ny\n' | MAIA_INSTALLER=$(basename "$installer" .sh) sh upgrade/maia-upgrade.sh >/tmp/upgrade-ask.log 2>&1 \
     && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $?:"; tail -n 20 /tmp/upgrade-ask.log; }
 sed -n '/^==> SpamAssassin/,$p' /tmp/upgrade-ask.log
 grep -q "This host has the system's" /tmp/upgrade-ask.log && grep -q 'Install the patched SpamAssassin [0-9.]*? (Y/n)' /tmp/upgrade-ask.log \
     && grep -q 'that package is locked (pkg lock): with yes, the upgrade unlocks' /tmp/upgrade-ask.log \
     && ok "the question says what is offered, and that the package is locked" || fail "the question is not as expected"
+grep -q "nothing on this host fetches them" /tmp/upgrade-ask.log && grep -q "Update SpamAssassin's rules each night" /tmp/upgrade-ask.log \
+    && crontab -u root -l 2>/dev/null | grep -q '^3 3 \* \* \*[[:space:]]/usr/local/bin/sa-update > /dev/null && .*maiad restart' \
+    && ok "it asked about the nightly job for the rules, and root's crontab has it" || { fail "it did not ask about the nightly job, or root's crontab has none:"; crontab -u root -l; }
 pkg info -e spamassassin && fail "the system's package of SpamAssassin is still here" || ok "the system's package of SpamAssassin is removed"
 sh tests/sa-release-test.sh release /tmp/upgrade-ask.log
 failures=$((failures + $?))

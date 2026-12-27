@@ -65,7 +65,8 @@ What is where
                                updates SpamAssassin's own rules, and then
                                each channel's
   root's crontab               runs maia-sa-update each night where it ran
-                               sa-update
+                               sa-update; where nothing on the host updated
+                               the rules, a line for it is added (below)
 
 maia-sa-update runs sa-update for each channel by itself, so one that does
 not answer stops no other. An update is installed only when the channel's own
@@ -73,6 +74,14 @@ key has signed it, and SpamAssassin can read it; otherwise the rules stay as
 they are, and cron mails root what went wrong. It can be run by hand at any
 time. maiad reads new rules when it is restarted, which the crontab's line
 does where there are any.
+
+Where root's crontab has no line for the rules, adding a channel asks whether
+to add one, with yes as the answer offered; unattended, it is added. First it
+looks for what may run maia-sa-update already: cron's own files (/etc/crontab,
+/etc/cron.d), the daily scripts (/etc/cron.daily; on FreeBSD periodic's, where
+the package sa-utils has one) and systemd's timers. One of those that runs
+sa-update by itself fetches no channel's rules, and is named. "sh
+frontend/sa-nightly.sh" adds the line later (cronjob.txt).
 
 A crontab line of your own that runs sa-update with options is left as it is,
 and the installer says so: have it run maia-sa-update instead.
@@ -91,7 +100,8 @@ What to know
   turns one off.
 - A file of your own by the same name as one the channel brings (KAM.cf, a
   copy fetched by hand) is read after the channel's: where both have a rule,
-  yours counts. Remove yours to use the channel's.
+  yours counts. Adding the channel offers to move yours to /var/backups, with
+  yes as the answer offered; unattended, it only names it.
 - SpamAssassin's own rules have to be there first. On a host where sa-update
   has never worked, a channel waits until it does: SpamAssassin would read
   the channel's rules in place of all of its own.

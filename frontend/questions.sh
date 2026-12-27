@@ -267,6 +267,14 @@ esac
 # --------------------------------------------------------------------------
 # The summary, and the one yes that starts the install
 # --------------------------------------------------------------------------
+# FreeBSD: packages that are locked, which pkg would refuse to install over
+# (freebsd/scripts/pkg-locks.sh)
+_lockline=
+if [ "$(uname)" = FreeBSD ] && pkg -N >/dev/null 2>&1; then
+    _locked=$(pkg query -a '%k %n' 2>/dev/null | sed -n 's/^1 //p' | tr '\n' ' ' | sed 's/ $//')
+    [ -n "$_locked" ] && _lockline="
+Locked packages (pkg lock): $_locked. Those that are in the install's way are unlocked for it, and locked again."
+fi
 part_words() {
     _w=
     for _p in $parts; do
@@ -343,7 +351,7 @@ summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more
 On this host: $(part_words)
 Database: $_dbline
 This host: $fqdn
-Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline$_saline
+Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline$_saline$_lockline
 
 The install takes a while (packages, ClamAV's signatures, SpamAssassin's rules), and says what it is doing at each step.
 

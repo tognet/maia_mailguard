@@ -178,7 +178,9 @@ names what to leave alone (MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"),
 MAIA_INSTALL_RESCUE_APACHE=1 adds the web server's settings, and
 MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first. Starting the
 database server itself over, when it cannot be used as it is, needs
-MAIA_INSTALL_RESCUE_DBSERVER=erase too. See "Starting over" in upgrade.txt.
+MAIA_INSTALL_RESCUE_DBSERVER=erase too. On Debian and Ubuntu, packages that
+are on hold (apt-mark hold) and that --rescue has to remove need a line
+UPGRADE_UNLOCK in installer.tmpl. See "Starting over" in upgrade.txt.
 
 The same mode exists for FreeBSD: see freebsd-unattended-install.txt.
 

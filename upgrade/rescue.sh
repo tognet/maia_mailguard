@@ -824,6 +824,100 @@ rescue_data_back() {
     return 0
 }
 
+# Packages that are locked (pkg lock on FreeBSD), or on hold (apt-mark hold
+# on Debian and Ubuntu). pkg refuses to remove one that is locked, and
+# apt-get to purge one on hold, and --rescue would then stop half way, with
+# the settings moved aside. So they are found before anything changes, and
+# "What --rescue does" names them: the word typed there covers unlocking
+# them, and unattended a line UPGRADE_UNLOCK in installer.tmpl. Each is
+# unlocked as its line of the list is done, and locked again once it is
+# installed again (sa_packages_lock, sa_lock_called: frontend/sa-system.sh).
+#
+# rescue_locked PACKAGE...: those of them that are locked, one a line
+rescue_locked() {
+    [ "$#" -gt 0 ] || return 0
+    case "$rescue_fam" in
+    deb)
+        apt-mark showhold 2>/dev/null >"$tmp/rescue-held"
+        for _lp in "$@"; do grep -x -F -e "$_lp" "$tmp/rescue-held"; done
+        ;;
+    freebsd)
+        for _lp in "$@"; do
+            [ "$(pkg query '%k' "$_lp" 2>/dev/null)" = 1 ] && echo "$_lp"
+        done
+        ;;
+    esac
+    return 0
+}
+# rescue_with_needing PACKAGE...: FreeBSD: they, and all that needs them,
+# which go with them (pkg delete -R), one a line. (pkg's own list of that,
+# db_conflict_removal, names only the locked ones when there are any.)
+rescue_with_needing() {
+    _wn=" $* "
+    _more=$*
+    while [ -n "$_more" ]; do
+        _next=
+        for _x in $_more; do
+            for _y in $(pkg query '%rn' "$_x" 2>/dev/null); do
+                case "$_wn" in *" $_y "*) continue ;; esac
+                _wn="$_wn$_y "
+                _next="$_next $_y"
+            done
+        done
+        _more=$_next
+    done
+    for _x in $_wn; do echo "$_x"; done
+}
+# rescue_unlock LINE: the locked packages of that line of the list (an item,
+# or dbserver) are unlocked, to be removed. rescue_unlocked: those that are
+# unlocked now and not locked again yet.
+rescue_unlocked=
+rescue_unlock() {
+    [ -s "$tmp/rescue-lock-$1" ] || return 0
+    for _lp in $(cat "$tmp/rescue-lock-$1"); do
+        if sa_packages_lock off "$_lp"; then
+            rescue_unlocked="$rescue_unlocked $_lp"
+        else
+            warn "$_lp could not be unlocked"
+        fi
+    done
+    [ -z "$rescue_unlocked" ] || ok "$(sa_lock_called), and unlocked to be removed:$rescue_unlocked"
+    return 0
+}
+# rescue_lock_again: they are locked again, those that are installed. (Also
+# when --rescue stops: rescue_gave_up, and maia-upgrade.sh's on_exit.)
+rescue_lock_again() {
+    _la=
+    for _lp in $rescue_unlocked; do
+        sa_pkg_here "$_lp" && sa_packages_lock on "$_lp" && _la="$_la $_lp"
+    done
+    rescue_unlocked=
+    [ -z "$_la" ] && return 0
+    ok "$(sa_lock_called) again:$_la"
+    rescue_note "Unlocked for this, and $(sa_lock_called) again:$_la"
+    return 0
+}
+# rescue_install_locked: FreeBSD: the locked packages that the install after
+# --rescue has in its way: named in its "pkg install" lines, or to be
+# changed for them, by pkg's dry run (pkg_plan, upgrade/requirements.sh).
+# One a line; nothing where none is locked at all.
+rescue_install_locked() {
+    [ "$OS" = freebsd ] && [ -n "$(pkg query -a '%k' 2>/dev/null | grep -x 1)" ] || return 0
+    (
+        . ./upgrade/requirements.sh
+        packages_find
+        # (the installer's other lines, by name: pkg_plan runs them with
+        # nothing but pkg in PATH)
+        _bls="git wget postfix-$(db_type) dovecot apache24 $(db_client_wanted | sed 's/-client$/-server/')"
+        rescue_base_lines() {
+            for _bl in $_bls; do pkg install -y "$_bl"; done
+        }
+        pkg_plan install_scanner_packages install_web_packages rescue_base_lines
+        echo "$pkg_plan_locked"
+    ) 2>/dev/null | grep -v -x -e maia -e ''
+    return 0
+}
+
 # rescue_fetch PACKAGE...: the packages downloaded to where the install
 # that follows their removal finds them, so that a mirror that cannot be
 # reached is found out while the packages are still here. Status 1 when it
@@ -1245,6 +1339,30 @@ rescue_has dbserver && [ "$can_erase" = 1 ] && erase=1
 do_maia=0
 rescue_has maia && do_maia=1
 
+# the packages of each line that are locked, and of the database server's:
+# those in the way, with what goes with them
+for _it in $rescue_items; do
+    : >"$tmp/rescue-lock-$_it"
+    rescue_has "$_it" || continue
+    # shellcheck disable=SC2046
+    rescue_locked $(cat "$tmp/rescue-pkg-$_it") >"$tmp/rescue-lock-$_it"
+done
+: >"$tmp/rescue-lock-dbserver"
+if [ "$erase" = 1 ] && [ -n "$conflict" ]; then
+    # shellcheck disable=SC2046
+    if [ "$OS" = freebsd ]; then
+        rescue_locked $(rescue_with_needing $conflict) >"$tmp/rescue-lock-dbserver"
+    else
+        rescue_locked $(db_conflict_removal $conflict) >"$tmp/rescue-lock-dbserver"
+    fi
+fi
+# rescue_say_locks LINE THEN: said under a line of what --rescue does
+rescue_say_locks() {
+    [ -s "$tmp/rescue-lock-$1" ] || return 0
+    echo "  $(sa_lock_called): $(tr '\n' ' ' <"$tmp/rescue-lock-$1" | sed 's/ $//')"
+    echo "  Unlocked for that$2."
+}
+
 stage "What --rescue does"
 nothing=1
 if [ "$do_maia" = 1 ]; then
@@ -1269,7 +1387,12 @@ if [ "$erase" = 1 ]; then
     fi
     if [ -n "$conflict" ]; then
         echo "  and these packages are removed, with what depends on them:"
-        db_conflict_removal $conflict | sed 's/^/    /'
+        if [ -s "$tmp/rescue-lock-dbserver" ] && [ "$OS" = freebsd ]; then
+            rescue_with_needing $conflict | sed 's/^/    /'
+        else
+            db_conflict_removal $conflict | sed 's/^/    /'
+        fi
+        rescue_say_locks dbserver ""
         echo "  Then the installer installs $(db_conflict_wanted | sed 's/-client$/-server/') if a local server is asked for."
     elif [ "$datadir" = "$(rescue_default_datadir)" ]; then
         echo "  Its settings (option files) move aside too, and its packages' own are put"
@@ -1309,6 +1432,7 @@ for _it in $rescue_items; do
         [ -n "$rescue_sa_has" ] && echo "  removes $(sa_ours_here)"
         [ -s "$tmp/rescue-pkg-$_it" ] \
             && echo "  removes the system's package, which is here beside it"
+        rescue_say_locks "$_it" ""
         echo "  installs SpamAssassin $(sa_patched_fixes), as on a new host"
     elif [ -s "$tmp/rescue-set-$_it" ]; then
         nothing=0
@@ -1316,11 +1440,13 @@ for _it in $rescue_items; do
         if [ -s "$tmp/rescue-add-$_it" ]; then
             echo "  removes its packages, and installs them as on a new host:"
             echo "  $(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')"
+            rescue_say_locks "$_it" ", and locked again once installed again"
         fi
     elif [ -s "$tmp/rescue-pkg-$_it" ]; then
         nothing=0
         echo "- $_nm: no settings of it are here; removes its packages, and installs them"
         echo "  as on a new host: $(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')"
+        rescue_say_locks "$_it" ", and locked again once installed again"
     elif [ -s "$tmp/rescue-add-$_it" ]; then
         nothing=0
         echo "- $_nm: installs what a --rescue that stopped had removed:"
@@ -1357,6 +1483,22 @@ if [ "$nothing" = 1 ]; then
     ok "there is nothing here to move or drop: the install goes on as a new one"
     [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
     exit 0
+fi
+
+# Unattended, locked packages take a line of their own: those that --rescue
+# removes, and those the install after it has in its way, which would stop
+# that one once everything here is moved aside
+if [ "$UNATTENDED" = 1 ] && ! in_tmpl UPGRADE_UNLOCK; then
+    _lk=$( { cat "$tmp"/rescue-lock-*; rescue_install_locked; } | sort -u | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$_lk" ]; then
+        fail "unattended: these packages are $(sa_lock_called), and --rescue, or the"
+        fail "install after it, has to remove or change them:"
+        echo "  $_lk" >&2
+        fail "Nothing changed. A line UPGRADE_UNLOCK in installer.tmpl lets them be"
+        fail "unlocked for it, and locked again."
+        [ "$server_started" = 1 ] && rescue_server stop >/dev/null 2>&1
+        exit 1
+    fi
 fi
 
 # The first word
@@ -1816,11 +1958,14 @@ if [ "$erase" = 1 ]; then
         command -v restorecon >/dev/null 2>&1 && restorecon "$datadir" 2>/dev/null
     fi
     if [ -n "$conflict" ]; then
+        rescue_unlock dbserver
         _rm=$(db_conflict_removal $conflict)
         # shellcheck disable=SC2086
         if db_conflict_remove $conflict; then
             ok "removed $(echo $_rm)"
             rescue_note "These packages were removed, for $(db_conflict_wanted): $(echo $_rm)"
+            [ -n "$rescue_unlocked" ] && rescue_note "Of these, $(sa_lock_called) before:$rescue_unlocked"
+            rescue_unlocked=
         else
             fail "could not remove $(echo $conflict)"
             exit 1
@@ -1877,6 +2022,13 @@ rescue_gave_up() {
         [ -d "$_dd.maia-rescue" ] && echo "  What was in $_dd is kept in $_dd.maia-rescue."
     done
     [ -n "$_left" ] && echo "  Not reached: ${_left#, }."
+    _was=
+    for _lp in $rescue_unlocked; do sa_pkg_here "$_lp" || _was="$_was $_lp"; done
+    if [ -n "$_was" ]; then
+        echo "  $(sa_lock_called) before, for you to lock again once installed:$_was"
+        rescue_note "$(sa_lock_called) before, for you to lock again once installed:$_was"
+    fi
+    rescue_lock_again
     if [ -n "$_gp" ]; then
         echo "  The installer does not go on. Once the package manager can install them,"
         echo "  run the installer with --rescue again: it installs these packages as on a"
@@ -1933,10 +2085,12 @@ for _it in $rescue_items; do
         if [ -s "$tmp/rescue-pkg-$_it" ]; then
             # (Debian's package deletes the rules as it is removed)
             rescue_data_aside "$_it"
+            rescue_unlock "$_it"
             # shellcheck disable=SC2046
             rescue_remove "$_it" $(cat "$tmp/rescue-pkg-$_it") \
                 || rescue_gave_up "$_it" "put in place of the system's package, which could not be removed"
             rescue_data_back "$_it"
+            rescue_unlocked=
             ok "$_nm: the system's package, which was here beside it, is removed"
         fi
         echo "Installing, as on a new host: SpamAssassin $(sa_patched_fixes)"
@@ -1959,6 +2113,7 @@ for _it in $rescue_items; do
                 [ -e "$_d" ] || { mkdir "$_d" && chown "$_own" "$_d" && chmod "$_mode" "$_d"; }
             done <"$tmp/rescue-dirs-$_it"
             _rm=$(tr '\n' ' ' <"$tmp/rescue-pkg-$_it" | sed 's/ $//')
+            rescue_unlock "$_it"
             echo "Removing: $_rm"
             # shellcheck disable=SC2086
             rescue_remove "$_it" $_rm || rescue_gave_up "$_it" removed
@@ -1974,6 +2129,7 @@ for _it in $rescue_items; do
         # installer starts what this host is to have)
         rescue_item_stop "$_it"
         rescue_data_back "$_it"
+        rescue_lock_again
         if [ -f "$rescue_unfinished" ]; then
             awk -v it="$_it" '$1 != it' "$rescue_unfinished" >"$tmp/rescue-unfinished"
             if [ -s "$tmp/rescue-unfinished" ]; then

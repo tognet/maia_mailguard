@@ -362,6 +362,12 @@ it does; unattended, it only warns ("Installed twice" in
 spamassassin-source.txt).
 
 
+Where nothing on a host that scans mail updates SpamAssassin's rules each
+night, the upgrade asks whether to add a line for it to root's crontab, with
+yes as the answer offered; unattended, it only warns (cronjob.txt).
+rollback.sh leaves that line.
+
+
 TxRep's records
 ---------------
 
@@ -823,6 +829,17 @@ How the packages are removed and installed:
   writes main.cf as on a new host; Dovecot gets its links to the system's
   certificate, and Apache its PHP module, which only a first install
   makes.
+
+Packages that are locked (pkg lock on FreeBSD), or on hold (apt-mark hold on
+Debian and Ubuntu), are found before anything changes: pkg refuses to remove
+a locked one, and apt-get to purge one on hold. What --rescue is going to do
+names them, and the word "rescue" covers unlocking them. Each is unlocked as
+its line is done, and locked again once it is installed again, at the
+version it has then. Unattended, that takes a line UPGRADE_UNLOCK in
+installer.tmpl: without it --rescue stops with nothing changed, and names
+the packages. On FreeBSD those that only the install after --rescue has in
+its way (a Perl module, say) are among them; the installer unlocks each for
+its "pkg install" line, and locks it again right after.
 
 If a package cannot be removed or installed, --rescue stops there, and the
 installer does not go on. It says which line it stopped at, with its

@@ -25,8 +25,11 @@ install_scanner_packages() {
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
   if sa_no_package; then _sa=; fi
+  # (gnupg, without a flavor: sa-update checks the rules it fetches with
+  # gpg. That package brings it, and p5-Encode-Detect, but Maia's
+  # SpamAssassin needs both without the package.)
   # shellcheck disable=SC2086
-  pkg_add_all $_sa razor-agents \
+  pkg_add_all $_sa gnupg-- p5-Encode-Detect razor-agents \
     p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \

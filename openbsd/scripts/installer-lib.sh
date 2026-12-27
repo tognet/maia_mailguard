@@ -2093,6 +2093,21 @@ step_wait() {
   step_secs=$(($(date +%s) - _s_start))
   return "$_s_status"
 }
+# behind LABEL COMMAND [ARG...]: a command that says nothing while it runs (a
+# check whose answer the caller reads from where it sent it), with that line
+# meanwhile; without the line (progress_on), the command as it is. Its status
+# is the command's. It may be run in a shell of its own: what it sets is gone
+# with it, and there is nothing for it to read.
+behind() {
+  _b_label=$1
+  shift
+  if ! progress_on; then
+    "$@" </dev/null
+    return
+  fi
+  "$@" </dev/null &
+  step_wait "$_b_label" $!
+}
 # quietly LABEL COMMAND [ARG...]: the command, as a step with that line, and
 # what it says kept for install.log; without the line (progress_on), the
 # command as it is, saying what it says. Its status is the command's.

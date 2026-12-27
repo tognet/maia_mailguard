@@ -153,6 +153,22 @@ sa_packages_locked() {
   done | tr '\n' ' ' | sed 's/ $//'
 }
 
+# sa_package_has PATH: this file is one of the system's package of
+# SpamAssassin (of those of its parts too, on Debian and Ubuntu)
+sa_package_has() {
+  case "$sa_pm" in
+  # (by its name in any folder: /lib is /usr/lib there now, and dpkg has some
+  # files by their old path)
+  apt) dpkg-query -S "*/${1##*/}" 2>/dev/null | grep -q -E '^(spamassassin|sa-compile|spamd)(, |:)' ;;
+  dnf) rpm -qf --qf '%{NAME}\n' "$1" 2>/dev/null | grep -q -x spamassassin ;;
+  pacman) pacman -Qoq "$1" 2>/dev/null | grep -q -x spamassassin ;;
+  pkg) pkg which -q "$1" 2>/dev/null | grep -q "^$sa_name-[0-9]" ;;
+  pkg_add) pkg_info -E "$1" 2>/dev/null | grep -q "$sa_name-[0-9]" ;;
+  pkgin) pkg_info -Fe "$1" 2>/dev/null | grep -q "^$sa_name-[0-9]" ;;
+  *) return 1 ;;
+  esac
+}
+
 # sa_lock_called: what that is called on this system
 sa_lock_called() {
   if [ "$sa_pm" = apt ]; then echo "on hold (apt-mark hold)"; else echo "locked (pkg lock)"; fi

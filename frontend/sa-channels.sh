@@ -17,7 +17,11 @@
 # to /usr/local/sbin, and root's crontab runs it each night in place of
 # sa-update. When the last channel is removed, all of that goes again.
 
+# What updates the rules on this host already, and the job for it where
+# nothing does: frontend/sa-nightly.sh.
+
 sa_channels_updater=/usr/local/sbin/maia-sa-update
+. ./frontend/sa-nightly.sh
 
 # sa_channels_known: the names of those in this source tree, on one line
 sa_channels_known() {
@@ -64,9 +68,15 @@ sa_channels_cron() {
   return 0
 }
 
-# sa_channels_update: the rules, now, with what maia-sa-update says; then a
-# maiad that runs is restarted, if there are new ones. Status 1 when not all
-# could be updated.
+# sa_channels_restart: a maiad that runs reads the new rules
+sa_channels_restart() {
+  sh -c "$cron_restart" && ok "maiad reads the new rules: it was restarted, where it runs"
+}
+
+# sa_channels_update [later]: the rules, now, with what maia-sa-update says;
+# then a maiad that runs is restarted, if there are new ones (later: by the
+# caller. sa_new says whether there are). Status 1 when not all could be
+# updated.
 sa_channels_update() {
   _sc=$(mktemp /tmp/maia-sa-channels.XXXXXX) || return 1
   # (what goes wrong is said, and that the nightly job tries again)
@@ -76,10 +86,52 @@ sa_channels_update() {
   _bad=0
   grep -q -i -e 'could not be updated' -e 'did not answer' -e 'is not used' -e 'wait until' "$_sc" && _bad=1
   rm -f "$_sc"
-  if [ "$_st" = 0 ] && [ "${1:-restart}" = restart ]; then
-    sh -c "$cron_restart" && ok "maiad reads the new rules: it was restarted, where it runs"
-  fi
+  sa_new=0
+  [ "$_st" = 0 ] && sa_new=1
+  if [ "$sa_new" = 1 ] && [ "${1:-}" != later ]; then sa_channels_restart; fi
   [ "$_bad" = 0 ]
+}
+
+# sa_channels_own: the files of this host's own that SpamAssassin reads after
+# one of a channel's by the same name (a KAM.cf that was fetched by hand once):
+# each is offered to be moved aside, with yes as the answer as it comes. Not
+# unattended, nor where there is no one to answer: maia-sa-update has named
+# them. sa_moved: whether one was.
+sa_channels_own() {
+  sa_moved=0
+  [ "${UNATTENDED:-0}" != 1 ] || return 0
+  _ov=$(mktemp /tmp/maia-sa-over.XXXXXX) || return 0
+  "$sa_channels_updater" --over >"$_ov" 2>/dev/null </dev/null
+  while IFS= read -r _l <&3; do
+    _own=${_l% *}
+    _when=$(perl -e 'my @t = localtime((stat(shift))[9]); printf("%04d-%02d-%02d", $t[5] + 1900, $t[4] + 1, $t[3])' "$_own" 2>/dev/null)
+    echo
+    echo "$_own is a file of this host's own${_when:+, from $_when}."
+    echo "SpamAssassin reads it after the channel's file of that name: where both have a"
+    echo "rule, the one in it counts, and the channel's newer one does not. (Scores and"
+    echo "rules of your own are better kept in local.cf.)"
+    ask "Move it to /var/backups? (Y/n)"
+    if ! read -r answer; then
+      echo
+      echo "It stays where it is."
+      continue
+    fi
+    [ -t 0 ] || echo
+    case "$answer" in
+    [nN]*) echo "It stays where it is." ;;
+    *)
+      _to=/var/backups/$(basename "$_own")-$(date +%Y%m%d-%H%M%S)
+      if mkdir -p /var/backups && mv "$_own" "$_to"; then
+        ok "$_own is moved to $_to: the channel's rules count now"
+        sa_moved=1
+      else
+        warn "$_own could not be moved: it stays"
+      fi
+      ;;
+    esac
+  done 3<"$_ov"
+  rm -f "$_ov"
+  return 0
 }
 
 # sa_channel_add NAME: its file, and what updates it, put in place; nothing is
@@ -114,24 +166,61 @@ sa_channel_add() {
   ok "the channel $_nm is added: $_what"
 }
 
-# sa_channels_nightly: cron runs maia-sa-update from now on
+# sa_channels_nightly: maia-sa-update runs each night from now on: in place of
+# the sa-update that root's crontab has; or, where nothing on this host runs
+# it (sa_nightly), as a new line there. That is asked, with yes as the answer
+# as it comes; unattended, it is done.
 sa_channels_nightly() {
   if sa_channels_cron on; then
     ok "root's crontab runs maia-sa-update each night, for SpamAssassin's rules and the channels'"
-  else
-    warn "root's crontab runs no maia-sa-update: have it run $sa_channels_updater"
-    warn "each night in place of sa-update (docs/sa-channels.txt)"
+    return 0
+  fi
+  _by=$(sa_nightly_by maia)
+  if [ -n "$_by" ]; then
+    ok "maia-sa-update runs already, by $_by"
+    return 0
+  fi
+  if cron_lines root | grep -q '^[^#]*sa-update'; then
+    warn "root's crontab runs sa-update in a way of its own, without the channels: have it"
+    warn "run $sa_channels_updater in place of that (docs/sa-channels.txt)"
     return 1
   fi
+  _by=$(sa_nightly_by own)
+  if [ "${UNATTENDED:-0}" != 1 ]; then
+    echo
+    if [ -n "$_by" ]; then
+      echo "SpamAssassin's own rules are updated here by $_by,"
+      echo "which does not fetch a channel's. maia-sa-update fetches both."
+    else
+      echo "Nothing on this host fetches new rules yet: no job that does it is on, in root's"
+      echo "crontab or cron's other files, among the daily scripts, or as a timer."
+    fi
+    if ! sa_nightly_ask; then
+      echo "Not set up: the rules stay as they are fetched now, until maia-sa-update runs"
+      echo "again. To have it each night after all: sh frontend/sa-nightly.sh"
+      return 0
+    fi
+  fi
+  cron_rules_setup restart && sa_channels_cron on \
+    && ok "it runs maia-sa-update, for SpamAssassin's rules and the channels'"
 }
 
 # sa_channels_gone: with no channel left, sa-update by itself again
 sa_channels_gone() {
   sa_channels_here && return 0
   sa_channels_cron off
+  _by=$(sa_nightly_by maia)
   rmdir "$cron_sa/maia-channels" 2>/dev/null
   rm -f "${sa_channels_updater:?}"
-  ok "no channel is left: root's crontab runs sa-update by itself again"
+  if cron_lines root | grep -q '^[^#]*sa-update'; then
+    ok "no channel is left: root's crontab runs sa-update by itself again"
+  else
+    ok "no channel is left"
+  fi
+  if [ -n "$_by" ]; then
+    warn "maia-sa-update is gone, and was run by $_by: have that"
+    warn "run sa-update in its place"
+  fi
 }
 
 # sa_channels_setup: for the installers, once cron's jobs are set up: the
@@ -195,10 +284,12 @@ case "$0" in
     [ "$_added" = 1 ] || exit 1
     sa_channels_nightly || _status=1
     slow
-    if ! sa_channels_update; then
+    if ! sa_channels_update later; then
       warn "not all of the rules above could be fetched now: the nightly job tries again"
       _status=1
     fi
+    sa_channels_own
+    if [ "$sa_new" = 1 ] || [ "$sa_moved" = 1 ]; then sa_channels_restart; fi
     echo
     echo "Each host of this Maia Mailguard that scans mail has rules of its own: add the"
     echo "channel on each. To take it out again: ./install --sa-remove-channel=NAME"

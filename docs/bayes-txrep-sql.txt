@@ -124,7 +124,8 @@ TxRep's records are wrong already
 ---------------------------------
 
 A host that has kept TxRep in SQL for a while, set up by hand, can have
-records that are wrong. The upgrade looks: whether SpamAssassin counts right
+records that are wrong. The upgrade looks (for 30 seconds at most: another
+session can hold a lock on the table): whether SpamAssassin counts right
 there, as it is set, and how many records have averages that no mail can have
 given. It counts those further from 0 than 70 points and 20 times the natural
 logarithm of the number of messages: learning a message adds 20 points and
