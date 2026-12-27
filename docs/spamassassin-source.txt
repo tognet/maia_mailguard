@@ -9,10 +9,17 @@ files/spamassassin.pin names the release and the fixes.
 
 So it is not the 4.0.3 that a system's package can be too (FreeBSD's is, as
 of December 2026): that one does not have the fixes below, which matter to a
-host that keeps what SpamAssassin learns in a database, as Maia's do. Both
-call themselves 4.0.3. The record that the installer leaves,
-spamassassin-source (below), says that a host has the patched one: PATCH is
-the file of fixes. Other systems' packages have a release late, or never.
+host that keeps what SpamAssassin learns in a database, as Maia's do. Maia's
+says so in its version: 4.0.3-maia20261227, the release's and the date of
+this set of fixes. "spamassassin -V" gives it, and so do configtest.pl and
+the X-Spam-Checker-Version header of a message:
+
+   $ spamassassin -V
+   SpamAssassin version 4.0.3-maia20261227
+
+The same date is the same fixes, on every system. (SpamAssassin's number
+itself, which rules and sa-update go by, stays the release's.) Other systems'
+packages have a release late, or never.
 
 It works with PostgreSQL, MySQL and MariaDB alike. Nothing is chosen for
 that when it is built: SpamAssassin has the code for each, and uses the
@@ -42,9 +49,11 @@ its database locked. What they mend:
 - A scan that ran into its time limit could leave its session in the
   database open, with a lock on which every other then waited.
 
-A host that has 4.0.3 from an installer that did not add them all gets them
-with the next upgrade, which builds and installs it again.
-spamassassin-source (below) names what a host has (PATCH).
+A host that has 4.0.3 from an installer that did not add them all, or with an
+earlier date in its version, gets them with the next upgrade, which builds
+and installs it again. One that has them all from before the version had a
+date (the last days of December 2026) is offered the same, to have it: yes as
+it comes, and unattended it is done.
 
 They come with the release after 4.0.3, and the patch goes then.
 
@@ -152,7 +161,7 @@ maia.conf's $sa_learn becomes /usr/local/bin/sa-learn, and the nightly job
 in root's crontab runs /usr/local/bin/sa-update. Two files in /etc/maia
 (FreeBSD: /usr/local/etc/maia-mailguard) are the installer's record:
 spamassassin-source says which release is installed and with which fixes
-(PATCH), and spamassassin-files lists its files.
+(PATCH, PATCH_TAG), and spamassassin-files lists its files.
 
 
 What changes for the host
@@ -271,11 +280,12 @@ Moving the pin
 files/spamassassin.pin has the release's version and the SHA-256 checksum
 of its .tar.gz, and the name and checksum of the rules released with it,
 all from the release's announcement. A new release is those four lines,
-and a run of the tests. PATCH, PATCH_FIXES (how many they are) and
-PATCH_REASON go when the new release has the fixes; new ones are a patch in
-files/, under a new name, so that hosts that have the release already get
-them. A pin with no PATCH line adds
-nothing.
+and a run of the tests. The PATCH lines go when the new release has the
+fixes. Other fixes for the same release are a change to the patch in files/
+and a new date, in the pin's PATCH_TAG and in the patch, which sets the
+version (@EXTRA_VERSION in lib/Mail/SpamAssassin.pm): hosts with an earlier
+date then build it again. PATCH_FIXES is how many fixes they are. A pin with
+no PATCH line adds nothing.
 
 MAIA_SPAMASSASSIN_PIN, in the installer's environment, names another file
 in the same form, to use in the pin's place: for a site that moves to a
