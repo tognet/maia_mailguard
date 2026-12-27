@@ -379,6 +379,7 @@ fi
 
 # ------------------------------------------------------- the installer again
 note "the installer again, which upgrades: nothing changes"
+cp installer.tmpl /tmp/parts-installer.tmpl
 printf 'UPGRADE\n' >installer.tmpl
 MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade.log 2>&1
 status=$?
@@ -434,8 +435,12 @@ fi
 
 if [ "$what" != mx-scan ]; then
     note "HTTPS for the web interface"
+    # (with the install's own answers)
+    cp installer.tmpl /tmp/parts-upgrade.tmpl
+    cp /tmp/parts-installer.tmpl installer.tmpl
     sh tests/https-test.sh /tmp/parts-install.log
     failures=$((failures + $?))
+    cp /tmp/parts-upgrade.tmpl installer.tmpl
 fi
 
 # ./install --check, on a host with some of the parts
