@@ -129,12 +129,13 @@ if [ "$db_local" = 1 ]; then
                 my %c = (dsn => "DBI:" . ($pg ? "Pg:dbname" : "mysql:database") . "=$ENV{KN};host=$ENV{KH}" . ($ENV{KP} ne "" ? ";port=$ENV{KP}" : ""),
                          username => $ENV{KU}, password => $ENV{KW});
                 for (sort keys %c) { (my $v = $c{$_}) =~ s/([\\\x27])/\\$1/g; print "\$$_ = \x27$v\x27;\n" }
-                print "1;\n"' >"$_kc"
+                print "1;\n"' >"$_kc" 2>/dev/null
         _ke=$(db_try "$_kc")
         _ks=$?
         rm -f "$_kc"
-        # (without Perl's database modules, which the install brings, it is
-        # not known: rescue mode has just seen it work)
+        # (without Perl, or its database modules, which the install brings, it
+        # is not known: rescue mode has just seen it work)
+        command -v perl >/dev/null 2>&1 || _ks=0
         case "$_ks:$_ke" in 0:* | *"Can't locate"* | *install_driver*) ;; *) continue ;; esac
         db_kept=kept
         if grep -q -e '^STATE=empty' -e '^DB_LOAD_TABLES=yes' "$_k"; then db_kept=empty; load_tables=1; fi
