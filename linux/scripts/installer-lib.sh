@@ -74,6 +74,10 @@ installer_options() {
 
 # stage TEXT: a heading for the next part of the install
 stage() {
+  # (an install that goes on writes down how far it came: frontend/unfinished.sh)
+  if [ "${MAIA_INSTALL_GOING:-0}" = 1 ] && [ -f "${MAIA_INSTALL_RECORD:-}" ]; then
+    printf 'STAGE=%s\n' "$*" >>"$MAIA_INSTALL_RECORD"
+  fi
   printf '\n%s==> %s%s\n' "$c_stage" "$*" "$c_off"
 }
 
@@ -645,6 +649,16 @@ db_make() {
     echo "ROOTPASS=password in installer.tmpl."
     return 1
   fi
+  # an account that an install which did not finish made here
+  # (frontend/unfinished.sh) gets this install's password
+  _anew=0
+  if command -v record_has >/dev/null 2>&1; then
+    record_has DBUSER_MADE "$_du" && _anew=1
+  else
+    record_has() { return 1; }
+    install_note() { :; }
+  fi
+  _hadb=$(db_root -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = $(db_text "$_dn")" 2>/dev/null)
   # (the password's characters as they are, whatever the server's settings)
   if ! _err=$(
     {
@@ -653,6 +667,7 @@ db_make() {
       echo "CREATE DATABASE IF NOT EXISTS $(db_name "$_dn") CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
       for _h in localhost %; do
         printf "CREATE USER IF NOT EXISTS %s@'%s' IDENTIFIED BY %s;\n" "$(db_text "$_du")" "$_h" "$(db_text "$(tmpl MAIAPASS)")"
+        [ "$_anew" = 0 ] || printf "ALTER USER %s@'%s' IDENTIFIED BY %s;\n" "$(db_text "$_du")" "$_h" "$(db_text "$(tmpl MAIAPASS)")"
         printf "GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON %s.* TO %s@'%s';\n" "$(db_name "$_dn")" "$(db_text "$_du")" "$_h"
       done
     } | db_root 2>&1
@@ -661,6 +676,8 @@ db_make() {
     echo "$_err" | head -n 5 | sed 's/^/  /'
     return 1
   fi
+  [ "$_had" != 0 ] || install_note DBUSER_MADE "$_du"
+  [ "$_hadb" != 0 ] || install_note DB_MADE "$_dn"
   if ! _err=$(db_try maia.conf); then
     case "$_had:$_err" in
     0:*) _was=0 ;;
@@ -686,7 +703,18 @@ db_make() {
   fi
   # shellcheck disable=SC2086
   set -- $_r
-  if [ "$1" = "$2" ]; then
+  if [ "$1" != 0 ] && [ "$1" != "$2" ] && [ "$3" = 0 ] && record_has DB_MADE "$_dn" && ! record_has DB_LOADED "$_dn"; then
+    # (made by an install that stopped while it loaded the tables: made anew)
+    if { echo "DROP DATABASE $(db_name "$_dn");"
+         echo "CREATE DATABASE $(db_name "$_dn") CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"; } | db_root; then
+      echo "The install that did not finish left $1 of Maia's $2 tables: the database $_dn is made anew."
+      set -- 0 "$2" 0
+    fi
+  fi
+  if [ "$1" = "$2" ] && record_has DB_LOADED "$_dn"; then
+    ok "the database $_dn has Maia's tables, from the install that did not finish, and Maia logs in to it as $_du"
+    return 0
+  elif [ "$1" = "$2" ]; then
     warn "the database $_dn was on this host already, with Maia's tables: they are kept as they are"
     echo "(Where they are an earlier version's, or for a new and empty database, run the"
     echo "installer again with --rescue.)"
@@ -703,6 +731,7 @@ db_make() {
     echo "$_err" | head -n 5 | sed 's/^/  /'
     return 1
   fi
+  install_note DB_LOADED "$_dn"
   ok "the database $_dn is there with Maia's tables, and Maia logs in to it as $_du"
 }
 
@@ -2175,6 +2204,8 @@ after_rescue() {
   return 0
 }
 upgrade_if_installed() {
+  # (an install that did not finish)
+  . ./frontend/unfinished.sh
   # (an installer that did not read its options first: now)
   [ "$options_done" = 1 ] || installer_options "$@"
   _rescue=${MAIA_INSTALL_RESCUE:-0}
@@ -2184,13 +2215,32 @@ upgrade_if_installed() {
   if [ "$_rescue" = 1 ]; then
     release_check install
     sh ./upgrade/maia-upgrade.sh --rescue || exit 1
+    rm -f "$install_record"
     after_rescue
     return 0
   fi
   echo "Looking at what is on this host already: a moment..."
   if sh ./upgrade/maia-upgrade.sh --installed; then
     release_check upgrade
-    if [ "$UNATTENDED" = 1 ]; then
+    _left=0
+    if install_left; then
+      # an install that did not finish: started again, as a rule
+      _left=1
+      MAIA_UNFINISHED=$(install_left_says)
+      if install_left_lately; then MAIA_UNFINISHED_FIRST=again; else MAIA_UNFINISHED_FIRST=upgrade; fi
+      export MAIA_UNFINISHED MAIA_UNFINISHED_FIRST
+    fi
+    if [ "$_left$UNATTENDED" = 11 ]; then
+      warn "$MAIA_UNFINISHED"
+      if [ "$MAIA_UNFINISHED_FIRST" = again ]; then
+        echo "It is started again, over what is here."
+        release_check install
+        install_again
+        return 0
+      fi
+      echo "That was more than a week ago: what is here is upgraded. (To start the install"
+      echo "again instead: touch $install_record, and run this once more.)"
+    elif [ "$UNATTENDED" = 1 ]; then
       echo "(Rescue mode moves it all aside and installs as if new instead:"
       echo "run this installer with --rescue, see \"Rescue mode\" in docs/upgrade.txt.)"
     else
@@ -2201,17 +2251,39 @@ upgrade_if_installed() {
         sh ./upgrade/maia-upgrade.sh --check
         exit $?
       fi
+      if [ "$_do" = again ]; then
+        release_check install
+        install_again
+        return 0
+      fi
       if [ "$_do" = rescue ]; then
         release_check install
         sh ./upgrade/maia-upgrade.sh --rescue || exit 1
+        rm -f "$install_record"
         after_rescue
         return 0
       fi
     fi
     MAIA_INSTALLER=$(basename "$0" .sh) sh ./upgrade/maia-upgrade.sh
-    exit $?
+    _st=$?
+    [ "$_st" != 0 ] || rm -f "$install_record"
+    exit "$_st"
+  fi
+  if [ -f "$install_record" ]; then
+    # (it did not come to anything of Maia's)
+    warn "$(install_left_says)"
+    echo "This one starts from the beginning."
+    MAIA_INSTALL_AGAIN=1; export MAIA_INSTALL_AGAIN
   fi
   release_check install
+}
+
+# banner: the lines read, between lines of stars, for what is not to be missed
+banner() {
+  _stars="************************************************************************"
+  printf '\n%s%s%s\n' "$c_warn" "$_stars" "$c_off"
+  while IFS= read -r _l; do printf '%s***%s  %s\n' "$c_warn" "$c_off" "$_l"; done | sed 's/ *$//'
+  printf '%s%s%s\n' "$c_warn" "$_stars" "$c_off"
 }
 
 # locale_en_us: en_US.UTF-8 is among this host's languages, beside those it has

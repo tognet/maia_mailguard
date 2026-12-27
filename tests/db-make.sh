@@ -133,6 +133,35 @@ make maiatest maiatest first
 [ "$status" = 0 ] && grep -q "other tables than Maia's (1), which stay" out && logins >/dev/null \
     && pass "a database with other tables gets Maia's beside them" || { bad "a database with other tables (status $status):"; cat out; }
 
+# 2b. what an install that did not finish made itself (frontend/unfinished.sh):
+# its account gets the new password, and a database that it did not load all
+# of the tables into is made anew, unless there is something else in it
+clean
+MAIA_INSTALL_RECORD=$work/record; MAIA_INSTALL_GOING=1
+. ./frontend/unfinished.sh
+echo "STARTED=now" >record
+make maiatest maiatest first
+[ "$status" = 0 ] && record_has DB_MADE maiatest && record_has DBUSER_MADE maiatest && record_has DB_LOADED maiatest \
+    && pass "an install writes down the database and the account that it makes" || { bad "an install's record (status $status):"; cat out record; }
+make maiatest maiatest second
+[ "$status" = 0 ] && grep -q "has Maia's tables, from the install that did not finish" out && logins >/dev/null \
+    && pass "started again with another password: its account gets that, and its tables stay" || { bad "an install that is started again (status $status):"; cat out; }
+db_root maiatest -e 'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE maia_users'
+make maiatest maiatest second
+[ "$status" != 0 ] && grep -q "of Maia's [0-9]* tables, not all" out \
+    && pass "a table that is gone after it had loaded them all: left alone" || { bad "a table that is gone since (status $status):"; cat out; }
+grep -v '^DB_LOADED=' record >r2 && cat r2 >record
+db_root maiatest -e 'CREATE TABLE other (id INT)'
+make maiatest maiatest second
+[ "$status" != 0 ] && grep -q "of Maia's [0-9]* tables, not all" out \
+    && pass "and so is one with something else in it" || { bad "a database with something else in it (status $status):"; cat out; }
+db_root maiatest -e 'DROP TABLE other'
+make maiatest maiatest second
+[ "$status" = 0 ] && grep -q 'is made anew' out && logins >/dev/null \
+    && pass "one that it stopped in while it loaded the tables is made anew" || { bad "a database with some of the tables (status $status):"; cat out; }
+rm -f record
+MAIA_INSTALL_GOING=0
+
 # 3. the server's own names are refused before anything is made
 for l in DBNAME=mysql DBUSER=root 'DBNAME=a`b' "DBUSER=o'k"; do
     tmpl_write maiatest maiatest x

@@ -283,6 +283,8 @@ jobs:
           esac
           # Rocky Linux 9: a firewalld that runs already
           case "${{ matrix.installer }}" in rocky-9) firewalld=1 ;; *) firewalld=0 ;; esac
+          # an install that is stopped on its way, and started again
+          case "${{ matrix.installer }}" in debian-13|rocky-10) interrupt=1 ;; *) interrupt=0 ;; esac
           echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa, firewalld: $firewalld"
           case "${{ matrix.installer }}" in
             # some of Maia's parts: tests/parts-and-test.sh
@@ -293,7 +295,7 @@ jobs:
               case "$installer" in fedora-*) installer=fedora ;; esac
               docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"
               ;;
-            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -e MAIA_TEST_FIREWALLD=$firewalld -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -e MAIA_TEST_FIREWALLD=$firewalld -e MAIA_TEST_INTERRUPT=$interrupt -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

@@ -413,11 +413,54 @@ make_backup() {
     : >"$backup/replaced.txt"; : >"$backup/new.txt"; : >"$backup/kept.txt"
     backup_made=1
 }
-# keep_copy FILE: copy FILE, as it is, to the backup folder.
+# keep_copy FILE: copy FILE, as it is, to the backup folder. When that cannot
+# be done (a full disk, say), nothing is put in FILE's place, and the upgrade
+# stops: rollback.sh could not put FILE back. (A part of a copy goes: rollback.sh
+# would take it for the whole.)
 keep_copy() {
     make_backup
-    mkdir -p "$backup/files$(dirname "$1")"
-    cp -Pp "$1" "$backup/files$1"
+    if mkdir -p "$backup/files$(dirname "$1")" && cp -Pp "$1" "$backup/files$1" \
+            && { [ -L "$1" ] || cmp -s "$1" "$backup/files$1"; }; then
+        return 0
+    fi
+    rm -f "$backup/files$1"
+    fail "$1 could not be copied to the backup folder, $backup, so it is not replaced$(room_says "$backup")"
+    exit 1
+}
+# keep_all PATH: the same for a file, or a folder with all that is in it.
+keep_all() {
+    make_backup
+    if mkdir -p "$backup/files$(dirname "$1")" && cp -Rp "$1" "$backup/files$1"; then return 0; fi
+    rm -rf "${backup:?}/files$1"
+    fail "$1 could not be copied to the backup folder, $backup, so it stays as it is$(room_says "$backup")"
+    exit 1
+}
+# room PATH: how many MB are free where PATH is, or is to be
+room() {
+    _rp=$1
+    while [ ! -d "$_rp" ]; do _rp=$(dirname "$_rp"); done
+    df -kP "$_rp" 2>/dev/null | awk 'NR == 2 { printf "%d\n", $4 / 1024 }'
+}
+# room_says PATH: for a message, when there is next to none
+room_says() {
+    _rm=$(room "$1")
+    case "$_rm" in '' | *[!0-9]*) return 0 ;; esac
+    [ "$_rm" -ge 5 ] || echo ": the disk is full"
+}
+# room_check: before anything changes: there is room for the copies, and for
+# this version's files. (What packages take, pkg and its kind look at.)
+room_need=50
+room_check() {
+    for _rc in "$(dirname "$backup")" "$(dirname "$maiad_bin")" "$scripts_dir" "${web_dir:-}"; do
+        [ -n "$_rc" ] || continue
+        _rm=$(room "$_rc")
+        case "$_rm" in '' | *[!0-9]*) continue ;; esac
+        if [ "$_rm" -lt "$room_need" ]; then
+            fail "there are $_rm MB free where $_rc is, and the upgrade wants $room_need, for the copies of"
+            fail "what it replaces and for this version's files: $nothing"
+            exit 1
+        fi
+    done
 }
 # make_dirs DIR: makes DIR and any folder above it that is missing, each with
 # the owner and mode of the one it is in, and records them as new.
@@ -429,6 +472,7 @@ make_dirs() {
 }
 # put SOURCE TARGET: TARGET gets SOURCE's content. An existing TARGET keeps its
 # owner and mode; a new one gets the owner of its folder and SOURCE's mode.
+# When that cannot be done, TARGET stays as it was, and the upgrade stops.
 put() {
     if [ -e "$2" ] && [ ! -L "$2" ]; then
         _owner=$(owner_of "$2"); _mode=$(mode_of "$2")
@@ -437,8 +481,11 @@ put() {
         make_dirs "$_dir"
         _owner=$(owner_of "$_dir"); _mode=$(mode_of "$1")
     fi
-    cp "$1" "$2.maia-upgrade.$$" && chown "$_owner" "$2.maia-upgrade.$$" \
-        && chmod "$_mode" "$2.maia-upgrade.$$" && mv -f "$2.maia-upgrade.$$" "$2"
+    if cp "$1" "$2.maia-upgrade.$$" && chown "$_owner" "$2.maia-upgrade.$$" \
+        && chmod "$_mode" "$2.maia-upgrade.$$" && mv -f "$2.maia-upgrade.$$" "$2"; then return 0; fi
+    rm -f "$2.maia-upgrade.$$"
+    fail "$2 could not be written$(room_says "$2")"
+    exit 1
 }
 count_replaced=0; count_new=0; count_kept=0; count_pkgnew=0
 # program SOURCE TARGET: code; replaced when it differs.
@@ -1509,6 +1556,7 @@ layout_check() {
     return 0
 }
 
+room_check
 layout_check first
 
 # On FreeBSD, what pkg would do with the package lines that will run, before

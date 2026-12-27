@@ -8,6 +8,9 @@ and says what is right, what is not, and what helps. It changes nothing. It
 is also on the installer's first screen, on a host that has Maia ("Check
 this install"). It takes half a minute or so.
 
+The installers do the same at the end of an install, and say so when
+something does not work.
+
 What is compared is compared with this source tree: run it from the one the
 host was installed or upgraded from, or from a newer one to see what an
 upgrade would have to do.

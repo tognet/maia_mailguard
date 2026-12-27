@@ -31,6 +31,39 @@ To install as on a new host instead, with what is there moved aside and
 Maia's database cleared, run the installer with --rescue: see "Starting
 over" below.
 
+An install that did not finish is not upgraded, but started again: see the
+next section.
+
+
+An install that did not finish
+------------------------------
+
+From its first change to its end, an install is on record, in
+/var/backups/maia-install-unfinished. When it stops in between (an error,
+Ctrl-C, a connection that was lost, a reboot), that is still there, and the
+next run of the installer says so, and how far it came. Its first screen has
+"Start the install again" as the first choice then, before the upgrade, which
+would leave out what the install had not come to. The answers of the first
+time, in installer.tmpl, are shown, to be taken or given anew.
+
+Started again, the install goes over what is there:
+
+- Maia's configuration files are made anew. Those that are there are kept in
+  /var/backups/maia-before-install-<date>.
+- The database and its account, where the first install made them: the
+  account gets the password that is given now, and tables that were not all
+  loaded are loaded anew. A database or an account that was there before the
+  first install is left as it is.
+
+Unattended, the install is started again too, and says so.
+
+An install that came to its end, and found there that something does not work
+(it looks over what it installed, as ./install --check does), is on record
+too. Once all of it works, by whatever you did about it, the record goes at
+the next run, and the installer upgrades as on any other host. When the
+record is more than a week old, the upgrade is the first choice, and what an
+unattended run does, as the host may well be in use since.
+
 
 What it does
 ------------
@@ -173,6 +206,11 @@ What it does
    takes a few seconds), and sums up: what was replaced and added, which
    files were kept with a .pkgnew beside them, and files of the web interface
    this version does not have (left where they are).
+
+It looks for 50 MB of room for the backup folder and for Maia's files before
+anything changes. A file whose copy cannot be made (a full disk, say) is not
+replaced, and the upgrade stops there, with rollback.sh for what it had
+replaced until then.
 
 Running the upgrade again changes nothing more: it says the host has this
 version, and lists the .pkgnew files still waiting to be merged.

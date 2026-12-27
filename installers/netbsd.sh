@@ -78,6 +78,10 @@ grep -q -x DB_INSTALL installer.tmpl && db_install=1
 echo "The install takes a while: it installs packages, builds Perl's MySQL"
 echo "driver, and fetches ClamAV's signatures and SpamAssassin's rules."
 
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
+
 . ./netbsd/scripts/packages-lib.sh
 
 # rc_conf NAME VALUE: NAME=VALUE in /etc/rc.conf, in place of any line that
@@ -445,7 +449,10 @@ cron_install
 . ./frontend/sa-channels.sh
 sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -487,3 +494,7 @@ echo "(docs/README-netbsd.txt)."
 # (frontend/firewall.sh)
 . ./frontend/firewall.sh
 firewall_summary
+
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends

@@ -45,6 +45,15 @@ before)
     ;;
 after)
     log=${2:?usage: sh tests/host-state.sh after LOG}
+    # the install looked over itself, and left no record of an unfinished one
+    # (frontend/unfinished.sh)
+    if grep -q '^ok: it works: no problem was found' "$log" && [ ! -e /var/backups/maia-install-unfinished ]; then
+        ok "the installer looked over what it installed, and found no problem"
+    else
+        fail "the installer found a problem in what it installed, or did not look:"
+        sed -n '/^==> Looking over what/,/^==> /p' "$log" | head -n 40
+        [ ! -e /var/backups/maia-install-unfinished ] || cat /var/backups/maia-install-unfinished
+    fi
     if [ "$debian" = 1 ]; then
         if locale -a | grep -q -i '^de_DE\.utf'; then ok "the host's own language is still here"; else fail "the host's own language, de_DE.UTF-8, is gone: $(locale -a | tr '\n' ' ')"; fi
         if locale -a | grep -q -i '^en_US\.utf'; then ok "and en_US.UTF-8"; else fail "en_US.UTF-8 is missing"; fi

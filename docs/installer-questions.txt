@@ -41,6 +41,13 @@ goes on.
 The releases are listed in frontend/releases.sh.
 
 
+An install that did not finish
+------------------------------
+
+The next run says that it did not, and offers to start it again, with the
+answers that were given (upgrade.txt).
+
+
 On a host that has no Maia Mailguard
 ------------------------------------
 
