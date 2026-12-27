@@ -125,8 +125,8 @@ mail. Where it is somewhere else:
   ./install --check --url=https://mail.example.com/maia/
 
 The firewall: whether firewalld or ufw, where one is on, lets in the ports
-that Maia needs here: 25 for mail, 80 (or 443) for the web interface, and
-the mail programs' where this host has mailboxes. The rules of pf, npf and
+that Maia needs here: 25 for mail, 80 and 443 for the web interface (443
+where it has HTTPS), and the mail programs' where this host has mailboxes. The rules of pf, npf and
 ipfw are not read, nor a firewall in front of the host seen: the ports are
 named, to be looked at there.
 

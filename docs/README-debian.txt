@@ -123,7 +123,9 @@ installer opens them in it.)
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
+  443/tcp   the same with HTTPS, once you have set that up
   587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
@@ -169,7 +171,7 @@ SpamAssassin itself.
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot-imapd and
-  dovecot-pop3d) for IMAP and POP3, and sets up Postfix's port 587 for
+  dovecot-pop3d) for IMAP and POP3, and sets up Postfix's ports 587 and 465 for
   mail programs, with a TLS certificate signed by itself in /etc/maia/tls,
   for you to replace with a real one. See mail-routing.txt.
 - clamd listens on /run/clamav/clamd.ctl, Debian's own setting, which

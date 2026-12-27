@@ -92,7 +92,7 @@ How
    MAILDOMAIN  the domain this server takes mail for; DOMAIN when the
                line is left out
    DELIVERY    local: to mailboxes on this host, its system accounts,
-               with Dovecot for IMAP and POP3 and Postfix's port 587;
+               with Dovecot for IMAP and POP3 and Postfix's ports 587, 465;
                server: on to another mail server, which has the mailboxes
                (NEXTHOP); none: Postfix's routing is left as it is, for you
                to set (also when the line is left out)

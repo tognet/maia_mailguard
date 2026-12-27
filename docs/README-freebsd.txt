@@ -141,7 +141,9 @@ to be open, for you to open, and with the line for /etc/pf.conf where pf is on:
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
+  443/tcp   the same with HTTPS, once you have set that up
   587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
@@ -200,7 +202,7 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
-  and sets up Postfix's port 587 for mail programs, with a TLS certificate
+  and sets up Postfix's ports 587 and 465 for mail programs, with a TLS certificate
   signed by itself in /usr/local/etc/maia-mailguard/tls, for you to
   replace with a real one. See mail-routing.txt.
 - The installer does not make Postfix the system's mailer: the sendmail
