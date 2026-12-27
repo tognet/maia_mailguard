@@ -204,7 +204,10 @@ own_says() {
                     */crontabs/* | */cron/tabs/* | /var/spool/cron/*) _or=${_ow##*/} ;;
                     esac
                     [ -n "$_or" ] || _or=${daemon_user:-root}
-                    if [ "$_or" = root ]; then echo "   try it: $_on"; else echo "   try it: su -s /bin/sh $_or -c '$_on'"; fi
+                    if [ "$_or" = root ]; then echo "   try it: $_on"
+                    # (FreeBSD's su has another -s; with -m it takes the shell of whoever runs it)
+                    elif [ "$OS" = freebsd ]; then echo "   try it: su -m $_or -c '$_on'"
+                    else echo "   try it: su -s /bin/sh $_or -c '$_on'"; fi
                 fi
             done 4<"$tmp/own-carried"
         fi
