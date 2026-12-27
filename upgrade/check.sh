@@ -255,10 +255,16 @@ ck_file() {
         echo "$3" >>"$tmp/ck-older"
     fi
 }
+# ck_elder: this is an earlier version's install, whose files are not all
+# there are now: maiad is another one, or ten files of a kind are
+ck_elder=0
 ck_files_new() { : >"$tmp/ck-missing"; : >"$tmp/ck-older"; : >"$tmp/ck-own"; }
 # ck_files_say WHAT: what those lists have
 ck_files_say() {
-    if [ -s "$tmp/ck-missing" ]; then
+    [ "$(ck_count "$tmp/ck-older")" -lt 10 ] || ck_elder=1
+    if [ -s "$tmp/ck-missing" ] && [ "$ck_elder" = 1 ]; then
+        ck_warn "$1: $(ck_count "$tmp/ck-missing") of this version's are not here: $(ck_names "$tmp/ck-missing")" "./install brings what is new"
+    elif [ -s "$tmp/ck-missing" ]; then
         ck_bad "$1: files are missing: $(ck_names "$tmp/ck-missing")" "./install puts them back"
     fi
     if [ -s "$tmp/ck-older" ]; then
@@ -272,11 +278,14 @@ ck_files_say() {
 }
 if [ "$has_scanner" = 1 ]; then
     if [ ! -e "$maiad_bin" ]; then
+        ck_elder=1
         ck_warn "maiad is $maiad_old, where it was before 1.0.6" "./install moves it to $maiad_bin"
     elif cmp -s "$maiad_src" "$maiad_bin"; then
         ck_ok "maiad: this version's, $maiad_bin"
     else
+        ck_elder=1
         _v=$(_ver "$maiad_bin")
+        [ "$_v" != "$ck_version" ] || _v=
         ck_warn "maiad ($maiad_bin) is not this version's: it is an earlier one's${_v:+ ($_v)}, or changed here" "./install upgrades it"
     fi
 fi
@@ -791,8 +800,11 @@ if [ "$ck_web" = 1 ]; then
             ck_note "what PHP needs is not checked: PHP's command line is not installed here"
         fi
     fi
+    # (this version's themes: one that an earlier version had can have been
+    # left without)
     for _t in "$web_dir"/themes/*/; do
-        [ -d "${_t}compiled" ] || echo "themes/$(basename "$_t")/compiled"
+        _t=$(basename "$_t")
+        [ -d "$web_dir/themes/$_t/compiled" ] || [ ! -d "php/themes/$_t" ] || echo "themes/$_t/compiled"
     done >"$tmp/ck-compiled"
     [ ! -s "$tmp/ck-compiled" ] || ck_bad "folders that PHP writes to are missing: $(ck_names "$tmp/ck-compiled")" "./install makes them"
 fi
