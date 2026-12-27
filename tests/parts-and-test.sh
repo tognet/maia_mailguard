@@ -152,13 +152,13 @@ note "a database server, as the one this host's database is on"
     *)
         if command -v apt-get >/dev/null 2>&1; then
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update -q && apt-get install -y -q mariadb-server && systemctl start mariadb
+            apt-get update -q && apt-get install -y -q mariadb-server && systemctl enable --now mariadb
         elif command -v pacman >/dev/null 2>&1; then
             pacman -Sy --noconfirm --needed mariadb \
                 && mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql \
-                && systemctl start mariadb
+                && systemctl enable --now mariadb
         else
-            yum install -y mariadb-server && systemctl start mariadb
+            yum install -y mariadb-server && systemctl enable --now mariadb
         fi
         ;;
     esac
