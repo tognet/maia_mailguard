@@ -1691,6 +1691,9 @@ sa_change() {
     make_backup
     [ -f "$conf_dir/maia.conf" ] && cp -p "$conf_dir/maia.conf" "$backup/maia.conf.before-spamassassin"
     sa_upgrading=1
+    # (the release's record goes there: where the folder is new, rollback.sh
+    # is to remove it)
+    make_dirs "$conf_dir"
     if sa_source_install; then
         # (the package can be newer than was known: sa_source_install says so)
         sa_source_here && sa_done=$sa_do
