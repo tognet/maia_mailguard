@@ -102,7 +102,7 @@ sa_nightly() {
     [ -n "$_un" ] || _un=${_tm%.timer}.service
     systemctl cat "$_un" 2>/dev/null </dev/null | sed -n 's/^ExecStart[A-Za-z]*=[-@:+!]*//p' >"$_nt/unit"
     for _ex in $(awk '{ print $1 }' "$_nt/unit"); do
-      if [ -f "$sa_nightly_root$_ex" ] && [ "$(head -c 2 "$sa_nightly_root$_ex" 2>/dev/null | tr -d '\0')" = '#!' ]; then
+      if [ -f "$sa_nightly_root$_ex" ] && head -n 1 "$sa_nightly_root$_ex" 2>/dev/null | LC_ALL=C grep -q '^#!'; then
         cat "$sa_nightly_root$_ex" >>"$_nt/unit"
       fi
     done
