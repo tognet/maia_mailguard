@@ -81,6 +81,10 @@ echo
 echo "Feel free to take a break!"
 echo
 
+# packages that are locked (pkg lock) are unlocked for the "pkg install"
+# lines they are in the way of, and locked again
+. "./${OS}/scripts/pkg-locks.sh"
+
 stage "Installing the base packages"
 slow
 # install stage 1 packages

@@ -760,6 +760,8 @@ on_exit() {
     # --rescue, stopped while it reinstalled the database server's packages:
     # what kept them from starting it goes (upgrade/rescue.sh)
     [ "${rescue_policy_rc:-0}" = 1 ] && rm -f /usr/sbin/policy-rc.d
+    # and the packages it had unlocked, and not locked again yet
+    [ -n "${rescue_unlocked:-}" ] && rescue_lock_again
     rm -rf "$tmp"
 }
 trap on_exit EXIT

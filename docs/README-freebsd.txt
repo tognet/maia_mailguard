@@ -144,6 +144,17 @@ with a newer Maia Mailguard. What that does and what it changes for the host
 is in spamassassin-source.txt.
 
 
+Packages that are locked
+------------------------
+
+pkg refuses a whole "pkg install" line when it names a package that is
+locked (pkg lock), or would have to change one that is. The installer
+unlocks what is in the way of a line for that line, and locks it again right
+after, at the version it has then. Its summary names what is locked, before
+it is said yes to. Unattended, that takes a line UPGRADE_UNLOCK in
+installer.tmpl; without it, pkg refuses the line, and the installer says so.
+
+
 The services
 ------------
 
