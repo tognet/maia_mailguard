@@ -119,8 +119,8 @@ own_check() {
         echo "What helps: give Maia a folder of its own there, and name that instead."
         case "$1" in
         scripts | templates)
-            _on=/var/amavisd/maia/$1
-            [ "$_od" != "$_on" ] || _on=/var/maia/$1
+            # (one that is not there yet)
+            for _on in "/var/amavisd/maia/$1" "/var/maia/$1" "/var/maia-old/$1"; do [ -e "$_on" ] || break; done
             echo "For instance:"
             echo
             echo "  mkdir -p $_on"
