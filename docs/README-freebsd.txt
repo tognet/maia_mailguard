@@ -9,9 +9,9 @@ How Maia is installed on FreeBSD, and what is particular to it.
   Unattended   docs/freebsd-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt. That also upgrades
                Maia 1.0.4 from the old FreeBSD package (see below).
-  Starting     ./install --rescue: a list to tick of what moves aside, Maia's
-  over         folders and database, Postfix and the rest ("Starting over"
-               in docs/upgrade.txt).
+  Rescue       ./install --rescue: a list to tick of what moves aside, Maia's
+  mode         folders, Postfix and the rest, its database only if ticked
+               ("Rescue mode" in docs/upgrade.txt).
 
   ./install
 

@@ -160,11 +160,16 @@ ROLES= gives them, and leaves an unused web interface from before 1.05
 where it is, unless there is a line OLD_WEB=move or
 OLD_WEB=upgrade. What this version needs that is missing is installed.
 
-To start over instead, the installer takes --rescue (or
-MAIA_INSTALL_RESCUE=1): Maia's folders move aside and its database is
-dropped, and so do the settings of Postfix, Dovecot, ClamAV and
-SpamAssassin, whose packages are removed, and installed as on a new host,
-and the installer's cron jobs. If a package cannot be downloaded first,
+For rescue mode instead, the installer takes --rescue (or
+MAIA_INSTALL_RESCUE=1): Maia's folders move aside, and so do the settings of
+Postfix, Dovecot, ClamAV and SpamAssassin, whose packages are removed, and
+installed as on a new host, and the installer's cron jobs. Maia's database
+on this host is kept while it is in order, and the new install uses it: with
+DB_INSTALL in installer.tmpl, --rescue writes the database there and its
+login into installer.tmpl in its place, with DB_KEPT=yes.
+MAIA_INSTALL_RESCUE_MAIADB=wipe has it dropped, and made anew with
+installer.tmpl's own; so does a database that is not in order. If a package
+cannot be downloaded first,
 nothing changes; if one cannot be removed or installed, --rescue stops
 there, and the same command again goes on from it. MAIA_INSTALL_RESCUE_KEEP
 names what to leave alone (MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"),
@@ -173,7 +178,7 @@ MAIA_INSTALL_RESCUE_DUMP=1 dumps Maia's database first. Starting the
 database server itself over, when it cannot be used as it is, needs
 MAIA_INSTALL_RESCUE_DBSERVER=erase too. Packages that are locked (pkg lock)
 and in the way need a line UPGRADE_UNLOCK in installer.tmpl, as they do for
-a new install and for the upgrade. See "Starting over" in upgrade.txt.
+a new install and for the upgrade. See "Rescue mode" in upgrade.txt.
 
 Colours
 -------

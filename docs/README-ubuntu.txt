@@ -155,7 +155,7 @@ SpamAssassin itself.
   with MySQL's server (Ubuntu's mysql-server) or Percona's, which apt-get
   would remove to install MariaDB's, the installer stops before it changes
   anything; --rescue can replace it, with its line for the database server
-  ticked ("Starting over" in docs/upgrade.txt).
+  ticked ("Rescue mode" in docs/upgrade.txt).
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
   does (maia_config.size_limit, on the web interface's System
