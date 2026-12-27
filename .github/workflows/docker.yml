@@ -34,6 +34,8 @@ on:
       - 'maia_templates/**'
       - 'files/*.sql'
       - 'files/*.cf'
+      - 'files/spamassassin.pin'
+      - 'files/spamassassin-*.patch'
       - 'files/htmlpurifier-*'
       - 'files/composer/**'
       - '.github/workflows/docker.yml'
