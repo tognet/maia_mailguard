@@ -27,16 +27,29 @@ log() {
             my $t = $now - 80000 + int($i * 79000 / $n);
             print $at->($t), " mx postfix/smtpd[9]: connect from unknown\n" if $i % 10 == 0;
             print $at->($t), " mx maiad[7]: (00007-", $i % 20, ") Passed CLEAN, <a\@example.com> -> <b\@example.net>, Message-ID: <$i\@example.com>, Hits: 0.1, 2310 ms\n";
+            # (no trouble, for all their words)
+            print $at->($t), " mx maiad[7]: (00007-02) extra modules loaded: B/Hooks/EndOfScope.pm, Config/Tiny.pm, Fatal.pm, autodie/exception.pm\n",
+                $at->($t), " mx maiad[7]: (00007-02) Passed CLEAN, <a\@example.com> -> <b\@example.net>, Subject: \"TROUBLE: your order FAILED\", 12 ms\n",
+                $at->($t), " mx maiad[7]: (00007-02) SPAM-TAG, <fatal\@example.com> -> <b\@example.net>, No, score=1.2 tagged_above=-999\n" if $i % 100 == 0;
             print $at->($t), " mx maiad[7]: (00007-02) (!!)TROUBLE in check_mail: parts_decode FAILED: no space\n" if $bad && $i % int($n / $bad) == 0;
         }' "$1" "$2" >"$work/maillog"
 }
 says() { if grep -q -e "$1" "$work/out"; then ok "$2"; else fail "$2: $(cat "$work/out")"; fi; }
 
 log 500 0; perl upgrade/check.pl log "$work/none" "$work/maillog" >"$work/out"
-says "^ok maiad logged no trouble in the last day (500 lines, in $work/maillog)" "a day without trouble, and the day before is not counted"
+says "^ok maiad logged no trouble in the last day (515 lines, in $work/maillog)" "a day without trouble: the day before is not counted, nor the words of a subject, an address or a module's name"
 log 500 3; perl upgrade/check.pl log "$work/maillog" >"$work/out"
-says '^warn maiad logged trouble in the last day, 3 times' "trouble is counted"
+says '^warn maiad logged trouble in the last day, 3 times, the last of them [0-9]* minutes ago (in ' "trouble is counted, with how long ago the last of it was"
 says '^do 3 times, last at .*TROUBLE in check_mail: parts_decode FAILED: no space' "and shown once, with its last time"
+# what maiad says of trouble, as syslogd -vv writes it on FreeBSD
+for l in 'TROUBLE in check_mail: Take Action! FAILED: timed out' 'TROUBLE in process_request: Error writing a SMTP response to the socket: Broken pipe at (eval 131) line 835, <GEN38> line 699.' \
+    'virus_scan TIMED OUT, deferring the message' 'WARN: all primary virus scanners failed, considering backups' "connect_to_sql: unable to connect to DSN 'DBI:mysql:maia': gone" \
+    "Maia: [record_tests] Couldn't execute query: gone" 'SMTP shutdown: tempdir is to be PRESERVED: /var/amavisd/tmp' 'FAILED to notify recipients: 451'; do
+    echo "$(date '+%b %e %H:%M:%S') <local3.err> mx3 maiad[50366]: (50366-08) $l" >"$work/maillog"
+    perl upgrade/check.pl log "$work/maillog" >"$work/out"
+    grep -q '^warn maiad logged trouble in the last day, once, 0 minutes ago' "$work/out" || { fail "not taken for trouble: $l"; cat "$work/out"; bad=1; }
+done
+[ -n "${bad:-}" ] || ok "maiad's words for trouble are known, of the message, its scanners and its database"
 : >"$work/maillog"; perl upgrade/check.pl log "$work/maillog" >"$work/out"
 says '^note maiad logged nothing in the last day' "a log with nothing of maiad's"
 # a busy server's: with 150 MB of memory at most
