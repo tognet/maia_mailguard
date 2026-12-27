@@ -244,18 +244,19 @@ def sink():
 def db_server(kind, name, user):
     st, o = sh("sh tests/trials/db-server.sh %s %s %s" % (kind, name, user), env=dict(os.environ, DBPW=PW))
     show("a database server: " + kind, o, 40)
-    res(st == 0, "a database server of the trial's own: %s" % kind)
+    if not res(st == 0, "a database server of the trial's own: %s" % kind):
+        raise SystemError("what the trial starts from is not there")
 
 UPGRADE = [Q("What the upgrade does", "yes", maybe=True), Q("is on this host already", "enter"),
            Q("What this host does for Maia", "enter"),
            Q("Upgrade now\\?|Go ahead", "yes", maybe=True),
-           Q("Set TxRep right", "yes", maybe=True), Q("rules each night", "yes", maybe=True), Q("Restart maiad when", "yes", maybe=True),
+           Q("Set TxRep right", "yes", maybe=True), Q("rules each night", "yes", maybe=True), Q("Restart maiad when", "yes", maybe=True), Q("Maia's configuration files|Bring them up to date", "yes", maybe=True),
            Q("a dump of the database", "yes", maybe=True), Q("database's layout", "yes", maybe=True)]
 
 def found_choice(name, pick, menus, more=(), expect=0, **kw):
     return person(name, "./install", [Q("is on this host already", pick)] + list(more), menus, expect, **kw)
 def rescue(name, menus, tick=(), more=(), dump="no", **kw):
-    q = [Q("is on this host already|did not finish", "pick:Rescue mode")]
+    q = [Q("is on this host already|An install did not finish", "pick:Rescue mode")]
     if menus:
         q += [Q("what to clear", "enter")]
     else:
@@ -355,7 +356,8 @@ def c_web():
 def own_mail_setup():
     st, o = sh("sh tests/trials/own-mail.sh")
     show("a mail setup of the host's own", o, 60)
-    res(st == 0, "the host has a mail setup of its own")
+    if not res(st == 0, "the host has a mail setup of its own"):
+        raise SystemError("what the trial starts from is not there")
 def c_ownmail():
     """a host with Dovecot, a certificate and a submission service of its own:
     kept; and after rescue mode, moved aside"""
@@ -373,9 +375,9 @@ def c_unfinished():
     p = person("stopped with Ctrl-C while packages come", "./install", new_install(sa="no"), True, None, when=(r"==> Installing", "ctrl-c"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
     p = person("started again, and the connection is lost", "./install",
-               [Q("did not finish", "enter", maybe=True), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
+               [Q("An install did not finish|The install that began here", "enter", maybe=True), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
-    p = person("started again, to its end", "./install", [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "yes")], True)
+    p = person("started again, to its end", "./install", [Q("An install did not finish|The install that began here", "enter"), Q("The answers that were given|Install with these", "yes")], True)
     verify("started again", p.log, "database mx scan web cron", "local", expect_tmpl={"SPAMASSASSIN": "package"})
     res(not os.path.exists("/var/backups/maia-install-unfinished"), "the record of the unfinished install is gone")
 
@@ -421,7 +423,7 @@ def c_older():
         tpl = "/usr/local/share/maia-mailguard/templates" if OS == "FreeBSD" else "/var/lib/maia/templates"
         sh("echo '<!-- this site -->' >>%s/digest.tpl; echo '# this site' >>%s/maia.conf; echo '# an earlier one' >>/usr/local/sbin/maiad" % (tpl, CONF))
     no = [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter")]
-    q = lambda a: [Q("SpamAssassin(?! 's|'s).*\\n(.*\\n)*.*(recommends|nstall|eplace|uild it again)", a, maybe=True), Q("Set TxRep right", a, maybe=True), Q("rules each night|root's crontab", a, maybe=True),
+    q = lambda a: [Q("SpamAssassin(?! 's|'s).*\\n(.*\\n)*.*(recommends|nstall|eplace|uild it again)", a, maybe=True), Q("Set TxRep right", a, maybe=True), Q("rules each night|root's crontab", a, maybe=True), Q("Maia's configuration files|Bring them up to date", a, maybe=True),
                    Q("database's layout", a, maybe=True), Q("dump of the database", a, maybe=True), Q("Install the web interface's packages", a, maybe=True)]
     found_choice("found: left", "pick:Leave", True, expect=1)
     b = snapshot()
@@ -472,7 +474,8 @@ def unattended(name, lines, expect=0):
     open("installer.tmpl", "w").write(base + lines)
     st, o = sh("./install --unattended")
     show(name, o, 80)
-    res(st == expect, "%s: status %d" % (name, st))
+    if not res(st == expect, "%s: status %d" % (name, st)):
+        raise SystemError("what the trial starts from is not there")
     return o
 
 def c_clear():
@@ -482,8 +485,8 @@ def c_clear():
     b = snapshot()
     person("rescue mode, another word", "./install", [Q("is on this host already", "pick:Rescue mode"), Q("what to clear", "enter"), Q('Type "rescue" to go on', "type:yes")], True, 1)
     unchanged("rescue mode, another word", b)
-    p = rescue("rescue mode: Maia's database wiped, with a dump", False, wipe=True, dump="yes", more=new_install(kept="empty", websrv="webmail.maia.test"))
-    verify("after the wipe", p.log, "mx scan web cron", "local", expect_tmpl={"DB_KEPT": "yes", "DB_LOAD_TABLES": "yes"})
+    p = rescue("rescue mode: Maia's database wiped, with a dump", False, wipe=True, dump="yes", more=new_install(sa=None, websrv="webmail.maia.test"))
+    verify("after the wipe", p.log, "database mx scan web cron", "local", expect_tmpl={"WEBSRV": "webmail.maia.test"})
     show("the dump", sh("ls -la /var/backups/maia-rescue-*/ | head -40")[1])
     res(bool(glob.glob("/var/backups/maia-rescue-*/*.sql*")), "there is a dump of the database")
     sh("$(command -v mariadb || command -v mysql) -u root -e 'CREATE DATABASE shop; CREATE TABLE shop.t (a int)'")
@@ -494,7 +497,8 @@ OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
     to the backup folder, or upgraded"""
-    unattended("a mail server and scanner", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan cron\nDB_INSTALL\n" % DOMAIN)
+    db_server("mysql", "maia", "maia")
+    unattended("a mail server and scanner", "DBSERVER=db.maia.test\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=mx scan cron\nDB_LOAD_TABLES=yes\n" % DOMAIN)
     web = {"FreeBSD": "/usr/local/www/maia", "Linux": "/var/www/html/maia"}.get(OS, "/var/www/maia")
     for menus, do, line, gone in ((True, "leave", "Leave it where", False), (False, "leave", "", False), (True, "move", "Move it to the", True), (True, "convert", "Upgrade it", False)):
         sh("mkdir -p %s && cp -R php/. %s/ && cp %s %s/config.php" % (web, web, OLD_CONFIG, web))
@@ -512,13 +516,13 @@ def c_later():
                + [Q("Enter the database details again", "type:t"), Q("Enter the database details again", "type:l")], True, None)
     show("the installer's last words", p.log[p.log.rfind("The install is done"):], 150)
     db_server("mysql", "maia_l", "maia_l")
-    p = person("then, with the database there", "./install", [Q("did not finish|is on this host already", "pick:Start the install again"), Q("The answers that were given|Install with these", "yes")], True, None)
+    p = person("then, with the database there", "./install", [Q("An install did not finish|is on this host already", "pick:Start the install again"), Q("The answers that were given|Install with these", "yes")], True, None)
     verify("the database came later", p.log, "mx scan web cron", "none")
     sh("$(command -v mariadb || command -v mysql) -u root -e 'DROP DATABASE maia_l; CREATE DATABASE maia_l CHARACTER SET utf8mb4'")
     joins = new_install("mxscan", begin="join", dbname="maia_l", dbuser="maia_l", cron=False, delivery="none")
     joins = [q for q in joins if "Load Maia" not in q.title]
     p = rescue("rescue mode, joins, and the database is empty: no", False, more=joins + [Q("Load Maia's tables into it now", "no")], expect=1)
-    p = person("the same: yes", "./install", [Q("did not finish", "enter", maybe=True), Q("The answers that were given|Install with these", "yes"), Q("Load Maia's tables into it now", "yes")], False)
+    p = person("the same: yes", "./install", [Q("An install did not finish|The install that began here", "enter", maybe=True), Q("The answers that were given|Install with these", "yes"), Q("Load Maia's tables into it now", "yes")], False)
     verify("joined an empty database", p.log, "mx scan", "none")
 
 def c_legacy():
@@ -528,13 +532,14 @@ def c_legacy():
     s = open(name).read()
     open("tests/legacy-part.sh", "w").write(s[:s.index(cut)] + "\nexit 0\n")
     inst = sh("./install -n | sed -n 's|^  sh installers/||p'")[1].strip().replace(".sh", "")
-    st, o = sh("bash tests/legacy-part.sh upgrade-from " + inst if OS == "Linux" else "sh tests/legacy-part.sh")
+    st, o = sh("bash tests/legacy-part.sh upgrade-from " + inst if OS == "Linux" else "sh tests/legacy-part.sh upgrade-from")
     show("an earlier host", o, 60)
-    res(st == 0, "a host laid out as an earlier Maia had it: status %d" % st)
+    if not res(st == 0, "a host laid out as an earlier Maia had it: status %d" % st):
+        raise SystemError("what the trial starts from is not there")
     found_choice("found: left", "pick:Leave", True, expect=1)
     b = snapshot()
     qs = [Q("is on this host already", "enter"), Q("Is this right", "yes", maybe=True), Q("What this host does for Maia", "enter"), Q("nstall the web interface's packages", "yes", maybe=True),
-          Q("Maia recommends it", "yes", maybe=True), Q("Set TxRep right", "yes", maybe=True), Q("SpamAssassin's rules each night|rules each night", "yes", maybe=True), Q("database's layout", "yes", maybe=True), Q("dump of the database", "yes", maybe=True)]
+          Q("Maia recommends it", "yes", maybe=True), Q("Set TxRep right", "yes", maybe=True), Q("SpamAssassin's rules each night|rules each night", "yes", maybe=True), Q("Maia's configuration files|Bring them up to date", "yes", maybe=True), Q("database's layout", "yes", maybe=True), Q("dump of the database", "yes", maybe=True)]
     person("the earlier Maia: no at the end", "./install", qs + [Q("What the upgrade does|Upgrade now", "no")], True, None)
     unchanged("the earlier Maia: no at the end", b)
     p = person("the earlier Maia, upgraded", "./install", qs + [Q("What the upgrade does|Upgrade now", "yes")], True)
@@ -550,7 +555,7 @@ _rescue = rescue
 def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=False, **kw):
     if not (keep or wipe or erase):
         return _rescue(name, menus, tick, more, dump, **kw)
-    q = [Q("is on this host already|did not finish", "pick:Rescue mode"), Q('Type "rescue" to go on', "type:rescue"), Q("Dump the database", dump, maybe=True)] + RESCUE_END + list(more)
+    q = [Q("is on this host already|An install did not finish", "pick:Rescue mode"), Q('Type "rescue" to go on', "type:rescue"), Q("Dump the database", dump, maybe=True)] + RESCUE_END + list(more)
     q += [Q(k + ":.*$(\\n.*)?\\Z", "no") for k in keep]
     if wipe:
         q += [Q("Wipe Maia's database:.*\\Z", "yes")]

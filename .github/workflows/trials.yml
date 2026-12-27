@@ -72,6 +72,11 @@ jobs:
         include: ${{ fromJSON(needs.pick.outputs.bsd) }}
     steps:
       - uses: actions/checkout@v5
+      - name: An earlier version's source tree
+        if: ${{ matrix.chain == 'legacy' }}
+        run: |
+          git fetch -q --depth 1 origin 6225f220227f03b3731d11ce04546a3ff15efe5b
+          mkdir upgrade-from && git archive FETCH_HEAD | tar -x -C upgrade-from
       - name: qemu for the virtual machine
         run: |
           for attempt in 1 2 3; do

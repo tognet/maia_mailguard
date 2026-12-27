@@ -41,6 +41,7 @@ else
             && sysrc postgresql_initdb_flags="--encoding=utf-8 --lc-collate=C --auth-local=trust --auth-host=scram-sha-256" \
             && service postgresql initdb && service postgresql start; me=postgres ;;
     OpenBSD)
+        sysctl kern.seminfo.semmni=60 kern.seminfo.semmns=1024 >/dev/null
         pkg_add -I postgresql-server && mkdir -p /var/postgresql/data && chown _postgresql /var/postgresql/data \
             && su -l _postgresql -c "initdb -D /var/postgresql/data -U postgres --auth-local=trust --auth-host=scram-sha-256 -E UTF8 --locale=C" \
             && rcctl enable postgresql && rcctl start postgresql; me=_postgresql ;;

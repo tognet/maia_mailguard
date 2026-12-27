@@ -4,7 +4,7 @@
 # in Postfix's master.cf. For the trials.
 case "$(uname -s)" in
 FreeBSD) lib=freebsd; pkg install -y postfix dovecot ;;
-OpenBSD) lib=openbsd; pkg_add -I postfix-- dovecot-- ;;
+OpenBSD) lib=openbsd; pkg_add -I postfix--mysql%stable dovecot-- ;;
 NetBSD) lib=netbsd; pkgin -y install postfix dovecot; for s in postfix dovecot; do install -m 555 /usr/pkg/share/examples/rc.d/$s /etc/rc.d/$s; done; PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH ;;
 *) lib=linux
     if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -q postfix dovecot-imapd dovecot-pop3d openssl
