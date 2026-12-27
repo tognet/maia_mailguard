@@ -310,7 +310,7 @@ if [ -e /etc/dovecot ] || [ -e /usr/local/etc/dovecot ] || [ -e /usr/pkg/etc/dov
 grep -q "Maia's folders: [0-9]* found.* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Database server: works, holds 1 other database too \[y/N\]' /tmp/rescue-no.log \
     && grep -q "Wipe Maia's database: reinstall Maia's schema (maia, .* MB) \[y/N\]" /tmp/rescue-no.log \
     && grep -q 'Postfix: installed, /[^ ]* \[Y/n\]' /tmp/rescue-no.log && grep -q "$_dc" /tmp/rescue-no.log \
-    && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, [0-9.]*.* \[Y/n\]' /tmp/rescue-no.log \
+    && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, [0-9.]*\(-maia[0-9]*\)*,* .* \[Y/n\]' /tmp/rescue-no.log \
     && grep -q "Cron jobs: the installer's, of .* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Web server (.*): .* \[y/N\]' /tmp/rescue-no.log \
     && ok "the list has every line, with what was found of each: ticked where something is here, but for the database, which works, and the web server" \
     || fail "the list is not as expected"
@@ -378,7 +378,8 @@ echo "rescue-test marker" >"$sa_db/rescue-test.marker"
 echo "rescue-test marker" >"$queue/rescue-test.marker"
 cron_before=$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')
 if [ "$sa_mode" = release ]; then
-    sa_pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+    sa_release=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+    sa_pinned=$sa_release-$(sed -n 's/^PATCH_TAG=//p' files/spamassassin.pin)
     sa_pm=$(perl -MMail::SpamAssassin -e 'print $INC{"Mail/SpamAssassin.pm"}')
     echo "# rescue-test marker" >>"$sa_pm"
     # (no release can be downloaded: a pin whose checksums fit nothing)
@@ -467,7 +468,7 @@ if [ "$sa_mode" = release ]; then
         && [ -f "$sa_pm" ] && ! grep -q 'rescue-test marker' "$sa_pm" \
         && ok "SpamAssassin $sa_pinned was removed, and installed, patched, as on a new host" \
         || fail "Maia's patched SpamAssassin was not removed and installed"
-    grep -q "^VERSION=$sa_pinned\$" "$conf/spamassassin-source" 2>/dev/null \
+    grep -q "^VERSION=$sa_release\$" "$conf/spamassassin-source" 2>/dev/null \
         && grep -q "Maia's patched SpamAssassin $sa_pinned is installed already" /tmp/rescue-install.log \
         && ok "the installer after it knew the release, and left it" \
         || fail "the installer after --rescue did not know SpamAssassin for a release of its own"

@@ -26,6 +26,9 @@ fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 what=${1:?usage: sh tests/sa-release-test.sh release|package|back|is-back [LOG]}
 log=${2:-}
 pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+# (its version as it gives it itself: with the tag of the pin's fixes)
+tag=$(sed -n 's/^PATCH_TAG=//p' files/spamassassin.pin)
+full=$pinned${tag:+-$tag}
 patch=$(sed -n 's/^PATCH=//p' files/spamassassin.pin)
 
 # what each system is to have, and where, written out: these are checks of
@@ -77,8 +80,8 @@ echo "SpamAssassin $has; the system's package: $pkg_is"
 
 case "$what" in
 release)
-    [ "$has" = "$pinned $site/Mail/SpamAssassin.pm" ] && ok "SpamAssassin is the pinned release, $pinned, in $site" \
-        || fail "SpamAssassin is not the pinned release, $pinned, in $site"
+    [ "$has" = "$full $site/Mail/SpamAssassin.pm" ] && ok "SpamAssassin is the pinned release, $full, in $site" \
+        || fail "SpamAssassin is not the pinned release, $full, in $site"
     if here; then fail "the system's package of SpamAssassin is still here"; else ok "the system's package of SpamAssassin is removed"; fi
     if [ "$bin" != /usr/local/bin ]; then
         [ ! -e "$bin/spamassassin" ] && [ ! -e "$bin/sa-update" ] && ok "its programs are gone from $bin" || fail "$bin still has its programs"
@@ -90,7 +93,7 @@ release)
     [ -z "$_miss" ] && [ ! -e /usr/local/bin/spamc ] && [ ! -e /usr/local/bin/spamd ] \
         && ok "/usr/local/bin has its programs, without spamc and spamd" || fail "not in /usr/local/bin:$_miss"
     # (an installer that ran once more says that the release is here)
-    if [ -n "$log" ] && grep -q "SpamAssassin $pinned is installed already" "$log"; then
+    if [ -n "$log" ] && grep -q "SpamAssassin $full is installed already" "$log"; then
         ok "the installer, run once more, found it here and left it"
         log=
     fi
@@ -100,6 +103,8 @@ release)
             || fail "the log does not show the release downloaded from Apache with the pinned checksum"
     fi
 
+    /usr/local/bin/spamassassin -V 2>/dev/null | grep -q "^SpamAssassin version $full\$" \
+        && ok "spamassassin -V says so too: $full" || fail "spamassassin -V does not say $full: $(/usr/local/bin/spamassassin -V 2>&1 | head -n 1)"
     # its record, and the list of its files: each is there, readable, and no
     # package's; and nothing else of SpamAssassin's is in Perl's folder
     grep -q "^VERSION=$pinned\$" "$marker" 2>/dev/null && ok "$marker says which release it is" || fail "$marker is missing or wrong"

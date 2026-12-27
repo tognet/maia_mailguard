@@ -377,7 +377,8 @@ systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
 # once more, without a SPAMASSASSIN line, and with an earlier release as its
 # pin (tests/spamassassin-older.pin, from Apache's archive), then again with
 # this version's pin, which has to move the host on to its release.
-sa_pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+sa_release=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
+sa_pinned=$sa_release-$(sed -n 's/^PATCH_TAG=//p' files/spamassassin.pin)
 sa_older=$(sed -n 's/^VERSION=//p' tests/spamassassin-older.pin)
 # a nightly sa-update as an earlier installer set it up, by its path
 # (the earlier version's install may have left the host without cron)
@@ -485,8 +486,8 @@ grep -q "Maia's SpamAssassin moves from $sa_older to $sa_pinned, patched" /tmp/u
     && grep -q "moved from $sa_older to $sa_pinned" /tmp/upgrade-sa-move.log \
     && ok "it said it would move from $sa_older to $sa_pinned, and that it did" \
     || fail "it did not say it moved SpamAssassin from $sa_older to $sa_pinned"
-grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
-    && ok "/etc/maia/spamassassin-source says $sa_pinned" || fail "/etc/maia/spamassassin-source does not say $sa_pinned"
+grep -q "^VERSION=$sa_release\$" /etc/maia/spamassassin-source 2>/dev/null \
+    && ok "/etc/maia/spamassassin-source says $sa_release" || fail "/etc/maia/spamassassin-source does not say $sa_release"
 if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-move.log; then
     ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
 else
@@ -518,7 +519,7 @@ if [ -n "$sa_patch" ]; then
         fail "the upgrade stopped with status $?"
     fi
     grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-sa-fix.log | cut -c1-220 | head -n 40
-    grep -q "Maia's SpamAssassin $sa_pinned is built and installed again, patched with fixes" /tmp/upgrade-sa-fix.log \
+    grep -q "Maia's SpamAssassin $sa_release is built and installed again, patched with fixes" /tmp/upgrade-sa-fix.log \
         && grep -q "SpamAssassin is now $sa_pinned, patched (.*): $sa_patch" /tmp/upgrade-sa-fix.log \
         && ok "it said it would install it again, and that it did" || fail "it did not say it installed SpamAssassin again"
     grep -q stored_msgcount "$sa_module" && grep -q "^PATCH=$sa_patch\$" /etc/maia/spamassassin-source \
@@ -529,6 +530,30 @@ if [ -n "$sa_patch" ]; then
         fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
     fi
     cp /tmp/upgrade-sa-fix.log /tmp/upgrade-sa-move.log
+
+    note "one with the fixes, built before its version said so: the upgrade offers to build it again"
+    sed -i 's/^our @EXTRA_VERSION = qw(maia[0-9]*);/our @EXTRA_VERSION = qw();/' "$sa_site/Mail/SpamAssassin.pm"
+    [ "$(sa_perl | cut -d ' ' -f 1)" = "$sa_release" ] || fail "its version still has the tag: $(sa_perl)"
+    mv installer.tmpl /tmp/installer.tmpl.kept
+    printf '\nn\nn\nn\nn\nn\n' | MAIA_INSTALLER=$installer sh upgrade/maia-upgrade.sh >/tmp/upgrade-sa-tag-no.log 2>&1
+    grep -q "Build it again, as $sa_pinned? (Y/n)" /tmp/upgrade-sa-tag-no.log && grep -q 'nothing was changed' /tmp/upgrade-sa-tag-no.log \
+        && ! grep -q 'is built and installed again' /tmp/upgrade-sa-tag-no.log \
+        && ok "it asks, and with no it leaves it out of what it does" || { fail "it does not ask as expected:"; tail -n 40 /tmp/upgrade-sa-tag-no.log; }
+    mv /tmp/installer.tmpl.kept installer.tmpl
+    if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-tag.log 2>&1; then
+        ok "the unattended upgrade ran to its end"
+    else
+        fail "the unattended upgrade stopped with status $?"
+    fi
+    grep -A 1 "Maia's SpamAssassin $sa_release is built and installed again" /tmp/upgrade-sa-tag.log
+    grep -q "Maia's SpamAssassin $sa_release is built and installed again, with the fixes it" /tmp/upgrade-sa-tag.log \
+        && [ "$(sa_perl | cut -d ' ' -f 1)" = "$sa_pinned" ] \
+        && ok "it is $sa_pinned now" || fail "it is not $sa_pinned: $(sa_perl)"
+    if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-tag.log; then
+        ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+    else
+        fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+    fi
 fi
 
 note "a newer Perl, which looks in a folder of its own and does not find the release: the upgrade installs it again"
