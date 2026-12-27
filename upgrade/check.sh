@@ -17,6 +17,8 @@
 #
 # MAIA_CHECK_PARTS (--parts=): this host's roles, in place of those that were
 # found. MAIA_CHECK_URL (--url=): the web interface's address.
+# MAIA_CHECK_MAIL (--mail=): the address that three messages are sent to: the
+# only thing of this that leaves something behind.
 #
 # upgrade/check.pl has the checks that are easier in Perl. The questions the
 # upgrade asks itself are asked here with the same code: what this version
@@ -159,6 +161,7 @@ if [ -t 1 ] && [ -z "${MAIA_INSTALL_LOG:-}" ]; then
 fi
 
 echo "Maia Mailguard on $(uname -n), looked over on $(date '+%Y-%m-%d at %H:%M'). Nothing is changed."
+[ -z "${MAIA_CHECK_MAIL:-}" ] || echo "Three messages are sent, to $MAIA_CHECK_MAIL: what comes of them is below."
 _ver() { sed -n 's/^ *\$myversion_id *= *["'\'']\([^"'\'']*\)["'\''].*/\1/p' "$1" 2>/dev/null | head -n 1; }
 ck_version=$(_ver "$maiad_src")
 echo "It is compared with this source tree, Maia Mailguard ${ck_version:-of unknown version}."
@@ -712,6 +715,26 @@ if [ "$ck_scan" = 1 ]; then
     if grep -q -e '^warn maiad cannot reach' -e '^bad maiad cannot reach' "$tmp/ck" && ck_left clamd_socket_left; then
         :
     else
+        ck_lines "$tmp/ck"
+    fi
+fi
+
+# ---------------------------------------------- three messages, on request
+
+if [ -n "${MAIA_CHECK_MAIL:-}" ]; then
+    ck_head Samples "Three messages, to $MAIA_CHECK_MAIL"
+    _to=25
+    if [ "$role_mx" != 1 ]; then
+        _to=
+        [ "$ck_scan" = 0 ] || _to=$_port
+    fi
+    if [ -z "$_to" ]; then
+        ck_warn "this host neither takes mail nor scans it: nothing was sent" "run the check with --mail= on the host that Postfix hands mail to maiad on"
+    else
+        ck_note "a clean one, a sample of spam and a sample of a virus, harmless both, are sent through port $_to: the samples stay in that address's quarantine, and the clean one is delivered"
+        _c=
+        [ "$db_works" = 0 ] || _c=$db_conf
+        ck_pl "What becomes of three messages" mail "$MAIA_CHECK_MAIL" "$_to" 180 "$_c" /var/log/maiad.log /var/log/maia/maiad.log /var/log/maillog /var/log/mail.log
         ck_lines "$tmp/ck"
     fi
 fi

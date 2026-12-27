@@ -26,6 +26,13 @@
 #                                      admin/configtest.php there says
 #   log [FILE...]                      what maiad logged in the last day: from
 #                                      systemd's journal, or else the files
+#   mail ADDRESS PORT SECONDS MAIA_CONF [FILE...]
+#                                      a clean message, SpamAssassin's sample
+#                                      of spam (GTUBE) and the virus
+#                                      scanners' sample (EICAR), sent to
+#                                      ADDRESS through that port of this host,
+#                                      and what became of each: from the log
+#                                      (as for log), and Maia's database
 #   days                               the days until the date that openssl
 #                                      gives on standard input (notAfter=...)
 #
@@ -552,6 +559,197 @@ sub configtest {
     line('ok', "admin/configtest.php there has nothing to complain about") if !$n;
 }
 
+# mail: --mail=ADDRESS. The sender is no one: the messages come from
+# addresses at maia-check.invalid, a domain that cannot exist, with an empty
+# envelope sender, so that nothing is ever sent back, and so that what
+# SpamAssassin remembers of a sender (TxRep), who scored 1000 with the sample
+# of spam, is no one's record. That record is removed afterwards.
+my $check_domain = 'maia-check.invalid';
+sub mail {
+    my ($to, $port, $seconds, $conf, @files) = @_;
+    require Net::SMTP;
+    require POSIX;
+    my $dbh = $conf ne '' && -f $conf ? (dbh((maia_conf($conf))[0 .. 2]))[0] : undef;
+    my $id = POSIX::strftime('%Y%m%d-%H%M%S', localtime) . "-$$";
+    my $begun = time();
+    # (in halves: this file is no sample of either itself)
+    my $gtube = 'XJS*C4JDBQADN1.NSBN3*2IDNEN*' . 'GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.34X';
+    my $eicar = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$' . 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+    my @mail = (
+        { kind => 'clean', name => 'the clean message', subject => 'a clean message' },
+        { kind => 'spam', name => "the sample of spam (GTUBE)", subject => 'the sample of spam' },
+        { kind => 'virus', name => "the sample of a virus (EICAR)", subject => 'the sample of a virus' },
+    );
+    # where the log is now: what comes after it is read
+    my %from = map { $_ => -s $_ } grep { -f } @files;
+    my $log = sub {
+        my @lines;
+        if (-d '/run/systemd/system' && open(my $j, '-|', "journalctl --no-pager -q -o short --since '\@$begun' 2>/dev/null")) {
+            @lines = <$j>;
+            close($j);
+        }
+        for my $f (keys %from) {
+            open(my $fh, '<', $f) or next;
+            # (a log that was begun anew meanwhile is read from its start)
+            seek($fh, $from{$f}, 0) if -s $fh >= $from{$f};
+            push @lines, <$fh>;
+            close($fh);
+        }
+        return @lines;
+    };
+    chomp(my $host = `uname -n`);
+    for my $m (@mail) {
+        $m->{id} = "$id.$m->{kind}\@$check_domain";
+        $m->{full} = "Maia Mailguard's check $id: $m->{subject}";
+        my $text = "This message was sent by \"./install --check --mail\" on $host, the host\n" .
+                   "of this Maia Mailguard, to see that mail comes through as it should. There\n" .
+                   "is nothing to do about it, and it can be deleted.\n";
+        my @head = ("From: Maia Mailguard's check <$m->{kind}\@$check_domain>", "To: <$to>", "Subject: $m->{full}",
+                    "Date: " . english_date(), "Message-ID: <$m->{id}>", "MIME-Version: 1.0");
+        my $body;
+        if ($m->{kind} eq 'virus') {
+            require MIME::Base64;
+            my $b = "maia-check-$id";
+            push @head, "Content-Type: multipart/mixed; boundary=\"$b\"";
+            $body = "--$b\nContent-Type: text/plain; charset=us-ascii\n\n$text\n--$b\n" .
+                    "Content-Type: application/octet-stream; name=\"eicar.txt\"\nContent-Transfer-Encoding: base64\n" .
+                    "Content-Disposition: attachment; filename=\"eicar.txt\"\n\n" . MIME::Base64::encode_base64($eicar) . "\n--$b--\n";
+        } else {
+            push @head, "Content-Type: text/plain; charset=us-ascii";
+            $body = $text . ($m->{kind} eq 'spam' ? "\n$gtube\n" : '');
+        }
+        my $smtp = Net::SMTP->new('127.0.0.1', Port => $port, Timeout => 60, Hello => $host);
+        if (!$smtp) {
+            line('bad', "nothing takes mail at 127.0.0.1:$port: the messages could not be sent");
+            return 0;
+        }
+        my $ok = $smtp->mail('') && $smtp->to($to) && $smtp->data(join("\n", @head) . "\n\n" . $body);
+        my $said = join(' ', $smtp->code || '', $smtp->message || '');
+        $said =~ s/\s+/ /g;
+        $smtp->quit;
+        if (!$ok) {
+            line('bad', "$m->{name} was not taken at port $port: $said");
+            line('do', $said =~ /relay|user unknown|unknown in|does not exist/i
+                ? "this host has to take mail for that address: name one of a domain that Maia filters"
+                : "the mail log has more of it");
+            # (the others would fare no better)
+            return 0;
+        }
+        ($m->{queue}) = $said =~ /queued as ([0-9A-Za-z]+)/;
+        $m->{sent} = time();
+    }
+
+    # What becomes of them. maiad says it in one line of the log each ("Passed
+    # CLEAN, ... Message-ID: <...>, Hits: 0.1, 2310 ms"); Maia's database has
+    # them by their subject; and Postfix's lines have the message's name in
+    # its queue, and once it came back from maiad, another one.
+    my $end = time() + $seconds;
+    my $rest;
+    while (1) {
+        my @lines = $log->();
+        for my $m (@mail) {
+            if (!$m->{did}) {
+                for (@lines) {
+                    next unless index($_, "<$m->{id}>") >= 0 && /\b(Passed|Blocked) ([A-Z-]+)(?: \((.*?)\))?,/;
+                    @$m{qw(did as virus)} = ($1, $2, $3);
+                    ($m->{hits}) = /, Hits: (-?[\d.]+)/;
+                    ($m->{ms}) = /, (\d+) ms/;
+                }
+            }
+            if ($dbh && !$m->{type}) {
+                my ($type, $score) = eval { $dbh->selectrow_array(
+                    "SELECT r.type, m.score FROM maia_mail m, maia_mail_recipients r WHERE m.id = r.mail_id AND m.subject = ? AND r.type <> 'X' ORDER BY m.id DESC",
+                    undef, $m->{full}) };
+                if (defined $type) {
+                    $m->{type} = $type;
+                    $m->{hits} = $score if !defined $m->{hits} && defined $score;
+                    $m->{seen} = time();
+                }
+            }
+            if ($m->{queue}) {
+                for (@lines) {
+                    next unless /[\s:]\Q$m->{queue}\E: to=<.*? relay=(.*?),.* status=(\w+) \((.*)\)\s*$/;
+                    my ($relay, $status, $why) = ($1, $2, $3);
+                    if (!$m->{back} && $status eq 'sent' && $why =~ /.*queued as ([0-9A-Za-z]+)/) {
+                        $m->{back} = 1;
+                        $m->{queue} = $1;
+                        next;
+                    }
+                    @$m{qw(relay status why)} = ($relay, $status, $why);
+                }
+            }
+        }
+        my $open = grep { !$_->{did} && !$_->{type} } @mail;
+        # (one that maiad let through: where Postfix took it, too)
+        my $way = grep { $_->{queue} && ($_->{did} || '') eq 'Passed' && !$_->{status} } @mail;
+        $rest ||= time() + 20 if !$open;
+        last if !$open && (!$way || time() >= $rest) || time() >= $end;
+        select(undef, undef, undef, 1);
+    }
+
+    for my $m (@mail) {
+        my $as = $m->{as} || { H => 'CLEAN', W => 'CLEAN', S => 'SPAM', P => 'SPAM', V => 'INFECTED', F => 'BANNED', B => 'BAD-HEADER', L => 'BLACKLISTED' }->{$m->{type} || ''};
+        if (!defined $as) {
+            line('bad', "$m->{name}: nothing came of it in ", span(time() - $m->{sent}), defined $m->{status} ? ": Postfix has it as $m->{status} ($m->{why})" : '');
+            line('do', "see that maiad runs, and what the mail log says of <$m->{id}>");
+            next;
+        }
+        my $passed = $m->{did} ? $m->{did} eq 'Passed' : $m->{type} =~ /[HWP]/;
+        my $how = defined $m->{ms} ? sprintf(" in %.1f seconds", $m->{ms} / 1000) : '';
+        my $score = defined $m->{hits} ? sprintf(", with a score of %.1f", $m->{hits}) : '';
+        if ($m->{kind} eq 'clean') {
+            if ($as ne 'CLEAN') {
+                line('warn', "$m->{name} was taken for $as$score", $passed ? ', and passed on' : '');
+                line('do', "the tests that made its score are on its page in the web interface");
+            } elsif (($m->{status} || '') eq 'sent') {
+                line('ok', "$m->{name} was scanned$how$score, and delivered ($m->{relay}: ", short($m->{why}), ")");
+            } elsif (defined $m->{status}) {
+                line('warn', "$m->{name} was scanned$how$score, and is not delivered: $m->{status} ($m->{why})");
+                line('do', "that is Postfix's to do: the address has to have a mailbox here, or a server to go on to (docs/mail-routing.txt)");
+            } else {
+                line('ok', "$m->{name} was scanned$how$score, and passed on");
+            }
+        } elsif ($m->{kind} eq 'spam') {
+            if ($as eq 'SPAM') {
+                line('ok', "$m->{name} was found$how$score, ", $passed ? "and passed on, marked, as the address's settings want it" : "and is in the quarantine");
+            } else {
+                line('bad', "$m->{name} was not found: it was taken for $as$score", $passed ? ', and passed on' : '');
+                line('do', ($m->{hits} || 0) > 900 ? "spam filtering is off, or passes spam on, in that address's settings or in the System Configuration"
+                                                   : "see that spam filtering is on for the address and in the System Configuration, and that SpamAssassin works, above");
+            }
+        } else {
+            if ($as eq 'INFECTED') {
+                line('ok', "$m->{name} was found$how", $m->{virus} ? " ($m->{virus})" : '', $passed ? ", and passed on, as the address's settings want it" : ", and is in the quarantine");
+            } else {
+                line('bad', "$m->{name} was not found: it was taken for $as$score", $passed ? ', and passed on' : '');
+                line('do', "see that virus scanning is on for the address and in the System Configuration, and that clamd works, above");
+            }
+        }
+    }
+    # what SpamAssassin noted of the senders
+    if ($dbh) {
+        for my $t (qw(txrep awl)) {
+            eval { local $dbh->{PrintError} = 0; $dbh->do("DELETE FROM $t WHERE email LIKE ?", undef, "%$check_domain") };
+        }
+        $dbh->disconnect;
+    }
+    return 0;
+}
+
+# short TEXT: cut, for the middle of a line
+sub short {
+    my ($t) = @_;
+    return length($t) > 90 ? substr($t, 0, 87) . '...' : $t;
+}
+
+# english_date: now, as a message's Date has it
+sub english_date {
+    my @t = localtime;
+    my @days = qw(Sun Mon Tue Wed Thu Fri Sat);
+    my %name = reverse %month;
+    return sprintf("%s, %d %s %d %02d:%02d:%02d %s", $days[$t[6]], $t[3], $name{$t[4]}, $t[5] + 1900, @t[2, 1, 0], POSIX::strftime('%z', @t));
+}
+
 sub maiad_log {
     my (@files) = @_;
     my @lines;
@@ -630,7 +828,7 @@ sub when {
 my $what = shift(@ARGV) || '';
 my %do = (
     greet => \&greet, settings => \&settings, 'conf-db' => \&conf_db, db => \&db,
-    'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, days => \&days,
+    'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, mail => \&mail, days => \&days,
 );
 $do{$what} or die "check.pl: $what is not something it checks\n";
 exit($do{$what}->(@ARGV) || 0);
