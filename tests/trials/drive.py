@@ -28,6 +28,7 @@ class Person:
     def write(self, *lines):
         for l in lines:
             self.t.write(l + "\n")
+            print("    " + l[:200], flush=True)
         self.t.flush()
 
     # ---- the screen
@@ -76,6 +77,7 @@ class Person:
                 if not data:
                     return False
                 self.raw.write(data); self.raw.flush()
+                self.last = time.time()
                 s = data.decode("utf-8", "replace")
                 self.stream.feed(s)
                 self.text += s
@@ -105,17 +107,27 @@ class Person:
         # installers clear it, or leave the second screen, after it)
         return self.alt or any(re.search(r"[\u2500-\u257f]|\+-{10}|[lqmxjk]{12}", r) for r in self.rows()[:6])
 
-    def rule(self, text):
+    def rule(self, text, kind):
+        """the first rule that fits a box; as plain text, where more than one
+        text can be above the prompt, the one that fits nearest to it"""
+        best = None
         for q in self.questions:
             if q.times and q.used >= q.times:
                 continue
-            if re.search(q.title, text, re.M):
-                return q
-        return None
+            if kind == "box":
+                if re.search(q.title, text, re.M):
+                    return q
+                continue
+            for m in re.finditer(q.title, text, re.M):
+                if best is None or m.end() > best[0]:
+                    best = (m.end(), q)
+        return best[1] if best else None
 
     def answer(self, kind, text):
-        q = self.rule(text)
+        q = self.rule(text, kind)
         do = q.do if q else "enter"
+        if not q and len(self.unforeseen) >= 12:
+            do = "leave"
         if q:
             q.used += 1
         else:
@@ -193,8 +205,7 @@ class Person:
                 os.chdir(self.cwd)
             os.execvp("sh", ["sh", "-c", self.command])
         self.write("", "=" * 78, "$ " + self.command, "=" * 78)
-        start = time.time()
-        seen = None
+        start = self.last = time.time()
         while True:
             alive = self.read(0.8, 30)
             self.alt = self.text.rfind("\x1b[?1049h") > self.text.rfind("\x1b[?1049l") or (
@@ -219,6 +230,12 @@ class Person:
                 break
             got = self.question()
             if got is None:
+                if time.time() - self.last > 900:
+                    self.write(">>>> stopped: nothing came for 15 minutes; the screen:", *self.rows())
+                    self.write("it runs:", os.popen("ps ax | tail -n 25").read())
+                    self.unforeseen.append("it stands still:\n" + "\n".join([r for r in self.rows() if r][-6:]))
+                    os.killpg(os.getpgid(pid), signal.SIGKILL)
+                    break
                 continue
             # (twice the same, half a second apart: it waits for an answer)
             self.read(0.5, 1)

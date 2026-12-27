@@ -50,10 +50,15 @@ jobs:
         include: ${{ fromJSON(needs.pick.outputs.linux) }}
     steps:
       - uses: actions/checkout@v5
+      - name: An earlier version's source tree
+        if: ${{ matrix.chain == 'earlier' }}
+        run: |
+          git fetch -q --depth 1 origin 6225f220227f03b3731d11ce04546a3ff15efe5b
+          mkdir upgrade-from && git archive FETCH_HEAD | tar -x -C upgrade-from
       - name: A fresh ${{ matrix.image }}, with systemd
         run: bash tests/linux/start-system.sh "${{ matrix.image }}"
       - name: The trial
-        run: docker exec -w /root/maia maia-test python3 tests/trials/trial.py ${{ matrix.chain }}
+        run: docker exec -w /root/maia maia-test python3 tests/trials/trial.py ${{ matrix.chain == 'earlier' && 'older' || matrix.chain }}
 
   bsd:
     needs: pick
