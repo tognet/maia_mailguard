@@ -793,7 +793,7 @@ How it logs in to the database, in this order:
   config.php. With that, nobody else's login is needed;
 - as the server's root, the way the installers do: without a password,
   through the Unix socket or with root's /root/.my.cnf, or with
-  installer.tmpl's ROOTPASS (which the OpenBSD and NetBSD installers use);
+  installer.tmpl's ROOTPASS;
 - where neither works and the server runs, it asks for an administrator's
   account and password. Enter alone goes on without one: the server can then
   only be started over, empty. The password is not kept. Where Maia's

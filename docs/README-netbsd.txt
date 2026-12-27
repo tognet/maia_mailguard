@@ -345,7 +345,8 @@ itself after asking its questions:
   DBSERVER  the database server; localhost with DB_INSTALL
   DBUSER    the database account Maia uses
   DBNAME    the database
-  MAIAPASS  that account's password
+  MAIAPASS  that account's password: any characters but spaces, written as
+            they are, with no quotes around them
   WEBSRV    the name the web interface is reached at
 
 DB_INSTALL, a line by itself, installs MariaDB here and creates the
