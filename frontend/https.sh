@@ -61,6 +61,13 @@ https_go() {
     journalctl --no-pager -q -o cat -u httpd -n 12 2>/dev/null | grep -e 'AH[0-9]' -e '[Ee]rror' | tail -n 3
     return 1
     ;;
+  freebsd | netbsd)
+    # (it was started a moment ago, and its rc.d script knows it by this file:
+    # without it, a second one is started beside the first, and fails)
+    _w=0
+    until [ -s /var/run/httpd.pid ] || [ "$_w" -ge 15 ]; do sleep 1; _w=$((_w + 1)); done
+    $https_again
+    ;;
   *) $https_again ;;
   esac
 }
@@ -155,6 +162,14 @@ REDIRECT
 https_answers() {
   openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE'
 }
+# https_stock: what answers there is mod_ssl as the RHEL family's package has
+# it, with a certificate that it made itself: no settings of the site's own
+https_stock() {
+  [ "$https_on" = rhel ] && rpm -q mod_ssl >/dev/null 2>&1 || return 1
+  rpm -V mod_ssl 2>/dev/null | grep -q 'conf\.d/ssl\.conf' && return 1
+  ! grep -l -i '^[[:space:]]*SSLEngine[[:space:]]*on' /etc/httpd/conf/httpd.conf /etc/httpd/conf.d/*.conf 2>/dev/null \
+    | grep -v '/conf\.d/ssl\.conf$' | grep -q .
+}
 # https_ours: the settings in https_file are Maia's
 https_ours() { [ -f "$https_file" ] && grep -q "^$https_mark" "$https_file"; }
 # https_off: they go again
@@ -193,7 +208,7 @@ https_setup() {
     echo "It is left out (WEB_HTTPS=no in installer.tmpl): the web interface has http alone."
     return 0
   fi
-  if ! https_ours && https_answers; then
+  if ! https_ours && https_answers && ! https_stock; then
     https_is=own
     web_scheme=https
     ok "this host's web server has HTTPS already, by settings of its own: they are left as they are"
