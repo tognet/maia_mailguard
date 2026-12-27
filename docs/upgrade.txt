@@ -364,8 +364,11 @@ spamassassin-source.txt).
 
 Where nothing on a host that scans mail updates SpamAssassin's rules each
 night, the upgrade asks whether to add a line for it to root's crontab, with
-yes as the answer offered; unattended, it only warns (cronjob.txt).
-rollback.sh leaves that line.
+yes as the answer offered; unattended, it only warns (cronjob.txt). Where
+something does and maiad is not restarted then (a timer of the system's, or a
+crontab line of an earlier installer), it goes on with the old rules, and the
+upgrade offers a line that restarts it when new ones came. rollback.sh leaves
+both.
 
 
 TxRep's records

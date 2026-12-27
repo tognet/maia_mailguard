@@ -31,7 +31,20 @@ up (cron_install, in installer-lib.sh), by the parts a host has
 
      sh frontend/sa-nightly.sh
 
-  which does nothing where the rules are updated already, and says by what.
+  which adds nothing where the rules are updated already, and says by what.
+
+  maiad reads the rules when it starts, so the line restarts it when it
+  fetched new ones. A job of the system's own that is on (a timer that was
+  enabled, sa-utils on FreeBSD, or a line of your own) does not, unless it
+  names maiad: maiad then goes on with the old rules until it is restarted
+  for another reason. Such a job is left as it is, and the upgrade offers a
+  second line, which looks each hour whether new rules came since maiad was
+  last restarted for them, and restarts it then:
+
+     23 * * * *  d=/var/lib/spamassassin; [ -f $d/.maia-read ] || touch ...
+
+  Unattended, it only warns; the command above adds that line too, where it
+  is what is missing.
 
 An installer.tmpl written by hand, without PARTS, gets the maintenance
 jobs when it has DB_INSTALL (everything on this host); with the database

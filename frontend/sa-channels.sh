@@ -173,11 +173,13 @@ sa_channel_add() {
 sa_channels_nightly() {
   if sa_channels_cron on; then
     ok "root's crontab runs maia-sa-update each night, for SpamAssassin's rules and the channels'"
+    sa_channels_reads
     return 0
   fi
   _by=$(sa_nightly_by maia)
   if [ -n "$_by" ]; then
     ok "maia-sa-update runs already, by $_by"
+    sa_channels_reads
     return 0
   fi
   if cron_lines root | grep -q '^[^#]*sa-update'; then
@@ -202,7 +204,22 @@ sa_channels_nightly() {
     fi
   fi
   cron_rules_setup restart && sa_channels_cron on \
-    && ok "it runs maia-sa-update, for SpamAssassin's rules and the channels'"
+    && ok "it runs maia-sa-update, for SpamAssassin's rules and the channels'" || return 1
+  # (and when the other job was first, maia-sa-update finds nothing new)
+  if [ -n "$(sa_reads_unread)" ]; then sa_reads_add; fi
+  return 0
+}
+
+# sa_channels_reads: another job here fetches rules too, and does not restart
+# maiad: that is offered, and unattended done
+sa_channels_reads() {
+  _by=$(sa_reads_unread)
+  [ -n "$_by" ] || return 0
+  if [ "${UNATTENDED:-0}" != 1 ]; then
+    echo
+    sa_reads_ask "$_by" || return 0
+  fi
+  sa_reads_add
 }
 
 # sa_channels_gone: with no channel left, sa-update by itself again

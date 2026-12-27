@@ -1259,6 +1259,8 @@ fi
 # the daily script of the system's package goes with that package, where the
 # pinned release takes its place now. rules_do: a line in root's crontab is
 # added, which is asked; rules_say: unattended, that nothing does it is said.
+# (2 for both: something fetches them, and does not restart maiad, which goes
+# on with the old ones)
 rules_do=0; rules_say=0
 if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
     . ./frontend/sa-channels.sh
@@ -1283,6 +1285,16 @@ if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
             echo "Each host that scans mail needs its own: this is not one of the maintenance"
             echo "jobs, which one host only runs. maiad is restarted when there are new rules."
             sa_nightly_ask && rules_do=1
+        fi
+    else
+        rules_by=$(sa_reads_unread $_leaves)
+        if [ -z "$rules_by" ]; then
+            :
+        elif [ "$UNATTENDED" = 1 ]; then
+            rules_say=2
+        else
+            stage "SpamAssassin's rules"
+            sa_reads_ask "$rules_by" && rules_do=2
         fi
     fi
 fi
@@ -1570,6 +1582,7 @@ elif [ "$sa_do" = move ]; then
 fi
 [ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside Maia's own, is removed"
 [ "$rules_do" = 1 ] && echo "  - SpamAssassin's rules are updated each night, by a line in root's crontab"
+[ "$rules_do" = 2 ] && echo "  - maiad is restarted when there are new rules for SpamAssassin, by a line in root's crontab"
 if [ "$driver_again" = 1 ]; then
     echo "  - Perl's MySQL driver, DBD::mysql, is built again: as it is, NetBSD 11 stops maiad"
     echo "    and Maia's scripts at the first value that starts with a letter beyond ASCII"
@@ -1975,6 +1988,9 @@ fi
 if [ "$rules_do" = 1 ]; then
     stage "SpamAssassin's rules, each night"
     sa_nightly_add || warn "there is no nightly job for SpamAssassin's rules: docs/cronjob.txt has its line"
+elif [ "$rules_do" = 2 ]; then
+    stage "SpamAssassin's new rules, and maiad"
+    sa_reads_add
 fi
 
 if [ "$has_web" = 1 ]; then
@@ -2246,11 +2262,18 @@ cron_left() {
     echo "jobs are set up here with:"
     echo "  ./install --cron"
 }
-# rules_left: nothing on this host fetches SpamAssassin's new rules, and no one
-# was there to be asked
+# rules_left: nothing on this host fetches SpamAssassin's new rules, or what
+# does it leaves maiad with the old ones, and no one was there to be asked
 rules_left() {
-    [ "$rules_say" = 1 ] || return 0
+    [ "$rules_say" != 0 ] || return 0
     echo
+    if [ "$rules_say" = 2 ]; then
+        warn "SpamAssassin's new rules are fetched here by $rules_by,"
+        warn "and maiad is not restarted then: it goes on with the old ones until it is."
+        warn "To have it restarted for them, by a line in root's crontab:"
+        echo "  sh frontend/sa-nightly.sh"
+        return 0
+    fi
     warn "Nothing on this host updates SpamAssassin's rules: there is no nightly job for"
     warn "it, by cron or as a timer. To have one, in root's crontab:"
     echo "  sh frontend/sa-nightly.sh"

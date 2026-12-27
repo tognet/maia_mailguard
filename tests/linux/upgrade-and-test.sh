@@ -608,15 +608,20 @@ sed -n '/SpamAssassin is installed twice/,/package-back/p' /tmp/upgrade-second.l
 grep -q "warning: SpamAssassin is installed twice here: Maia's patched SpamAssassin $sa_pinned" /tmp/upgrade-second.log \
     && [ "$(sa_pkg_here)" = 1 ] && ok "it warns of it too, and leaves both" || fail "it does not warn of it, or removed the package unasked"
 # (its questions: the roles, Enter; the package, Enter, which is yes;
-# and whether to go ahead, y)
+# maiad restarted for the rules that root's crontab fetches, as an earlier
+# installer had it do, Enter; and whether to go ahead, y)
 rm -f installer.tmpl
-printf '\n\ny\n' | MAIA_INSTALLER=$installer sh upgrade/maia-upgrade.sh >/tmp/upgrade-second-ask.log 2>&1 \
+printf '\n\n\ny\n' | MAIA_INSTALLER=$installer sh upgrade/maia-upgrade.sh >/tmp/upgrade-second-ask.log 2>&1 \
     && ok "the upgrade with its questions ran to its end" \
     || { fail "the upgrade with its questions stopped with status $?:"; tail -n 20 /tmp/upgrade-second-ask.log; }
 grep -i -e "system's package" -e 'installed twice' -e 'on hold' /tmp/upgrade-second-ask.log
 [ "$(sa_pkg_here)" = 0 ] && [ ! -e /usr/bin/sa-update ] && grep -q "Remove the system's package" /tmp/upgrade-second-ask.log \
     && grep -q 'It is on hold (apt-mark hold): with yes, it is unlocked' /tmp/upgrade-second-ask.log \
     && ok "it asked, and removed the package" || fail "it did not ask, or did not remove the package"
+grep -q "are fetched here by root's crontab" /tmp/upgrade-second-ask.log \
+    && [ "$(crontab -u root -l | grep -c '^23 .*/\.maia-read .*try-restart maiad$')" = 1 ] \
+    && ok "it asked about new rules and maiad, and root's crontab restarts it for them" \
+    || { fail "it did not ask about new rules and maiad, or root's crontab has no line for it:"; crontab -u root -l; }
 ls -d /var/lib/spamassassin/4.*/updates_spamassassin_org >/dev/null 2>&1 && [ -f /etc/mail/spamassassin/clamav.cf ] \
     && [ -f /etc/spamassassin/v403.pre ] && /usr/local/bin/spamassassin --lint >/tmp/sa-second-lint.log 2>&1 \
     && ok "the release has its rules and settings still" \
