@@ -63,13 +63,19 @@ https_setup >"$work/again" 2>&1
 page https://localhost/maia/login.php "with the login page"
 
 # another certificate, by installer.tmpl
+# (not in /tmp, of which systemd gives the web server one of its own; and NetBSD
+# has no configuration for openssl)
 cp installer.tmpl "$work/tmpl"
-openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=another.example" -keyout "$work/a.key" -out "$work/a.crt" >/dev/null 2>&1
-printf 'TLS_CERT=%s\nTLS_KEY=%s\n' "$work/a.crt" "$work/a.key" >>installer.tmpl
+other=$(maia_conf_dir)/https-test
+mkdir -p "$other"
+trap 'rm -rf "${work:?}" "${other:?}"' EXIT
+printf '[req]\nprompt = no\ndistinguished_name = dn\n[dn]\nCN = another.example\n' >"$work/cnf"
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -config "$work/cnf" -keyout "$other/a.key" -out "$other/a.crt" >/dev/null 2>&1
+printf 'TLS_CERT=%s\nTLS_KEY=%s\n' "$other/a.crt" "$other/a.key" >>installer.tmpl
 own=$(pf_own_cert "$(pf_postconf_path)")
 https_setup >"$work/other" 2>&1
 if [ -n "$own" ]; then echo "(Postfix has a certificate of its own here: that is taken before another)"
-elif [ "$(shown_cert)" = "$(file_cert "$work/a.crt")" ]; then t_ok "TLS_CERT and TLS_KEY in installer.tmpl are what it shows then"
+elif [ "$(shown_cert)" = "$(file_cert "$other/a.crt")" ]; then t_ok "TLS_CERT and TLS_KEY in installer.tmpl are what it shows then"
 else t_fail "TLS_CERT in installer.tmpl is not what it shows: $(cat "$work/other")"; fi
 cat "$work/tmpl" >installer.tmpl
 maia_tls_cert=; maia_tls_key=
@@ -87,12 +93,12 @@ else
     sed -e '/^#<LocationMatch/,/^#<\/LocationMatch>/s/^#//' "$work/https.conf" >"$https_file"
 fi
 $https_test >"$work/test" 2>&1 && t_ok "with the way on from http, the settings are right" || { t_fail "with the way on from http, the settings are wrong:"; cat "$work/test"; }
-$https_go >/dev/null 2>&1 </dev/null; sleep 3
+https_go >/dev/null 2>&1 </dev/null; sleep 3
 got=$(get "http://localhost/maia/login.php?super=register")
 case "$got" in 301\ https://*/maia/login.php\?super=register) t_ok "http://localhost/maia/login.php?super=register goes on to ${got#* }" ;; *) t_fail "http is not sent on: $got" ;; esac
 page https://localhost/maia/login.php "and https works then"
 cat "$work/https.conf" >"$https_file"; [ ! -f "$work/httpd.conf" ] || cat "$work/httpd.conf" >/etc/httpd.conf
-$https_go >/dev/null 2>&1 </dev/null; sleep 3
+https_go >/dev/null 2>&1 </dev/null; sleep 3
 
 # settings that do not work: the web interface goes on without HTTPS
 https_conf_as_it_is=$(cat "$https_file")
@@ -109,7 +115,7 @@ grep -v "^$https_mark" "$https_file" >"$work/own"; cat "$work/own" >"$https_file
 grep -q '^is own, https$' "$work/kept" && cmp -s "$work/own" "$https_file" && t_ok "a web server with HTTPS of its own is left as it is" || { t_fail "a web server with HTTPS of its own:"; cat "$work/kept"; }
 
 # left out: WEB_HTTPS=no
-https_off; $https_go >/dev/null 2>&1 </dev/null; sleep 3
+https_off; https_go >/dev/null 2>&1 </dev/null; sleep 3
 https_answers && t_fail "port 443 answers with TLS without it" || t_ok "taken away, there is no HTTPS on port 443"
 echo WEB_HTTPS=no >>installer.tmpl
 ( https_setup; echo "is $https_is, $web_scheme" ) >"$work/no" 2>&1
