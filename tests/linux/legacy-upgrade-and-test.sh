@@ -248,7 +248,8 @@ for pair in "/usr/local/sbin/amavisd-maia /usr/local/sbin/maiad" "/var/lib/maia/
     [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2: $(ls -ld "$1" 2>&1)"
 done
 cmp -s /tmp/amavisd.conf.before /etc/maia/maiad.conf && ok "amavisd.conf moved as it was" || fail "amavisd.conf did not move as it was"
-[ -f /etc/maia/maiad.conf.pkgnew ] && ok "this version's maiad.conf is beside it as .pkgnew" || fail "no maiad.conf.pkgnew"
+[ ! -e "/etc/maia/maiad.conf.pkgnew" ] && grep -q '^\$sevenzip' "/etc/maia/maiad.conf" && ! grep -q '^\$enable_db' "/etc/maia/maiad.conf" \
+    && ok "maiad.conf is brought up to date, and there is no .pkgnew to merge" || { fail "maiad.conf is not brought up to date:"; ls -l "/etc/maia"; grep -n -e sevenzip -e enable_ "/etc/maia/maiad.conf"; }
 grep -q "this site's own change" /var/lib/maia/templates/digest.tpl \
     && cmp -s maia_templates/digest.tpl /var/lib/maia/templates/digest.tpl.pkgnew \
     && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" || fail "the changed digest.tpl is not kept with a .pkgnew"
