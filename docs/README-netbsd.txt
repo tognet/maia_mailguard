@@ -192,6 +192,22 @@ never replaced.
 The PostgreSQL driver, p5-DBD-postgresql, is pkgsrc's package.
 
 
+The firewall
+------------
+
+The installer turns no firewall on and changes no rules, out of caution: a
+mistake there can lock you out of the host. It ends with the ports that have
+to be open, for you to open, and with the line for /etc/npf.conf where npf is on:
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too.
+
+
 SpamAssassin
 ------------
 

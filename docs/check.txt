@@ -99,6 +99,10 @@ one thing does; that something fetches SpamAssassin's rules, and restarts
 maiad then; and that cron runs. Cron's own files, the users' crontabs, the
 daily scripts and systemd's timers are read (docs/cronjob.txt).
 
+What is to run after the next boot, too: whether Postfix, clamd, the web
+server, the database server, Dovecot and cron, where they run now, are set
+to start at boot; and that something keeps ClamAV's signatures up to date.
+
 The mail's way through: that Postfix, maiad, and Postfix where maiad hands
 the mail back, answer on their ports; that maiad was restarted since its
 settings, SpamAssassin's or the rules changed; and whether mail waits in
@@ -116,6 +120,12 @@ with https, then at the address that Maia's settings have for the reminder
 mail. Where it is somewhere else:
 
   ./install --check --url=https://mail.example.com/maia/
+
+The firewall: whether firewalld or ufw, where one is on, lets in the ports
+that Maia needs here: 25 for mail, 80 (or 443) for the web interface, and
+the mail programs' where this host has mailboxes. The rules of pf, npf and
+ipfw are not read, nor a firewall in front of the host seen: the ports are
+named, to be looked at there.
 
 Certificates: how many days those of Postfix, Dovecot and the web server are
 good for. A warning comes 15 days before the end.
