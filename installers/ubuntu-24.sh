@@ -279,9 +279,11 @@ fi
 # ClamAV, maiad and the SpamAssassin rules
 if has_part scan; then
 stage "Starting ClamAV and maiad"
-# set up and start clamd
-systemctl enable --now clamav-daemon
+# set up and start clamd, once freshclam's service has fetched the
+# signatures it needs (clamav_signatures, in installer-lib.sh)
 systemctl enable --now clamav-freshclam
+clamav_signatures
+systemctl enable --now clamav-daemon
 
 # start maiad 
 systemctl start maiad
