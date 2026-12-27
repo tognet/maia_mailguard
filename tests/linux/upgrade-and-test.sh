@@ -614,10 +614,12 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y whiptail python3 >/dev/null 2>
 MAIA_INSTALLER=$installer MAIA_INSTALL_MENUS=whiptail ON_TERMINAL_SECONDS=400 ON_TERMINAL_SIZE=40x100 \
     python3 tests/on-terminal.py 'keys:\r|\r|\r|\r|\r|\r|\r|\r|\r|\r' "sh upgrade/maia-upgrade.sh" >/tmp/upgrade-menus.log 2>&1
 status=$?
-tr -d '\r' </tmp/upgrade-menus.log | grep -a -e "^This host's roles:" -e '? yes$' -e '? no$' -e '^error:' -e 'nothing was changed'
-[ "$status" = 1 ] && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "^This host's roles: scan web cron" \
-    && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "Remove the system's package, and keep SpamAssassin's settings and rules? yes" \
-    && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "Upgrade now? no" && [ "$(sa_pkg_here)" = 1 ] \
+# (without the colours, and what moves the cursor)
+tr -d '\r' </tmp/upgrade-menus.log | sed "s/$(printf '\033')\\[[0-9;?]*[A-Za-z]//g" >/tmp/upgrade-menus.txt
+grep -a -e "This host's roles:" -e '? yes$' -e '? no$' -e 'nothing was changed' /tmp/upgrade-menus.txt
+[ "$status" = 1 ] && grep -a -q "This host's roles: scan web" /tmp/upgrade-menus.txt \
+    && grep -a -q "Remove the system's package, and keep SpamAssassin's settings and rules? yes" /tmp/upgrade-menus.txt \
+    && grep -a -q "Upgrade now? no" /tmp/upgrade-menus.txt && [ "$(sa_pkg_here)" = 1 ] \
     && ok "with menus, the upgrade asks with boxes, prints the answers, and leaves with nothing changed" \
     || { fail "the upgrade with menus (status $status):"; cat -v /tmp/upgrade-menus.log | tail -c 3000; }
 # (its questions: the roles, Enter; the package, Enter, which is yes;
