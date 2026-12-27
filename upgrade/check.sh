@@ -365,19 +365,14 @@ if [ "$has_scanner" = 1 ]; then
     case "$maiad_pidfile" in /*) ;; *) maiad_pidfile=/var/run/maia/maiad.pid ;; esac
     maiad_pid=$(cat "$maiad_pidfile" 2>/dev/null)
     if [ -z "$maiad_pid" ] || ! kill -0 "$maiad_pid" 2>/dev/null; then maiad_pid=; fi
-    # as Perl reads it, without maiad: its own words (D_BOUNCE and the like)
-    # and functions are no errors
-    { echo 'no strict; no warnings; sub new_RE; sub read_hash; sub read_array;'
-      echo "# line 1 \"$conf_dir/maiad.conf\""
-      sed 's/^[[:space:]]*use strict[^;]*;//' "$conf_dir/maiad.conf"; } >"$tmp/ck-maiad.pl"
-    if perl -c "$tmp/ck-maiad.pl" >"$tmp/ck-perl" 2>&1; then
+    if conf_reads maiad.conf "$conf_dir/maiad.conf" >"$tmp/ck-perl"; then
         ck_ok "maiad.conf can be read"
     else
         ck_bad "maiad.conf cannot be read: $(grep -v 'had compilation errors' "$tmp/ck-perl" | head -n 1)" "maiad does not start with it: correct that line"
     fi
     perl upgrade/check.pl settings "$cfg_tpl/maiad.conf.tmpl" "$conf_dir/maiad.conf" 2>/dev/null >"$tmp/ck-new"
     if grep -q -x '\$sevenzip' "$tmp/ck-new"; then
-        ck_warn "maiad.conf has no \$sevenzip: maiad does not look into 7z, xz, ISO and other archives" "docs/sevenzip-decoder.txt has the line, and what it does"
+        ck_warn "maiad.conf has no \$sevenzip: maiad does not look into 7z, xz, ISO and other archives" "an upgrade adds it: run ./install (docs/sevenzip-decoder.txt says what it does)"
         grep -v -x '\$sevenzip' "$tmp/ck-new" >"$tmp/ck-new2"; mv "$tmp/ck-new2" "$tmp/ck-new"
     fi
     if [ -s "$tmp/ck-new" ]; then
@@ -397,6 +392,14 @@ if [ "$has_web" = 1 ] && php_cli; then
     else
         ck_bad "config.php cannot be read: $(grep -i 'error' "$tmp/ck-perl" | head -n 1)" "the web interface does not work with it: correct that line"
     fi
+fi
+# what an upgrade can bring up to date in the three (upgrade/conf-update.sh)
+conf_look $([ "$has_scanner" = 1 ] && echo "$conf_dir/maiad.conf") $([ "$has_scripts" = 1 ] && echo "$conf_dir/maia.conf") \
+    $([ "$has_web" = 1 ] && echo "$web_dir/config.php")
+grep -v -F "$(printf 'add\t$sevenzip')" "$tmp/conf-list" >"$tmp/conf-list2"
+mv "$tmp/conf-list2" "$tmp/conf-list"
+if [ -s "$tmp/conf-list" ]; then
+    ck_note "an upgrade (./install) can bring the configuration files up to date: $(conf_plan | sed -e 1d -e 's/^ *//' | tr '\n' ' ' | sed 's/ $//')"
 fi
 ck_left exchange_left || true
 ck_left size_left || true

@@ -419,6 +419,8 @@ make_backup() {
 # would take it for the whole.)
 keep_copy() {
     make_backup
+    # (a file that was changed in this run already: the first copy is the one)
+    if [ -e "$backup/files$1" ] || [ -L "$backup/files$1" ]; then return 0; fi
     if mkdir -p "$backup/files$(dirname "$1")" && cp -Pp "$1" "$backup/files$1" \
             && { [ -L "$1" ] || cmp -s "$1" "$backup/files$1"; }; then
         return 0
@@ -544,13 +546,9 @@ removed_theme_ours() {
     done <"$tmp/theme-files"
     return 0
 }
-# config TEMPLATE TARGET: this version of a configuration file, made for this
-# host, goes beside it as .pkgnew where it differs.
-config() {
-    [ -f "$2" ] || return 0
-    perl upgrade/merge-site-settings.pl "$1" "$2" >"$tmp/config" || return 1
-    cmp -s "$tmp/config" "$2" || pkgnew "$tmp/config" "$2"
-}
+# config TEMPLATE TARGET: a configuration file, brought up to date, or this
+# version's beside it as .pkgnew
+. ./upgrade/conf-update.sh
 
 # The configuration files hold the database password. The installers before
 # 1.0.6 copied them with root's umask, so every account could read them; they
@@ -1398,6 +1396,35 @@ if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
     fi
 fi
 
+# The configuration files: settings that are new in this version, and those
+# that have no effect any more (upgrade/conf-update.sh). A config.php that is
+# converted has this version's settings then.
+_wc=
+[ "$has_web" = 1 ] && [ -z "$conv_from" ] && _wc=$web_dir/config.php
+if [ "$from_package" = 1 ]; then conf_look "$pkg_old_conf/maiad.conf" "$pkg_old_conf/maia.conf" $_wc
+elif [ "$from_legacy" = 1 ]; then conf_look "$lg_maiad_conf" "$lg_maia_conf" $_wc
+else conf_look "$conf_dir/maiad.conf" "$conf_dir/maia.conf" $_wc; fi
+if [ "$UNATTENDED" = 1 ]; then
+    case "$(tmpl UPGRADE_CONF)" in
+    no) conf_do=0 ;;
+    '' | yes) ;;
+    *) fail "installer.tmpl: UPGRADE_CONF=$(tmpl UPGRADE_CONF), where it can be yes or no"; fail "nothing was changed"; exit 1 ;;
+    esac
+elif [ -s "$tmp/conf-list" ]; then
+    stage "Maia's configuration files"
+    {
+        echo "This version has settings that this host's files do not have, or they have some"
+        echo "that do nothing any more. The upgrade can bring them up to date:"
+        echo
+        conf_say
+        echo
+        echo "What this host set in them stays as it is, and the files as they are now are kept"
+        echo "in the backup folder. With no, this version's go beside them as .pkgnew, to be"
+        echo "merged by hand."
+    } >"$tmp/finding"
+    question yes "Maia's configuration files" "Bring them up to date?" || conf_do=0
+fi
+
 # convert_now: the config.php the converted web interface will have, made
 # in the temporary folder ($web_cfg), or why it can not be ($web_hold)
 web_cfg=
@@ -1713,8 +1740,7 @@ elif [ "$sa_lock_stays" = 1 ]; then
     echo "    would take its place, but the package is $(sa_lock_called), and"
     echo "    installer.tmpl has no line UPGRADE_UNLOCK"
 fi
-echo "  - configuration files are not changed: where this version's defaults differ,"
-echo "    its version goes beside them as <file>.pkgnew"
+conf_plan
 loose=
 for f in "$conf_dir/maiad.conf" "$conf_dir/maia.conf" "${pkg_old_conf:-/nonexistent}/maiad.conf" \
         "${pkg_old_conf:-/nonexistent}/maia.conf" "${lg_maiad_conf:-/nonexistent}" \
@@ -2408,6 +2434,7 @@ if [ "$from_package" = 1 ]; then
     echo "The configuration is in $conf_dir; links are left at $pkg_old_conf and $pkg_old_share."
     echo "Maia is updated from now on by running the installer of a newer source tree."
 fi
+conf_left
 echo "Replaced: $count_replaced files; new: $count_new (listed in $backup)."
 if [ "$count_old" -gt 0 ]; then
     echo "Files of the web interface that this version no longer has, moved to the backup"
