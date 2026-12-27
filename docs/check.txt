@@ -141,7 +141,8 @@ scores without them. And whether there are newer rules than those here.
 Room on the disks: where the mail, the database and the logs are.
 
 What maiad logged: the trouble it wrote to the log in the last day, each
-kind once, with how often it came.
+kind once, with how often it came, and how long ago the last of it was: trouble
+that is over, as when a disk was slow for an hour, is out of the report after a day.
 
 
 Sending mail through it

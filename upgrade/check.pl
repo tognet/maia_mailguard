@@ -783,6 +783,19 @@ sub english_date {
     return sprintf("%s, %d %s %d %02d:%02d:%02d %s", $days[$t[6]], $t[3], $name{$t[4]}, $t[5] + 1900, @t[2, 1, 0], POSIX::strftime('%z', @t));
 }
 
+# trouble LINE: maiad's message, where it is one of trouble. By how maiad begins
+# such messages, or by the words that it has in capitals for them: the other
+# lines have words of the mail's in them (a subject, an address, a file's name),
+# or the names of Perl's modules, of which one is Fatal.pm.
+sub trouble {
+    my ($text) = $_[0] =~ /\]:\s*(?:<[\w.]+>\s*)?(?:\((?:\d+-)+\d+(?:-\d+)?\)\s*)?(?:\([!]+\)\s*)?(.*?)\s*$/ or return undef;
+    return undef if $text =~ /^(?:Passed|Blocked|SPAM|extra modules loaded|modules loaded|\.\.\.)/;
+    return $text if $text =~ /\b(?:TROUBLE|FAILED|TIMED OUT)\b|^FATAL: |^(?:run_command\w*|\S+): child process \[/
+        || $text =~ /(?:is|TO BE) (?:to be )?PRESERVED\b|^PRESERVING EVIDENCE/
+        || $text =~ /^(?:connect_to_\w+|lookup_\w+): (?:unable to connect|bind \S+ failed|DBD)|Can't connect to|SQL server\(s\) not reachable/
+        || $text =~ /^Maia: \[\w+\] Couldn't |^WARN: all \w+ virus scanners failed|^Error in config file/;
+    return undef;
+}
 sub maiad_log {
     my (@files) = @_;
     # (the lines that tell of trouble are kept, and the others only counted: a
@@ -790,7 +803,7 @@ sub maiad_log {
     my (@lines, $seen);
     my $look = sub {
         $seen++;
-        push @lines, $_[0] if $_[0] =~ /TROUBLE|FATAL|Panic|\bFAILED\b|TIMED OUT|unable to connect to|Can't connect|all primary virus scanners|is to be PRESERVED|Error in config file/i;
+        push @lines, $_[0] if defined trouble($_[0]);
     };
     my $from = time() - 86400;
     if (-d '/run/systemd/system' && open(my $j, '-|', "journalctl --no-pager -q -o short-iso --since '24 hours ago' 2>/dev/null")) {
@@ -825,9 +838,7 @@ sub maiad_log {
     }
     my (%n, %last, @order);
     for (@lines) {
-        s/\s+$//;
-        my ($text) = /\]:\s*(.*)$/;
-        (my $key = $text) =~ s/\((?:\d+-)+\d+(?:-\d+)?\)\s*//;
+        my $key = trouble($_);
         (my $shown = $key) =~ s/^(.{180}).+/$1.../;
         $key =~ s/<[^>]*>/<>/g;
         $key =~ s/[0-9A-Fa-f]{6,}|\d+/N/g;
@@ -842,7 +853,10 @@ sub maiad_log {
         return 0;
     }
     my @top = sort { $n{$b} <=> $n{$a} } @order;
-    line('warn', "maiad logged trouble in the last day, ", $total == 1 ? 'once' : "$total times", " (in $where)");
+    # (how long ago the last of it was: whether it goes on)
+    my $ago = when($lines[-1]);
+    $ago = defined $ago && $ago <= time() ? ($total == 1 ? ', ' : ', the last of them ') . span(time() - $ago) . ' ago' : '';
+    line('warn', "maiad logged trouble in the last day, ", $total == 1 ? 'once' : "$total times", "$ago (in $where)");
     for my $k (@top[0 .. ($#top > 3 ? 3 : $#top)]) {
         line('do', ($n{$k} > 1 ? "$n{$k} times, last at " : "at "), "$last{$k}[0]: $last{$k}[1]");
     }
