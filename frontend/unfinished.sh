@@ -140,7 +140,7 @@ install_again() {
 # and the problems in $install_bads, when something does not work.
 install_look() {
   stage "Looking over what was installed"
-  slow
+  echo "(this takes half a minute or so)"
   _il=$(mktemp /tmp/maia-look.XXXXXX) || return 0
   install_bads=$_il.bad
   behind "Looking over what was installed" install_look_at "$_il" "$(install_parts)"
