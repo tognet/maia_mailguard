@@ -432,6 +432,12 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
+if [ "$what" != mx-scan ]; then
+    note "HTTPS for the web interface"
+    sh tests/https-test.sh /tmp/parts-install.log
+    failures=$((failures + $?))
+fi
+
 # ./install --check, on a host with some of the parts
 note "./install --check"
 CHECK_SECTIONS=6 sh tests/check-and-test.sh whole

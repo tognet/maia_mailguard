@@ -710,14 +710,14 @@ if [ "$no_web" != 1 ]; then
         # the address by the host's full name, and no other; how to become
         # the administrator is the last thing the installer says, under a
         # heading of its own
-        grep -q "http://$fqdn/maia/login.php?super=register" /tmp/install.log \
-            && grep -q "http://$fqdn/maia/admin/configtest.php" /tmp/install.log \
-            && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
-            && ! grep -q "http://$host/maia/" /tmp/install.log \
-            && ok "the installer names http://$fqdn/maia/ at its end, by the host's full name" \
-            || fail "the installer names another address at its end than http://$fqdn/maia/"
+        grep -q "https://$fqdn/maia/login.php?super=register" /tmp/install.log \
+            && grep -q "https://$fqdn/maia/admin/configtest.php" /tmp/install.log \
+            && ! grep -q 'https*://[^ ]*/maia-mailguard/' /tmp/install.log \
+            && ! grep -q "https*://$host/maia/" /tmp/install.log \
+            && ok "the installer names https://$fqdn/maia/ at its end, by the host's full name" \
+            || fail "the installer names another address at its end than https://$fqdn/maia/"
         last=$(grep -n "Last step: register Maia's first administrator" /tmp/install.log | tail -n 1 | cut -d: -f1)
-        [ -n "$last" ] && sed -n "$last,\$p" /tmp/install.log | grep -q "http://$fqdn/maia/login.php?super=register" \
+        [ -n "$last" ] && sed -n "$last,\$p" /tmp/install.log | grep -q "https://$fqdn/maia/login.php?super=register" \
             && [ "$(sed -n "$last,\$p" /tmp/install.log | grep -c .)" -le 7 ] \
             && ok "registering the first administrator is the installer's last word, under its own heading" \
             || { fail "registering the first administrator is not the last thing the installer says:"; tail -n 12 /tmp/install.log; }
@@ -941,6 +941,13 @@ if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+# HTTPS for the web interface (frontend/https.sh)
+if [ "$no_web" != 1 ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "HTTPS for the web interface"
+    sh tests/https-test.sh /tmp/install.log
+    failures=$((failures + $?))
 fi
 
 # ./install --check (tests/check-and-test.sh): on this whole host, and then
