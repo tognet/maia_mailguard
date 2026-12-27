@@ -376,9 +376,12 @@ source)
     if [ -z "${sa_here:-}" ]; then
         _saline="
 SpamAssassin: $(sa_patched_fixes); it replaces $(sa_theirs "$_sap"), which is removed"
-    elif sa_older "$sa_here" "$(sa_pin VERSION)"; then
+    elif [ "$(sa_source_behind)" = release ]; then
         _saline="
 SpamAssassin: Maia's, as now; it moves from $sa_here to $(sa_patched_fixes)"
+    elif [ "$(sa_source_behind)" = tag ]; then
+        _saline="
+SpamAssassin: Maia's $sa_here, as now; it is built again, and its version is $(sa_full) then"
     elif ! sa_source_current; then
         _saline="
 SpamAssassin: Maia's $sa_here, as now; it is built again, patched with fixes it does not have yet"

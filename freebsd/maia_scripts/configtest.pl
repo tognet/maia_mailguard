@@ -92,6 +92,7 @@
     sub get_module_filepath($);
     sub maiad_layout_warnings($$);
     sub spamassassin_copies();
+    sub spamassassin_tag($);
 
     # name of this script
     my $script_name = "configtest";
@@ -341,6 +342,9 @@
 
         if (defined $version && $version ne "") {
             $version = decode_version_string($version);
+            # (Maia's own SpamAssassin has a tag after its number, as its
+            # programs give it: 4.0.3-maia20261227)
+            $version .= spamassassin_tag($INC{"Mail/SpamAssassin.pm"}) if ($component eq "Mail::SpamAssassin");
             $min_version = decode_version_string($min_version);
             if ($version eq $avoid) {
                 print_message($component, $version, "AVOID $min_version : $avoid_reason");
@@ -629,7 +633,7 @@
                 while (my $line = <$fh>) {
                     # (written as Perl writes its own: 4.000003 is 4.0.3)
                     if ($line =~ /^\s*(?:our\s+)?\$VERSION\s*=\s*["']?(\d+)\.(\d{3})(\d{3})/) {
-                        $version = join(".", $1 + 0, $2 + 0, $3 + 0);
+                        $version = join(".", $1 + 0, $2 + 0, $3 + 0) . spamassassin_tag($file);
                         last;
                     }
                 }
@@ -639,6 +643,19 @@
         }
 
         return @copies;
+    }
+
+
+    # Returns the tag that Maia's patched SpamAssassin gives its version, in
+    # its SpamAssassin.pm, as "-maia20261227"; nothing for any other.
+    sub spamassassin_tag($) {
+        my ($file) = @_;
+
+        return "" if !defined($file);
+        open(my $fh, '<', $file) or return "";
+        my ($tag) = grep { defined } map { /^our \@EXTRA_VERSION = qw\((maia\d+)\);/ ? $1 : undef } <$fh>;
+        close($fh);
+        return defined($tag) ? "-$tag" : "";
     }
 
 

@@ -411,7 +411,7 @@ sa_source_put() {
   mkdir -p "$sa_conf" "$sa_state"
 
   if ! sa_files_copy "$sa_work/files" "$sa_work/stage" "" 2>"$sa_work/step.log" \
-      || [ "$(sa_perl_version)" != "$sa_ver $sa_site/Mail/SpamAssassin.pm" ]; then
+      || [ "$(sa_perl_version)" != "$(sa_full) $sa_site/Mail/SpamAssassin.pm" ]; then
     head -n 10 "$sa_work/step.log" | sed 's/^/  | /'
     sa_files_remove "$sa_work/files"
     if [ -n "$sa_was" ]; then
@@ -444,6 +444,8 @@ sa_source_put() {
     if [ -n "$(sa_pin PATCH)" ]; then
       echo "# It is patched: $(sa_fixes) its developers have made since that release"
       echo "PATCH=$(sa_pin PATCH)"
+      echo "# which gives its version this tag: $(sa_full)"
+      echo "PATCH_TAG=$(sa_pin PATCH_TAG)"
     fi
     echo "INSTALLED=$(date +%Y-%m-%d)"
     echo "# the system's packages that were removed for it, spamd's service if that"
@@ -515,16 +517,19 @@ sa_source_install() {
   _have=$(sa_perl_version | cut -d ' ' -f 1)
   if sa_source_here; then
     if [ -x /usr/local/bin/spamassassin ] && sa_source_current; then
-      if [ "$_have" = "$_ver" ]; then
+      if [ "$_have" = "$(sa_full)" ]; then
         ok "$(sa_ours) is installed already"
       else
-        ok "$(sa_ours_here) is installed, which is newer than this source tree's $_ver: left as it is"
+        ok "$(sa_ours_here) is installed, which is newer than this source tree's $(sa_full): left as it is"
       fi
       sa_paths_set
       return 0
     fi
-    if [ "$_have" = "$_ver" ]; then
-      echo "The SpamAssassin $_ver that Maia installed here is built and installed again, patched with $(sa_fixes) for $(sa_pin PATCH_REASON)." \
+    _behind=$(sa_source_behind)
+    if [ "$_behind" = tag ]; then
+      echo "The SpamAssassin $_have that Maia installed here is built and installed again, with the fixes it has: its version is $(sa_full) then."
+    elif [ "$_behind" != release ]; then
+      echo "The SpamAssassin $_have that Maia installed here is built and installed again, patched with $(sa_fixes) for $(sa_pin PATCH_REASON)." \
         | fold -s -w 76 | sed 's, *$,,'
     else
       echo "The SpamAssassin that Maia installed here, $_have, moves to $(sa_patched_fixes)."
