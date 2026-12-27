@@ -1031,6 +1031,12 @@ if [ -n "$python" ]; then
         boxed '\e' "yesno Sure $work/finding 'Is it so?' yes"; got="$got$status"
         [ "$got" = 00102 ] && [ "$_named" -ge 1 ] && ok "$prog: a yes or no under a text: Enter takes the answer as it comes, the buttons have their names, and Esc leaves" \
             || { fail "$prog: a yes or no gave $got, not 00102:"; cat -v "$work/out" | tail -c 1200; }
+        # (the first box of an install only says something: Esc leaves there too)
+        rm -f "$work/installer.tmpl"
+        ( cd "$work" && "$python" "$tree/tests/on-terminal.py" 'keys:\e' "MAIA_INSTALL_MENUS=$prog MAIA_INSTALL_UNATTENDED=0 MAIA_RESCUE_RECORD=$work/none sh ./$os/scripts/get-info.sh" ) >"$work/out" 2>&1
+        status=$?
+        [ "$status" = 1 ] && grep -q 'nothing was installed, and nothing changed' "$work/out" && [ ! -e "$work/installer.tmpl" ] \
+            && ok "$prog: Esc at the first box leaves" || { fail "$prog: Esc at the first box (status $status):"; cat -v "$work/out" | tail -c 1200; }
         boxed '\eOB|\r' "menu Which $work/finding 'What now?' one one 'The first' two 'The second'"
         [ "$status:$(cat "$work/asked" 2>/dev/null)" = 0:two ] && ok "$prog: one of several" || { fail "$prog: one of several (status $status):"; cat -v "$work/out" | tail -c 1200; }
         boxed ' |\r' "parts Which $work/finding scan 'scan  a reason that is much longer than there is room for in a box on a terminal of 80 columns' on web 'web' on"
