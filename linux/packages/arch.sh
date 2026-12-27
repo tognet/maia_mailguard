@@ -10,7 +10,7 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
-# (sa_source_here)
+# (sa_no_package)
 . ./frontend/sa-pin.sh
 
 install_scanner_packages() {
@@ -37,7 +37,7 @@ install_scanner_packages() {
 
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
-  sa_source_here || pacman -S --noconfirm --needed spamassassin
+  sa_no_package || pacman -S --noconfirm --needed spamassassin
 
   # are these  equivalent to Debian's libnet-ldap-perl?
   # perl-ldap

@@ -10,7 +10,7 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
-# (sa_source_here)
+# (sa_no_package)
 . ./frontend/sa-pin.sh
 
 install_scanner_packages() {
@@ -22,7 +22,7 @@ install_scanner_packages() {
   yum install -y perl-DBI 
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
-  sa_source_here || yum install -y spamassassin
+  sa_no_package || yum install -y spamassassin
   yum install -y perl-Archive-Zip
   yum install -y perl-Convert-UUlib
   # DBD::mysql: built from CPAN below, not Fedora's perl-DBD-MySQL

@@ -9,7 +9,7 @@
 # Both database drivers are installed, so maiad and the scripts work with a
 # MySQL, MariaDB or PostgreSQL database; no database server is.
 
-# (sa_source_here)
+# (sa_no_package)
 . ./frontend/sa-pin.sh
 
 install_scanner_packages() {
@@ -27,7 +27,7 @@ install_scanner_packages() {
     p5-Text-CSV razor-agents p5-App-cpanminus
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
-  sa_source_here || pkg install -y spamassassin
+  sa_no_package || pkg install -y spamassassin
 
   # needed for maiadbtool
   cpan_modules Net/LDAP/LDIF.pm

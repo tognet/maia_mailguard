@@ -461,6 +461,24 @@ sa_source_put() {
   return 0
 }
 
+# sa_package_instead: the system's package is installed, on a host whose
+# release a newer Perl no longer finds, when the release cannot be installed
+# again now: maiad does not start without a SpamAssassin. The packages are
+# those the release's record has. spamd, which Maia does not use, and which
+# Debian's package starts, is on only if it was before the release.
+sa_package_instead() {
+  _back=$(sed -n 's/^PACKAGES=//p' "$sa_marker" 2>/dev/null)
+  _ran=$(sed -n 's/^SPAMD=//p' "$sa_marker" 2>/dev/null)
+  sa_work=$(mktemp -d "${sa_tmp:-/tmp}/maia-spamassassin.XXXXXX") || return 1
+  # shellcheck disable=SC2086
+  sa_step "Installing the system's package of SpamAssassin instead" sa_packages_in ${_back:-$sa_name}
+  sa_done_with
+  for _u in $(sa_spamd_enabled); do
+    case " $_ran " in *" $_u "*) ;; *) sa_spamd_does stop "$_u" ;; esac
+  done
+  [ -n "$(sa_perl_version)" ]
+}
+
 sa_source_install() {
   _ver=$(sa_pin VERSION)
   stage "Installing SpamAssassin $_ver from its own release"
@@ -498,5 +516,7 @@ sa_source_install() {
       return 1
     fi
   fi
-  sa_source_prepare && sa_source_put
+  sa_source_prepare && sa_source_put && return 0
+  if [ -z "$(sa_perl_version)" ]; then sa_package_instead; fi
+  return 1
 }

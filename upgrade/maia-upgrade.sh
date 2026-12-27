@@ -1162,6 +1162,9 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((role_scan + role_cron)) -gt 
     elif [ -f "$sa_marker" ] && [ -z "$(sa_perl_version)" ]; then
         sa_to=$(sa_pin VERSION)
         sa_do=again
+        # (it is not missing, then: no package of it is installed first)
+        scan_missing_but_sa
+        [ -s "$tmp/scan-missing" ] || need_scan=0
     fi
 fi
 
@@ -1699,6 +1702,10 @@ sa_change() {
         sa_source_here && sa_done=$sa_do
         # (rollback.sh runs it, to have the system's package again)
         [ "$sa_done" = switch ] && cp frontend/sa-package-back.sh frontend/sa-system.sh "$backup/"
+    elif [ "$sa_do" = again ] && [ -n "$(sa_perl_version)" ]; then
+        warn "SpamAssassin is the system's package for now, $(sa_perl_version | cut -d ' ' -f 1): the upgrade goes on"
+    elif [ "$sa_do" = again ]; then
+        warn "there is no SpamAssassin on this host that its Perl finds: maiad does not start without one"
     else
         warn "SpamAssassin is as it was${sa_from:+, $sa_from}: the upgrade goes on without changing it"
     fi
@@ -2418,6 +2425,13 @@ elif [ "$sa_done" = move ] && [ "$sa_from" = "$sa_to" ]; then
 elif [ "$sa_done" = move ]; then
     echo "SpamAssassin, installed from its own release, moved from $sa_from to $sa_to:"
     echo "rollback.sh leaves it at $sa_to."
+elif [ "$sa_do" = again ] && [ -n "$(sa_perl_version)" ]; then
+    warn "SpamAssassin $sa_to could not be installed from its own release again: it is the"
+    warn "system's package now, $(sa_perl_version | cut -d ' ' -f 1). The next upgrade puts the release in its place."
+elif [ "$sa_do" = again ]; then
+    warn "SpamAssassin is missing: neither its own release, $sa_to, nor the system's"
+    warn "package could be installed, and maiad does not start without it. Run the"
+    warn "upgrade again once this host can download them."
 elif [ -n "$sa_do" ] && ! sa_package_ahead "$(sa_package_version)"; then
     warn "SpamAssassin $sa_to could not be installed from its own release: it is as it was."
 fi

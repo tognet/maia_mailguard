@@ -148,7 +148,10 @@ A newer Perl: where the folder above has Perl's VERSION in its name, a
 system that moves to a new Perl (Debian or Fedora to its next release,
 NetBSD with a newer perl from pkgsrc) no longer finds SpamAssassin, nor the
 modules the installer built from CPAN. Run Maia's installer again then: it
-finds what is missing, and installs both for the new Perl.
+finds what is missing, and installs both for the new Perl. Where the
+release cannot be downloaded or built at that moment, the upgrade installs
+the system's package instead, as maiad does not start without a
+SpamAssassin, and says so; the next upgrade puts the release back.
 
 FreeBSD: the nightly security mail compares the files of packages with
 their checksums. The release is no package's, as the package is removed

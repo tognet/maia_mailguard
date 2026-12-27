@@ -54,6 +54,14 @@ sa_source_here() {
   return 0
 }
 
+# sa_no_package: the lists of packages (linux/packages/, and the BSDs'
+# scanner-packages.sh) leave the system's package of SpamAssassin out: a
+# release is here in its place, or the upgrade is about to install it again
+# for a newer Perl (sa_do, upgrade/maia-upgrade.sh)
+sa_no_package() {
+  [ "${sa_do:-}" = again ] || sa_source_here
+}
+
 # sa_source_current: the release the installer installed here is the one the
 # pin names, with the pin's fixes added (its record says which it has), or a
 # newer one: there is nothing to install. Not so where the pin has fixes

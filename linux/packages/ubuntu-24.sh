@@ -10,7 +10,7 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
-# (sa_source_here)
+# (sa_no_package)
 . ./frontend/sa-pin.sh
 
 install_scanner_packages() {
@@ -43,7 +43,7 @@ install_scanner_packages() {
   apt-get install -y libmail-spf-perl
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
-  sa_source_here || apt-get install -y spamassassin
+  sa_no_package || apt-get install -y spamassassin
   apt-get install -y liblwp-protocol-https-perl
   stage "Installing Perl modules from CPAN"
   #

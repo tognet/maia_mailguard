@@ -115,7 +115,15 @@ scan_missing() {
             && grep -q '^Razor2::Client::Agent .*NOT INSTALLED' "$tmp/configtest-before"; then
         echo "Razor2::Client::Agent: NOT INSTALLED (SpamAssassin's Razor checks need it; built from CPAN)" >>"$tmp/scan-missing"
     fi
+    [ "${sa_do:-}" = again ] && scan_missing_but_sa
     return 0
+}
+
+# scan_missing_but_sa: SpamAssassin is taken off that list: the upgrade
+# installs its release again, for a newer Perl (sa_do), and no package of it
+scan_missing_but_sa() {
+    sed '/^Mail::SpamAssassin  *:/d' "$tmp/scan-missing" >"$tmp/scan-missing.new"
+    mv "$tmp/scan-missing.new" "$tmp/scan-missing"
 }
 
 # php_cli: whether PHP's command line is here; sets php_bin (OpenBSD names

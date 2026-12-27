@@ -26,7 +26,7 @@
 # it.
 
 . ./netbsd/scripts/packages-lib.sh
-# (sa_source_here)
+# (sa_no_package)
 . ./frontend/sa-pin.sh
 
 install_scanner_packages() {
@@ -34,7 +34,7 @@ install_scanner_packages() {
   _sa=spamassassin
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
-  if sa_source_here; then _sa=; fi
+  if sa_no_package; then _sa=; fi
   # shellcheck disable=SC2086
   pkgin_all $_sa \
     p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
