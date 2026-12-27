@@ -17,6 +17,7 @@
 #   --rescue        MAIA_INSTALL_RESCUE=1
 #   --parts=LIST    MAIA_CHECK_PARTS=LIST (for --check)
 #   --url=ADDRESS   MAIA_CHECK_URL=ADDRESS (for --check)
+#   --mail=ADDRESS  MAIA_CHECK_MAIL=ADDRESS (for --check)
 #   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
 #                   space between), on a host that has no Maia yet
 #
@@ -76,6 +77,12 @@ with a problem, and 3 when nothing could be checked.
                   was found: a maiad that is off counts as not in use
   --url=ADDRESS   the web interface's address, where that is not
                   http://localhost/maia/
+
+  --mail=ADDRESS  send three messages to an address that this host filters
+                  mail for, and say what became of each: a clean one, and the
+                  samples that spam filters and virus scanners are tried
+                  with, GTUBE and EICAR. Both are harmless, and stay in the
+                  address's quarantine
 
 See docs/check.txt.
 
@@ -179,6 +186,20 @@ options_read() {
             esac
             MAIA_CHECK_URL=${_o#--url=}; export MAIA_CHECK_URL
             _for_check=--url
+            ;;
+        --mail=*)
+            case "${_o#--mail=}" in
+            *[!A-Za-z0-9.@_+=-]* | *@*@* | @* | *@ | .* | -* | *@.* | *@-*) _ml=0 ;;
+            *@*.*) _ml=1 ;;
+            *) _ml=0 ;;
+            esac
+            if [ "$_ml" = 0 ]; then
+                echo "--mail takes one address, NAME@DOMAIN: not '${_o#--mail=}'" >&2
+                options_usage
+                return 2
+            fi
+            MAIA_CHECK_MAIL=${_o#--mail=}; export MAIA_CHECK_MAIL
+            _for_check=--mail
             ;;
         --rescue) MAIA_INSTALL_RESCUE=1; export MAIA_INSTALL_RESCUE ;;
         --sa-add-channel=*)

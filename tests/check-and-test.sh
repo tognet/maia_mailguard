@@ -10,6 +10,10 @@
 #   sh tests/check-and-test.sh broken [REGEXP...]
 #        one thing after another is broken, and the report names each; all is
 #        put back, and then the first again
+#   sh tests/check-and-test.sh mail ADDRESS
+#        --mail=ADDRESS: the clean message, the sample of spam and that of a
+#        virus go through, and the report says of each what it is; to an
+#        address of a domain that this host takes no mail for, that too
 #
 # CHECK_PROBLEM: a problem that this host has all the same (a REGEXP, too).
 # CHECK_SECTIONS: how many parts the report has at least (12, on a host that has
@@ -21,7 +25,7 @@ cd "$(dirname "$0")/.." || exit 2
 failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
-what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...]}
+what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...], or mail ADDRESS}
 shift
 
 conf=/etc/maia; scripts=/var/lib/maia/scripts; web=/var/www/html/maia; sa=/etc/mail/spamassassin
@@ -216,7 +220,29 @@ broken)
     # 3. all is as it was
     whole
     ;;
-*) echo "check-and-test.sh: whole or broken, not $what" >&2; exit 2 ;;
+mail)
+    to=${1:?usage: sh tests/check-and-test.sh mail ADDRESS}
+    check /tmp/check-mail.log "--mail=$to"
+    sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail.log
+    [ "$status" -le 1 ] && ok "its status is $status" || { fail "its status is $status"; sed -n '/^==> What wants/,$p' /tmp/check-mail.log; }
+    reports /tmp/check-mail.log '[a-z]*' "the clean message was scanned in " "the clean message"
+    reports /tmp/check-mail.log ok "the sample of spam (GTUBE) was found in " "the sample of spam"
+    reports /tmp/check-mail.log ok "the sample of a virus (EICAR) was found in " "the sample of a virus"
+    grep -q 'with a score of [0-9]\{3,4\}\.[0-9]' "$work/lines" && ok "with the score of the sample of spam" || fail "the sample of spam has no score, or a low one"
+    # the two samples are in the quarantine, and nothing is left of their
+    # senders in TxRep
+    got=$(perl -MDBI -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my $dbh = DBI->connect($dsn, $username, $password, { RaiseError => 1, PrintError => 0 });
+        my ($n) = $dbh->selectrow_array("SELECT COUNT(*) FROM maia_mail m, maia_mail_recipients r WHERE r.mail_id = m.id AND r.type IN (\x27S\x27, \x27V\x27) AND m.subject LIKE ?", undef, "Maia Mailguard\x27s check%");
+        my ($t) = eval { $dbh->selectrow_array("SELECT COUNT(*) FROM txrep WHERE email LIKE ?", undef, "%maia-check.invalid") };
+        print "$n/", $t // 0;' "$conf/maia.conf" 2>&1)
+    [ "$got" = 2/0 ] && ok "both samples are in the quarantine, and TxRep has no record of their senders" || fail "in the quarantine/in TxRep: $got, where 2/0 was expected"
+    check /tmp/check-mail-no.log "--mail=someone@not-here.example"
+    [ "$status" = 2 ] && grep -q 'takes no mail for not-here.example: nothing was sent' /tmp/check-mail-no.log && ok "an address that this host takes no mail for is a problem in the report" \
+        || { fail "an address that this host takes no mail for (status $status):"; sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail-no.log; }
+    ;;
+*) echo "check-and-test.sh: whole, broken or mail, not $what" >&2; exit 2 ;;
 esac
 [ "$failures" = 0 ] || echo "$failures check(s) of ./install --check failed"
 exit "$failures"

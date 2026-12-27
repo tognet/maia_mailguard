@@ -131,6 +131,42 @@ What maiad logged: the trouble it wrote to the log in the last day, each
 kind once, with how often it came.
 
 
+Sending mail through it
+-----------------------
+
+  ./install --check --mail=joe@example.com
+
+does all of the above, and sends three messages to that address. It has to
+be one of a domain that this host filters mail for, by Postfix's settings or
+Maia's list of domains: for any other, nothing is sent.
+
+  - a clean one, which should be delivered
+  - the sample of spam (GTUBE), a line of text that every spam filter knows
+  - the sample of a virus (EICAR), a file of 68 characters that every virus
+    scanner knows. It is no virus, and does nothing
+
+They go in through Postfix as mail from outside does, and the report says of
+each what maiad took it for, with which score, how long that took, and
+whether it was delivered or is in the quarantine:
+
+  ok        the clean message was scanned in 2.3 seconds, with a score of
+            0.2, and delivered (local: delivered to maildir)
+  ok        the sample of spam (GTUBE) was found in 2.1 seconds, with a
+            score of 1000.2, and is in the quarantine
+  ok        the sample of a virus (EICAR) was found in 0.8 seconds
+            (Eicar-Test-Signature), and is in the quarantine
+
+This is the one thing the check does that leaves something behind: the two
+samples in the address's quarantine, the clean message in its mailbox, and
+three more in the statistics. Their subjects begin with "Maia Mailguard's
+check", and the usual jobs remove them in time. What SpamAssassin noted of
+their senders is removed at once. Without --mail, nothing is sent.
+
+What became of them is read from the mail log and from Maia's database, for
+three minutes at most. Where an address's settings pass spam or viruses on,
+or do not scan for them, the report says so.
+
+
 What it does not do
 -------------------
 
@@ -140,4 +176,5 @@ the same Maia Mailguard: run it on each.
 
 Where SpamAssassin is not Maia's patched one, and keeps TxRep in the
 database, whether it counts right is tried there with a few records of a
-name of their own, which are removed again. That is all it ever writes.
+name of their own, which are removed again. That, and the messages of
+--mail, are all it ever writes.
