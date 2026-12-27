@@ -119,8 +119,11 @@ install_scanner_packages
 # system's package, unless installer.tmpl keeps that; it also stays where
 # the release cannot be installed (frontend/sa-source.sh)
 sa_source_setup
-# a database on another server: do its details reach it? (installer-lib.sh)
+# a database on another server: do its details reach it? (installer-lib.sh. A
+# database of another kind can have been named then: Postfix's lookups in it)
+_kind=$(db_type)
 db_reachable
+[ "$(db_type)" = "$_kind" ] || pkg install -y "postfix-$(db_type)"
 fi
 
 
@@ -183,7 +186,7 @@ DB_INST=`expr $DBINST`
 ### work needed ###
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  stage "Creating the maia database"
+  stage "Creating Maia's database"
   # the MySQL server that goes with the client Maia's Perl driver needs
   # (mysql84-server; db_client_wanted, in installer-lib.sh); one that is
   # installed already is kept
@@ -196,27 +199,12 @@ if [ $DB_INST -eq 1 ]; then
   sysrc mysql_enable=YES >/dev/null
   # (it makes a new data folder's system tables the first time it starts)
   service mysql-server status >/dev/null 2>&1 || service mysql-server start
-  _n=0
-  until db_admin ping >/dev/null 2>&1 || [ "$_n" -ge 90 ]; do
-    sleep 1
-    _n=$((_n + 1))
-  done
-  db_admin create maia
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - db needs attention"
-    needs_attention
-  fi
-  db_client maia < files/maia-mysql-freebsd.sql
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - db needs attention"
-    needs_attention
-  fi
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
   # (MySQL 8's own max_allowed_packet, 64 MB, leaves room for the 25 MB
   # messages maiad keeps: nothing to set)
-  db_packet_check db_client
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"

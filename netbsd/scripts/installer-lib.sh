@@ -438,6 +438,18 @@ tmpl_check() {
     ;;
   esac
   if grep -q -x DB_INSTALL installer.tmpl 2>/dev/null; then
+    # (the database and its account are made here: names that can be made, and
+    # not the server's own)
+    for _w in DBNAME DBUSER; do
+      _v=$(tmpl "$_w")
+      case "$_w:$_v" in
+      *:*[!A-Za-z0-9_.-]*) fail "installer.tmpl: $_w=$_v: letters, digits, '_', '-' and '.' alone"; _bad=1 ;;
+      DBNAME:mysql | DBNAME:sys | DBNAME:information_schema | DBNAME:performance_schema)
+        fail "installer.tmpl: DBNAME=$_v is the database server's own database"; _bad=1 ;;
+      DBUSER:root | DBUSER:mysql | DBUSER:mysql.* | DBUSER:mariadb.sys)
+        fail "installer.tmpl: DBUSER=$_v is the database server's own account: Maia gets one of its own"; _bad=1 ;;
+      esac
+    done
     if [ "$_t" = pgsql ]; then
       fail "installer.tmpl: DB_INSTALL with DBTYPE=pgsql. The installer installs a"
       fail "MariaDB server only: a PostgreSQL database has to be on another server."
@@ -570,6 +582,123 @@ db_load_tables() {
       }
     }
     $dbh->disconnect;' "$1" "$2" 2>&1
+}
+
+# db_root ARG...: the client of the database server on this host, as the
+# server's root: as root of this host logs in there (by the socket, or
+# ~/.my.cnf), or with ROOTPASS in installer.tmpl. That password goes in a file
+# of root's own, not on the command line, where ps shows it.
+db_root() {
+  _rp=$(tmpl ROOTPASS)
+  if [ -z "$_rp" ]; then
+    db_client "$@"
+    return
+  fi
+  _rf=$(mktemp /tmp/maia-db-root.XXXXXX) || return 1
+  {
+    echo '[client]'
+    echo 'user=root'
+    printf 'password="%s"\n' "$(printf '%s' "$_rp" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  } >"$_rf"
+  db_client --defaults-extra-file="$_rf" "$@"
+  _rs=$?
+  rm -f "$_rf"
+  return "$_rs"
+}
+# db_text TEXT, db_name TEXT: TEXT as a string and as a name in SQL
+db_text() { printf "'%s'" "$(printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/''/g")"; }
+db_name() { printf '`%s`' "$(printf '%s' "$1" | sed 's/`/``/g')"; }
+
+# db_make: Maia's database on the server on this host (DB_INSTALL), as
+# installer.tmpl names it: the database DBNAME, the account DBUSER with the
+# password MAIAPASS, and Maia's tables. Then the login that Maia has, the one
+# in the working copy of maia.conf, is tried. What is there already stays as
+# it is: an account keeps its password, and a database that has Maia's tables
+# keeps them. Status 1, having said why, when Maia cannot use the database.
+db_make() {
+  _dn=$(tmpl DBNAME)
+  _du=$(tmpl DBUSER)
+  if ! command -v mariadb-admin >/dev/null 2>&1 && ! command -v mysqladmin >/dev/null 2>&1; then
+    fail "there is no database server on this host: its package was not installed (above)"
+    return 1
+  fi
+  # (it may take a while to start the first time: an answer that refuses the
+  # login is one)
+  _n=0
+  until db_admin ping >/dev/null 2>&1; do
+    if [ "$_n" -ge 90 ]; then
+      fail "the database server on this host does not answer"
+      return 1
+    fi
+    sleep 1
+    _n=$((_n + 1))
+  done
+  if ! _had=$(db_root -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE User = $(db_text "$_du")" 2>&1); then
+    fail "the database server on this host does not let the installer in, as its root:"
+    echo "  $_had" | head -n 3
+    echo "Where its root has a password, that goes in root's own ~/.my.cnf, or in a line"
+    echo "ROOTPASS=password in installer.tmpl."
+    return 1
+  fi
+  # (the password's characters as they are, whatever the server's settings)
+  if ! _err=$(
+    {
+      echo "SET NAMES utf8mb4;"
+      echo "SET SESSION sql_mode = '';"
+      echo "CREATE DATABASE IF NOT EXISTS $(db_name "$_dn") CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+      for _h in localhost %; do
+        printf "CREATE USER IF NOT EXISTS %s@'%s' IDENTIFIED BY %s;\n" "$(db_text "$_du")" "$_h" "$(db_text "$(tmpl MAIAPASS)")"
+        printf "GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON %s.* TO %s@'%s';\n" "$(db_name "$_dn")" "$(db_text "$_du")" "$_h"
+      done
+    } | db_root 2>&1
+  ); then
+    fail "the database $_dn, or its account $_du, could not be made:"
+    echo "$_err" | head -n 5 | sed 's/^/  /'
+    return 1
+  fi
+  if ! _err=$(db_try maia.conf); then
+    case "$_had:$_err" in
+    0:*) _was=0 ;;
+    *"Access denied"*) _was=1 ;;
+    *) _was=0 ;;
+    esac
+    if [ "$_was" = 1 ]; then
+      fail "the account $_du was on the database server already, with another password than the"
+      fail "one given, and keeps it. Run the installer again with that password, or with another"
+      fail "account's name; or, where nothing else uses the account, drop it first:"
+      echo "  DROP USER '$_du'@'localhost', '$_du'@'%';"
+    else
+      fail "Maia cannot log in to the database $_dn with the account $_du:"
+    fi
+    echo "  $_err" | head -n 3
+    return 1
+  fi
+  _schema=$(db_schema)
+  if ! _r=$(db_maia_tables maia.conf "$_schema"); then
+    fail "the tables of the database $_dn could not be listed:"
+    echo "  $_r" | head -n 3
+    return 1
+  fi
+  # shellcheck disable=SC2086
+  set -- $_r
+  if [ "$1" = "$2" ]; then
+    warn "the database $_dn was on this host already, with Maia's tables: they are kept as they are"
+    echo "(Where they are an earlier version's, or for a new and empty database, run the"
+    echo "installer again with --rescue.)"
+    return 0
+  elif [ "$1" != 0 ]; then
+    fail "the database $_dn was on this host already, and has $1 of Maia's $2 tables, not all"
+    fail "of them. Nothing is loaded over them: use another database's name, or run the"
+    fail "installer again with --rescue, which can make it anew"
+    return 1
+  fi
+  [ "$3" = 0 ] || warn "the database $_dn has other tables than Maia's ($3), which stay"
+  if ! _err=$(db_root "$_dn" <"$_schema" 2>&1); then
+    fail "Maia's tables could not be loaded into the database $_dn, from $_schema:"
+    echo "$_err" | head -n 5 | sed 's/^/  /'
+    return 1
+  fi
+  ok "the database $_dn is there with Maia's tables, and Maia logs in to it as $_du"
 }
 
 # db_tables_ready: the database on another server has Maia's tables, or
@@ -787,7 +916,8 @@ pf_maia_routing() {
         echo "# (pf_maia_routing, installer-lib.sh)"
         echo "hosts = $_hosts"
         echo "user = $(tmpl DBUSER)"
-        echo "password = $(tmpl MAIAPASS)"
+        # (not echo, which reads a backslash in some shells)
+        printf 'password = %s\n' "$(tmpl MAIAPASS)"
         echo "dbname = $(tmpl DBNAME)"
         echo "query = $_q"
       } >"$_new"
@@ -1908,35 +2038,63 @@ db_reachable() {
   done
 }
 
-# db_details_again: the database server, name, user and password asked for
-# again (Enter keeps each as it is), written to installer.tmpl, and the
-# working copies of the configuration made again from it (process-changes.sh)
+# tmpl_set KEY VALUE: KEY's line in installer.tmpl, which has the database's
+# password: in place of the one there; with no VALUE, there is none
+tmpl_set() {
+  (
+    umask 077
+    {
+      grep -v "^$1=" installer.tmpl
+      # (not echo, which reads a backslash in some shells)
+      [ -z "$2" ] || printf '%s=%s\n' "$1" "$2"
+    } >installer.tmpl.new
+  )
+  cat installer.tmpl.new >installer.tmpl
+  rm -f installer.tmpl.new
+}
+
+# db_details_again: the database server, its kind and port, and the database's
+# name, user and password asked for again (Enter keeps each as it is), written
+# to installer.tmpl, and the working copies of the configuration made again
+# from it (process-changes.sh)
 db_details_again() {
-  for _k in DBSERVER DBNAME DBUSER; do
-    _v=$(sed -n "s/^$_k=//p" installer.tmpl)
+  for _k in DBSERVER DBTYPE DBPORT DBNAME DBUSER; do
+    _v=$(tmpl "$_k")
     case "$_k" in
     DBSERVER) _q="the database server (name or address)" ;;
+    DBTYPE) _q="its kind (mysql, for MariaDB too, or pgsql)"; _v=$(db_type); _own=$(tmpl DBPORT) ;;
+    # (a port that is its kind's own has no line)
+    DBPORT) _q="its port"; _v=${_own:-$(db_port)} ;;
     DBNAME) _q="the database's name" ;;
     DBUSER) _q="the database user" ;;
     esac
-    ask "Enter $_q [$_v]:"
-    read -r _new || _new=
-    [ -n "$_new" ] && _v=$_new
-    grep -v "^$_k=" installer.tmpl >installer.tmpl.new
-    echo "$_k=$_v" >>installer.tmpl.new
-    cat installer.tmpl.new >installer.tmpl
+    while :; do
+      ask "Enter $_q [$_v]:"
+      read -r _new || _new=
+      [ -n "$_new" ] || _new=$_v
+      case "$_k:$_new" in
+      DBTYPE:mysql | DBTYPE:pgsql) break ;;
+      DBTYPE:*) warn "it can be mysql or pgsql" ;;
+      DBPORT:*[!0-9]* | DBPORT:??????*) warn "'$_new' is not a port number" ;;
+      DBSERVER:*[!A-Za-z0-9.:_-]*) warn "'$_new' is not a name or address" ;;
+      DB[NU]*:*[!A-Za-z0-9_.-]*) warn "letters, digits, '_', '-' and '.' alone" ;;
+      *:) warn "it cannot be empty" ;;
+      *) break ;;
+      esac
+      # (at the end of the answers, what was there stays)
+      [ -t 0 ] || [ "$_new" != "$_v" ] || break
+    done
+    if [ "$_k" = DBPORT ]; then
+      case "$(db_type):$_new" in mysql:3306 | pgsql:5432) _new= ;; esac
+    fi
+    tmpl_set "$_k" "$_new"
   done
   stty -echo 2>/dev/null
   ask "Enter the database user's password [as it was]:"
   read -r _new || _new=
   stty echo 2>/dev/null
   echo
-  if [ -n "$_new" ]; then
-    grep -v '^MAIAPASS=' installer.tmpl >installer.tmpl.new
-    printf 'MAIAPASS=%s\n' "$_new" >>installer.tmpl.new
-    cat installer.tmpl.new >installer.tmpl
-  fi
-  rm -f installer.tmpl.new
+  [ -z "$_new" ] || tmpl_set MAIAPASS "$_new"
   process-changes.sh >/dev/null 2>&1 || warn "process-changes.sh could not make the configuration again"
 }
 
