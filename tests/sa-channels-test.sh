@@ -144,10 +144,14 @@ nightly() {
         . "./$os/scripts/installer-lib.sh"
         PATH=$t/bin:$PATH MAIA_NIGHTLY_ROOT=$t/root
         . ./frontend/sa-nightly.sh
-        crontab() { cat "$t/crontab"; }
+        crontab() { # -u root -l, or -u root FILE
+            if [ "$3" = -l ]; then cat "$t/crontab"; else cat "$3" >"$t/crontab.new" && mv "$t/crontab.new" "$t/crontab"; fi
+        }
+        cron_values
         cron_path=$t/bin
+        cron_restart="echo again >>'$t/restarts'"
         sa_package_has() { [ "$1" = "${theirs:-}" ]; }
-        sa_nightly_by "$@"
+        case "$1" in sa_*) "$@" ;; *) sa_nightly_by "$@" ;; esac
     )
 }
 by() { # by WHAT KIND WHERE...: that is what it has to say
@@ -216,6 +220,50 @@ by "nor when cron runs that script" any
 rm -f "$t/root/etc/cron.d/rules"
 echo 'SAUPDATE=yes' >"$t/root/etc/sysconfig/sa-update"
 by "and with SAUPDATE=yes" own "the timer rules.timer"
+
+# whether maiad is restarted for them there
+by "which does not restart maiad" unread "the timer rules.timer"
+printf 'ExecStart=/usr/bin/sa-update\nExecStartPost=/usr/bin/systemctl try-restart maiad\n' >"$t/rules.service"
+by "but one whose service does" unread
+: >"$t/timers"
+echo '3 3 * * * /usr/bin/sa-update > /dev/null && service maiad restart' >"$t/crontab"
+by "a line in root's crontab that restarts it" unread
+printf '3 3 * * * /usr/bin/sa-update > /dev/null\n5 5 * * 0 service maiad restart\n' >"$t/crontab"
+by "and one that does not" unread "root's crontab"
+mkdir -p "$t/root/etc/cron.daily" "$t/root/etc/spamassassin/sa-update-hooks.d" "$t/root/usr/sbin"
+: >"$t/crontab"
+printf '#!/bin/sh\nexec /usr/sbin/spamassassin-maint\n' >"$t/root/etc/cron.daily/spamassassin"
+printf '#!/bin/sh\nservice maiad restart\n' >"$t/root/etc/spamassassin/sa-update-hooks.d/maiad"
+: >"$t/root/usr/sbin/spamassassin-maint"
+chmod 755 "$t/root/etc/cron.daily/spamassassin" "$t/root/etc/spamassassin/sa-update-hooks.d/maiad"
+by "Debian's, with a hook that does" unread
+rm -f "$t/root/etc/spamassassin/sa-update-hooks.d/maiad"
+by "and without one" unread "/etc/cron.daily/spamassassin"
+
+# the line that restarts it then: added once, run, and taken out again
+cat >"$t/bin/sa-update" <<STUB
+#!/usr/bin/perl
+my \$LOCAL_STATE_DIR = '$t/state';
+STUB
+chmod 755 "$t/bin/sa-update"
+echo '1 1 * * * /usr/bin/true' >"$t/crontab"
+nightly sa_reads_add >"$t/reads.log" 2>&1 && [ "$(grep -c '/\.maia-read' "$t/crontab")" = 1 ] && grep -q '^1 1 \* \* \* /usr/bin/true$' "$t/crontab" \
+    && [ -z "$(nightly sa_reads_unread)" ] && ok "a line that restarts maiad for such a job's rules goes into root's crontab, and none is missed then" \
+    || { fail "the line that restarts maiad:"; cat "$t/reads.log" "$t/crontab"; nightly sa_reads_unread; }
+hourly() { # the line, run as cron does; then how often maiad was restarted
+    sh -c "$(sed -n 's/^23 \* \* \* \*[[:space:]]*//p' "$t/crontab")" >"$t/hourly" 2>&1
+    [ ! -s "$t/hourly" ] || { echo "it said:"; cat "$t/hourly"; }
+    grep -c again "$t/restarts" 2>/dev/null
+}
+: >"$t/restarts"
+a=$(hourly); mkdir -p "$t/state/4.000003"; b=$(hourly)
+echo rules >"$t/state/4.000003/updates_spamassassin_org.cf"; c=$(hourly); d=$(hourly)
+sleep 2; echo rules >"$t/state/4.000003/updates_spamassassin_org.cf"; e=$(hourly); g=$(hourly)
+[ "$a $b $c $d $e $g" = "0 0 1 1 2 2" ] && ok "it restarts maiad when new rules came, once, and says nothing" \
+    || fail "it restarted maiad $a, $b, then $c, $d, then $e, $g times, not 0, 0, 1, 1, 2, 2"
+rm -f "$t/root/etc/cron.daily/spamassassin"
+nightly sa_reads_off >/dev/null 2>&1
+[ "$(cat "$t/crontab")" = '1 1 * * * /usr/bin/true' ] && ok "taken out again, the crontab is as it was" || { fail "the line taken out again:"; cat "$t/crontab"; }
 rm -f "$t/bin/systemctl"
 
 case " $* " in *" real "*) ;; *) exit "$failures" ;; esac
@@ -290,6 +338,28 @@ if have_kam; then
     rm -f /var/backups/KAM.cf-* "$sa_dir/KAM.cf"
     sh frontend/sa-nightly.sh >"$t/nightly.log" 2>&1 && grep -q "are updated already, by root's crontab" "$t/nightly.log" \
         && ok "frontend/sa-nightly.sh finds that line, and changes nothing" || { fail "frontend/sa-nightly.sh:"; cat "$t/nightly.log"; }
+
+    # another job of this host's fetches them too, and does not know maiad
+    mkdir -p /etc/cron.d
+    echo "17 5 * * * root $sa_update" >/etc/cron.d/maia-test-rules
+    crontab -u root -l >"$t/before"
+    printf 'n\n' | sh ./install --sa-add-channel=kam >"$t/again.log" 2>&1
+    sed 's/^/  /' "$t/again.log"
+    crontab -u root -l >"$t/after"
+    grep -q "are fetched here by /etc/cron.d/maia-test-rules" "$t/again.log" && cmp -s "$t/before" "$t/after" \
+        && ok "another job that does not restart maiad is named; with no, nothing is added" || { fail "another job, answered with no:"; diff "$t/before" "$t/after"; }
+    sh frontend/sa-nightly.sh >"$t/nightly.log" 2>&1
+    line=$(crontab -u root -l | sed -n '/\.maia-read/s/^23 \* \* \* \*[[:space:]]*//p')
+    [ -n "$line" ] && ok "frontend/sa-nightly.sh adds the line that restarts maiad then" || { fail "frontend/sa-nightly.sh, with another job:"; cat "$t/nightly.log"; }
+    maiad_runs
+    pid=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+    sh -c "$line" >"$t/hourly" 2>&1; maiad_runs; first=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+    sh -c "$line" >>"$t/hourly" 2>&1; maiad_runs; second=$(cat /var/run/maia/maiad.pid 2>/dev/null)
+    [ -n "$pid" ] && [ -n "$first" ] && [ "$pid" != "$first" ] && [ "$first" = "$second" ] && [ ! -s "$t/hourly" ] \
+        && ok "run as cron does, it restarts maiad for the rules that are here, and not again after that" \
+        || { fail "that line: maiad was $pid, then $first, then $second"; cat "$t/hourly"; }
+    rm -f /etc/cron.d/maia-test-rules
+    crontab -u root "$t/before"
     maiad_runs && ok "maiad runs" || fail "maiad does not answer"
 fi
 sh ./install --sa-remove-channel=kam </dev/null >"$t/remove.log" 2>&1
