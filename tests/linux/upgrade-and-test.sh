@@ -607,6 +607,19 @@ MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgra
 sed -n '/SpamAssassin is installed twice/,/package-back/p' /tmp/upgrade-second.log
 grep -q "warning: SpamAssassin is installed twice here: Maia's patched SpamAssassin $sa_pinned" /tmp/upgrade-second.log \
     && [ "$(sa_pkg_here)" = 1 ] && ok "it warns of it too, and leaves both" || fail "it does not warn of it, or removed the package unasked"
+# with menus: the same questions as boxes, and Enter at each, which at the
+# last is "Leave"; what was asked, and answered, is printed too
+rm -f installer.tmpl
+DEBIAN_FRONTEND=noninteractive apt-get install -y whiptail python3 >/dev/null 2>&1
+MAIA_INSTALLER=$installer MAIA_INSTALL_MENUS=whiptail ON_TERMINAL_SECONDS=400 ON_TERMINAL_SIZE=40x100 \
+    python3 tests/on-terminal.py 'keys:\r|\r|\r|\r|\r|\r|\r|\r|\r|\r' "sh upgrade/maia-upgrade.sh" >/tmp/upgrade-menus.log 2>&1
+status=$?
+tr -d '\r' </tmp/upgrade-menus.log | grep -a -e "^This host's roles:" -e '? yes$' -e '? no$' -e '^error:' -e 'nothing was changed'
+[ "$status" = 1 ] && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "^This host's roles: scan web cron" \
+    && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "Remove the system's package, and keep SpamAssassin's settings and rules? yes" \
+    && tr -d '\r' </tmp/upgrade-menus.log | grep -a -q "Upgrade now? no" && [ "$(sa_pkg_here)" = 1 ] \
+    && ok "with menus, the upgrade asks with boxes, prints the answers, and leaves with nothing changed" \
+    || { fail "the upgrade with menus (status $status):"; cat -v /tmp/upgrade-menus.log | tail -c 3000; }
 # (its questions: the roles, Enter; the package, Enter, which is yes;
 # maiad restarted for the rules that root's crontab fetches, as an earlier
 # installer had it do, Enter; and whether to go ahead, y)
