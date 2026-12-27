@@ -13,9 +13,9 @@ The installer finds Maia installed already and upgrades it instead of
 installing over it. Run from a terminal, it first shows which of Maia's
 parts it found here (the mail server, the scanner, the web interface, the
 database, the maintenance jobs) and asks what it is here for: to upgrade
-what is here, for rescue mode, or to leave, which changes nothing (see
-installer-questions.txt; ./install --show-roles shows that list by
-itself). It goes no further than the upgrade: the questions of
+what is here, to check it (check.txt), for rescue mode, or to leave, which
+changes nothing (see installer-questions.txt; ./install --show-roles shows
+that list by itself). It goes no further than the upgrade: the questions of
 an install are not asked, and only what this version needs that is missing
 here is installed (see "What this version needs"). The upgrade can also be
 run by itself, the same way:
