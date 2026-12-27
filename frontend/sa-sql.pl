@@ -36,7 +36,12 @@ GetOptions('conf=s' => \$conf_file, 'dir=s' => \$sa_dir, 'account=s' => \$accoun
 my $bayes_file = "$sa_dir/10_maia_bayes.cf";
 my $txrep_file = "$sa_dir/10_maia_txrep.cf";
 my $lines_file = "$sa_dir/10_maia_txrep_counts.cf";
-my $pre_file   = "$sa_dir/maia.pre";
+# (*.pre are read by name too, and a plugin learns a message in the order it
+# was loaded: a TxRep before Bayes, which v320.pre loads, learned a message
+# whose class was corrected three times, in SpamAssassin up to 4.0.3 without
+# the fixes that Maia's own install of it has. So this one's name is last.)
+my $pre_file   = "$sa_dir/zz_maia.pre";
+my $pre_before = "$sa_dir/maia.pre";
 
 # the name the tests below keep their own records under, which go again
 my $test_name = 'maia-installer-test';
@@ -309,7 +314,7 @@ sub setup {
 # It has the database's password: for root and Maia's account alone.
 CF
     my $store = $pg ? 'PgSQL' : 'MySQL';
-    unlink $txrep_file, $pre_file, $lines_file;
+    unlink $txrep_file, $pre_file, $pre_before, $lines_file;
     my $bayes_login = "bayes_sql_username $u" . ($p ne '' ? "\nbayes_sql_password $p" : '');
     my $txrep_login = "user_awl_sql_username $u" . ($p ne '' ? "\nuser_awl_sql_password $p" : '');
     write_file($bayes_file, $head . <<CF, 0640);

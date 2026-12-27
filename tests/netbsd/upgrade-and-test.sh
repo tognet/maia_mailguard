@@ -208,6 +208,10 @@ grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/u
     && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
     || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
 
+grep -q "SpamAssassin [0-9.]* is installed from its own release, in place of the" /tmp/upgrade.log \
+    && ok "it said it would put SpamAssassin's own release in the package's place" \
+    || fail "it did not say what it would do with SpamAssassin"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 # maiad and the scripts the upgrade put in place point at pkgsrc's Perl too
@@ -229,7 +233,8 @@ grep -q "clamd's socket is in the" /tmp/upgrade-again.log \
     || ok "upgrading again says nothing about clamd's socket"
 
 note "rollback.sh puts the install back as it was"
-sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sh "$backup/rollback.sh" >/tmp/rollback.log 2>&1 && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sed 's/^/  /' /tmp/rollback.log
 [ ! -e "$scripts/configtest.pl" ] && ok "configtest.pl is gone again, as before the upgrade" \
     || fail "configtest.pl is still there"
 [ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \
@@ -237,6 +242,10 @@ sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh
 _n=0
 until maiad_runs || [ "$_n" -ge 60 ]; do sleep 1; _n=$((_n + 1)); done
 maiad_runs && ok "maiad runs" || fail "maiad does not run"
+
+note "and SpamAssassin's package, in place of the release the upgrade put there"
+sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
 
 echo
 if [ "$failures" -gt 0 ]; then

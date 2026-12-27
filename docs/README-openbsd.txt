@@ -104,6 +104,18 @@ installer checks each one against the installed list afterwards and names
 any that is missing.
 
 
+SpamAssassin
+------------
+
+The installer installs SpamAssassin's own release, from Apache's download and
+with SpamAssassin's own fixes since, in place of OpenBSD's package: the
+install with questions asks, with yes as the answer offered, and an
+unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
+system's updates do not cover it: newer releases come with a newer Maia
+Mailguard. What that does and what it changes for the host is in
+spamassassin-source.txt.
+
+
 The services
 ------------
 
@@ -147,7 +159,7 @@ They start at boot: rcctl enable has been run for each.
   group; the upgrade says so, and gives the commands that set both right.
   clamd is given five minutes to start (rcctl set clamd timeout 300), as
   it takes a while to load its signatures.
-- SpamAssassin is the package; sa-update keeps its rules in
+- SpamAssassin is its own release (above); sa-update keeps its rules in
   /var/db/spamassassin, and the installer loads them into Maia's database
   with load-sa-rules.pl. maiad runs SpamAssassin itself: spamd is not
   used.

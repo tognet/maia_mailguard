@@ -10,6 +10,9 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
+# (sa_source_here)
+. ./frontend/sa-pin.sh
+
 install_scanner_packages() {
   stage "Installing packages"
   apt-get install -y make gcc patch
@@ -38,7 +41,9 @@ install_scanner_packages() {
   apt-get install -y libgeoip2-perl
   apt-get install -y razor
   apt-get install -y libmail-spf-perl
-  apt-get install -y spamassassin
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place: frontend/sa-source.sh)
+  sa_source_here || apt-get install -y spamassassin
   stage "Installing Perl modules from CPAN"
   #
   #

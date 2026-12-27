@@ -280,15 +280,15 @@ grep -q '^The database is .* on localhost, as /usr/local/etc/maia/maia.conf says
 note "what the upgrade did"
 pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
 [ -f "$backup/maia-1.0.4_12.pkg" ] && ok "it is saved in $backup" || fail "it is not saved in $backup"
-for d in postfix clamav spamassassin; do
+for d in postfix clamav; do
     if pkg info -e "$d" && [ "$(pkg query '%a' "$d")" = 0 ]; then
         ok "$d is installed, and marked as wanted"
     else
         fail "$d is not installed, or not marked as wanted"
     fi
 done
-[ -z "$(pkg autoremove -n 2>/dev/null | grep -e postfix -e clamav -e spamassassin)" ] \
-    && ok "pkg autoremove would not remove Postfix, ClamAV or SpamAssassin" || fail "pkg autoremove would remove some of them"
+[ -z "$(pkg autoremove -n 2>/dev/null | grep -e postfix -e clamav)" ] \
+    && ok "pkg autoremove would not remove Postfix or ClamAV" || fail "pkg autoremove would remove some of them"
 for pair in "/usr/local/etc/maia $conf" "/usr/local/share/maia /usr/local/share/maia-mailguard"; do
     set -- $pair
     [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2"
@@ -329,6 +329,10 @@ pkg info -e "$pg_old" && fail "$pg_old is installed" || ok "$pg_old is not insta
 grep -q 'which its dry run had not shown' /tmp/upgrade.log && fail "pkg install removed other packages" \
     || ok "pkg install removed no other package"
 
+grep -q "SpamAssassin [0-9.]* is installed from its own release, in place of the" /tmp/upgrade.log \
+    && ok "it said it would put SpamAssassin's own release in the package's place" \
+    || fail "it did not say what it would do with SpamAssassin"
+
 note "the upgraded host, tested as a new one is, without the web interface"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 
@@ -343,7 +347,12 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
 note "rollback.sh puts the package back"
-sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sh "$backup/rollback.sh" >/tmp/rollback.log 2>&1 && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sed 's/^/  /' /tmp/rollback.log
+sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
+[ -z "$(pkg check -d -n maia 2>&1 </dev/null | grep -i spamassassin)" ] && ok "the maia package has the SpamAssassin it depends on" \
+    || fail "the maia package misses SpamAssassin's"
 pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "the maia package is not installed"
 [ -d /usr/local/etc/maia ] && [ ! -L /usr/local/etc/maia ] && cmp -s /tmp/maiad.conf.before /usr/local/etc/maia/maiad.conf \
     && ok "/usr/local/etc/maia is a folder again, with maiad.conf as it was" || fail "/usr/local/etc/maia is not as it was"

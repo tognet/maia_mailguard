@@ -22,6 +22,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/fedora.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/fedora.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 fedora_ver=$(. /etc/os-release; echo "${VERSION_ID:-}")
 stage "Maia Mailguard: the installer for Fedora (this is Fedora $fedora_ver)"
@@ -53,6 +56,9 @@ export PATH
 # the questions, and their summary's yes, before anything is installed or
 # changed here: get the info, write params to file (frontend/questions.sh)
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
 # no setenforce)
@@ -101,6 +107,10 @@ firewall-cmd --reload
 # The Perl modules and SpamAssassin
 if wants_scripts; then
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else

@@ -17,6 +17,10 @@ fi
 # anything is shown
 installer_options "$@"
 
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
+
 DBG=0
 
 stage "Maia Mailguard: the installer for FreeBSD 14"
@@ -41,6 +45,9 @@ export PATH
 
 # get the info, write params to a file
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 
 # The web interface is at http://HOST/maia/, as on the other platforms: an
 # Alias in Apache's Includes/maia.conf, for Maia's directory. Something named
@@ -104,6 +111,10 @@ if wants_scripts; then
 # the Perl modules, SpamAssassin, maiad's helper programs and ClamAV
 . "./${OS}/scripts/scanner-packages.sh"
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 fi
@@ -130,7 +141,7 @@ mkdir -p /usr/local/etc/maia-mailguard/templates
 
 cp -r ${OS}/maia_scripts/* /usr/local/share/maia-mailguard/scripts/
 cp -r maia_templates/* /usr/local/etc/maia-mailguard/templates
-ln -s /usr/local/etc/maia-mailguard/templates  /usr/local/share/maia-mailguard/
+ln -sfn /usr/local/etc/maia-mailguard/templates /usr/local/share/maia-mailguard/templates
 if has_part scan; then
 cp ${OS}/sbin/maiad /usr/local/sbin
 fi
@@ -263,7 +274,7 @@ install -o root -g www -m 640 config.php /usr/local/www/maia-mailguard/config.ph
 mkdir -p /var/www/cache
 chmod 775 /var/www/cache
 chown www:www /var/www/cache
-ln -s /var/www/cache /usr/local/www/maia-mailguard/cache
+ln -sfn /var/www/cache /usr/local/www/maia-mailguard/cache
 
 #
 # configure apache for maia

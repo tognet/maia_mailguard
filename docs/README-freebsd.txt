@@ -101,12 +101,13 @@ Packages
 --------
 
 Nearly everything is a FreeBSD package, installed with pkg: the Perl
-modules (p5-*), SpamAssassin, razor-agents, ClamAV, the unpackers (arc,
+modules (p5-*), razor-agents, ClamAV, the unpackers (arc,
 arj, lzop, nomarch, rar, unrar, unarj, zoo, unzoo, cabextract, ripole,
 rpm2cpio, and 7-zip, which unpacks LHA archives too), Apache 2.4, PHP 8.3
 with its extensions, most PEAR modules (php83-pear-*) and Smarty
 (smarty3-php83). The rest:
 
+- SpamAssassin, from its own release (below).
 - From CPAN, with cpanm: Net::LDAP::LDIF, which maiadbtool.pl needs.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
@@ -129,6 +130,18 @@ with its extensions, most PEAR modules (php83-pear-*) and Smarty
 PHP is 8.3 (the php83 packages). On a host that already has another PHP
 version, pkg would put 8.3 in its place. The installer does that; the
 upgrade does not, and leaves the web interface's packages alone there.
+
+
+SpamAssassin
+------------
+
+The installer installs SpamAssassin's own release, from Apache's download and
+with SpamAssassin's own fixes since, in place of FreeBSD's package: the
+install with questions asks, with yes as the answer offered, and an
+unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
+system's updates do not cover it: newer releases come with a newer Maia
+Mailguard. What that does and what it changes for the host is in
+spamassassin-source.txt.
 
 
 The services
@@ -184,8 +197,8 @@ names it already; it keeps rc.conf as it was, as rc.conf-save-<number>:
   ("File path check failure: Permission denied" in maiad's log), and
   every message was scanned by the backup scanner, clamscan, which is
   much slower. The upgrade puts the folder in the clamav group.
-- SpamAssassin's package comes without rules, and without them nothing
-  is found to be spam. The installer runs sa-update, which keeps them in
+- SpamAssassin finds no spam without its rules. The installer runs
+  sa-update, which keeps them in
   /var/db/spamassassin, and load-sa-rules.pl, which loads them into
   Maia's database; keep running both from cron.
 - MySQL 8.4, when the database is installed here (mysql84-server), and

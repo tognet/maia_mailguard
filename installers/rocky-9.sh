@@ -20,9 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/rocky-9.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/rocky-9.sh"
-# SpamAssassin from its own release, in place of the system's package, on
-# a host that asks for it (SPAMASSASSIN=source in installer.tmpl)
-. "./${OS}/scripts/spamassassin-source.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for Rocky Linux 9"
 
@@ -50,7 +50,7 @@ export PATH
 # changed here: get the info, write params to file (frontend/questions.sh)
 get-info.sh || exit 1
 # installer.tmpl's SPAMASSASSIN line is one that can be used here
-# (spamassassin-source.sh)
+# (frontend/sa-source.sh)
 sa_tmpl_check || exit 1
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
@@ -107,11 +107,9 @@ firewall-cmd --reload
 if wants_scripts; then
 install_scanner_packages
 # SpamAssassin's release that files/spamassassin.pin names, in place of the
-# system's package, where installer.tmpl asks for it; if it cannot be
-# installed, the system's package stays (spamassassin-source.sh)
-if sa_source_wanted; then
-sa_source_install || needs_attention
-fi
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else

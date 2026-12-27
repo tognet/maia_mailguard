@@ -146,6 +146,17 @@ done
 ps -ax -o user,command | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ariadbd' -e '[h]ttpd' -e '[p]hp-fpm' -e '[p]ostfix/master' \
     | cut -c1-110 | sort | uniq -c | sort -rn | head -n 12
 
+note "SpamAssassin"
+# (docs/spamassassin-source.txt; its own output says where it came from)
+if [ "${MAIA_TEST_SA:-release}" = package ]; then
+    sh tests/sa-release-test.sh package
+elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    sh tests/sa-release-test.sh release
+else
+    sh tests/sa-release-test.sh release /tmp/install.log
+fi
+failures=$((failures + $?))
+
 note "SpamAssassin's rules"
 rules=$(find /var/db/spamassassin -name '*.cf' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$rules" -ge 20 ]; then ok "sa-update fetched the rules ($rules files)"; else fail "SpamAssassin has $rules rule files in /var/db/spamassassin"; fi
@@ -535,6 +546,14 @@ fi
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     note "channels of rules for SpamAssassin"
     sh tests/sa-channels-test.sh real
+    failures=$((failures + $?))
+fi
+
+# the way back from SpamAssassin's own release to the system's package,
+# last: what is tested above is the release
+if [ "${MAIA_TEST_SA:-release}" != package ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the system's package of SpamAssassin again (frontend/sa-package-back.sh)"
+    sh tests/sa-release-test.sh back
     failures=$((failures + $?))
 fi
 

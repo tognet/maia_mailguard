@@ -103,6 +103,15 @@ How
                moves it aside, to /usr/local/www/apache24/maia.moved;
                keep, the default, leaves it where it is.
 
+   SPAMASSASSIN  package: the system's package of SpamAssassin is kept.
+               Without the line, SpamAssassin's release that
+               files/spamassassin.pin names is built from Apache's own
+               download and installed in the package's place, by an
+               unattended install and by an unattended upgrade. source: the
+               same, but an install stops where the release cannot be
+               downloaded or built, instead of going on with the package.
+               See spamassassin-source.txt.
+
    SA_CHANNELS  rules for SpamAssassin from channels that others publish,
                with a space between: kam for the KAM rules, or a publisher's
                channel file by its full path (sa-channels.txt)

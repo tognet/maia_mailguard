@@ -20,6 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/debian-11.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-11.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for Debian 11"
 
@@ -40,6 +43,9 @@ export PATH
 
 # get the info, write parames to a file
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 
 # MySQL's or Percona's server here, which apt-get would remove to install
 # MariaDB's for a local database: the installer stops before it changes
@@ -88,6 +94,10 @@ process-changes.sh
 # The Perl modules and SpamAssassin
 if wants_scripts; then
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else
@@ -287,7 +297,9 @@ systemctl start maiad
 cp files/*.cf /etc/mail/spamassassin/
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
-systemctl disable --now spamd
+# (the system's package of SpamAssassin has spamd; its own release, where
+# that is installed in its place, has no service)
+sa_source_here || systemctl disable --now spamd
 fi
 
 # For a host with the web interface (has_part):

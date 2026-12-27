@@ -1,100 +1,62 @@
 # frontend/sa-pin.sh: what files/spamassassin.pin says, for the installers'
-# questions (frontend/questions.sh) and for the installers that install
-# SpamAssassin from its own release (linux/scripts/spamassassin-source.sh).
-# Read from the top of the source tree.
+# questions (frontend/questions.sh) and for what installs SpamAssassin from
+# its own release (frontend/sa-source.sh). Read from the top of the source
+# tree.
 #
-# SpamAssassin's releases reach some systems' packages late, or never: a
-# release with security fixes then has to wait for each system's own
-# updates. On the systems the pin names, the installer offers to install
-# the pinned release itself, from Apache's own download, in place of the
-# system's package. Everywhere else the system's package keeps up, and is
-# what is installed.
+# Maia Mailguard installs one release of SpamAssassin on every system, the
+# one the pin names, from Apache's own download and with the fixes of
+# SpamAssassin's own that the release does not have yet, in place of the
+# system's package. The systems' packages have it late, or never, and none
+# has the fixes.
+
+. ./frontend/sa-system.sh
 
 # (MAIA_SPAMASSASSIN_PIN: another pin, in the same form, for a site that
 # moves to a release ahead of this source tree, and for the tests)
 sa_pin_file=${MAIA_SPAMASSASSIN_PIN:-./files/spamassassin.pin}
-
-# the installer's record of a release it installed, on the host
-sa_marker=/etc/maia/spamassassin-source
 
 # sa_pin NAME: the value of NAME in the pin; nothing when it has none
 sa_pin() {
   sed -n "s/^$1=//p" "$sa_pin_file" 2>/dev/null | head -n 1
 }
 
-# sa_system: this system as the pin names systems, ID-MAJOR from
-# /etc/os-release ("debian-13", "rocky-9"); nothing where there is no such
-# file
-sa_system() {
-  [ -r /etc/os-release ] || return 0
-  (
-    . /etc/os-release
-    [ -n "${ID:-}" ] && echo "$ID-$(echo "${VERSION_ID:-}" | sed 's/[^0-9].*//')"
-  )
-}
-
-# sa_source_offered: this system is one where the installer offers the
-# pinned release (SYSTEMS in the pin)
+# sa_source_offered: the installer installs the pinned release on this
+# system: it has a package manager this knows, and the pin names a release
 sa_source_offered() {
-  _sys=$(sa_system)
-  [ -n "$_sys" ] || return 1
-  case " $(sa_pin SYSTEMS) " in
-  *" $_sys "*) return 0 ;;
-  esac
-  return 1
+  [ -n "$sa_pm" ] && [ -n "$(sa_pin VERSION)" ]
 }
 
-# sa_package_version: the version of SpamAssassin in the system's own
-# package: the one installed, else the one apt would install; nothing when
-# neither can be told
-sa_package_version() {
-  if command -v dpkg-query >/dev/null 2>&1; then
-    _v=$(dpkg-query -W -f '${Status} ${Version}\n' spamassassin 2>/dev/null | sed -n 's/^install ok installed //p')
-    [ -n "$_v" ] || _v=$(apt-cache policy spamassassin 2>/dev/null | sed -n 's/^ *Candidate: //p' | grep -v '(none)')
-  elif command -v rpm >/dev/null 2>&1; then
-    # (the one installed only: asking the package manager what it would
-    # install takes it a while, with nothing to show meanwhile)
-    _v=$(rpm -q --qf '%{VERSION}\n' spamassassin 2>/dev/null | grep '^[0-9]')
-  else
-    _v=
-  fi
-  # (the upstream version: without Debian's epoch and revision)
-  echo "$_v" | sed 's/^[0-9]*://; s/[-+~].*//' | head -n 1
-}
-
-# sa_package_needed_by: the installed packages, other than SpamAssassin's
-# own, that need the system's package of it: with one of them here, the
-# package cannot be removed, and the pinned release is not offered
-sa_package_needed_by() {
-  if command -v dpkg-query >/dev/null 2>&1; then
-    dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Depends}, ${Pre-Depends}\n' 2>/dev/null \
-      | awk -F'|' '$1 ~ /^ii/ && $3 ~ /(^|[ ,|])spamassassin([ ,(|]|$)/ { print $2 }' \
-      | grep -v -x -e spamassassin -e sa-compile -e spamd -e spamc
-  elif command -v rpm >/dev/null 2>&1; then
-    rpm -q --whatrequires spamassassin 2>/dev/null | grep -v -e '^no package requires' -e '^spamassassin-'
-  fi
-  return 0
-}
-
-# sa_perl_version: the version of the SpamAssassin Perl finds, and where
-sa_perl_version() {
-  perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}, "\n"' 2>/dev/null
+# sa_package_ahead VERSION: the system's package, of that version, is newer
+# than the pin's release (or is that release, where the pin adds no fixes to
+# it): it is what is used then
+sa_package_ahead() {
+  [ -n "$1" ] || return 1
+  _w=$(sa_pin VERSION)
+  sa_older "$1" "$_w" && return 1
+  [ -z "$(sa_pin PATCH)" ] || sa_older "$_w" "$1"
 }
 
 # sa_source_here: SpamAssassin on this host is a release the installer
-# installed, under /usr/local, in the package's place (its record says so,
-# and that is where Perl finds it)
+# installed, in the package's place: its record says so, that is where Perl
+# finds it, and it is not the package's (FreeBSD and OpenBSD have the
+# package's in the same place)
 sa_source_here() {
   [ -f "$sa_marker" ] || return 1
+  _lib=$(sa_lib)
+  [ -n "$_lib" ] || return 1
   case "$(sa_perl_version | cut -d ' ' -f 2)" in
-  /usr/local/*) return 0 ;;
+  "$_lib"/*) ;;
+  *) return 1 ;;
   esac
-  return 1
+  case "$sa_pm" in
+  pkg | pkg_add) if sa_package_installed; then return 1; fi ;;
+  esac
+  return 0
 }
 
 # sa_source_current: the release the installer installed here is the one the
-# pin names, with the pin's fix added (its record says which it has), or a
-# newer one: there is nothing to install. Not so where the pin has a fix
+# pin names, with the pin's fixes added (its record says which it has), or a
+# newer one: there is nothing to install. Not so where the pin has fixes
 # that the release here was built without, though its number is the same.
 sa_source_current() {
   _h=$(sa_perl_version | cut -d ' ' -f 1)

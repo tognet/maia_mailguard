@@ -134,6 +134,18 @@ alone, then runs locale-gen. Add your own locales back to it if you need
 them.
 
 
+SpamAssassin
+------------
+
+The installer installs SpamAssassin's own release, from Apache's download and
+with SpamAssassin's own fixes since, in place of Arch's package: the
+install with questions asks, with yes as the answer offered, and an
+unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
+system's updates do not cover it: newer releases come with a newer Maia
+Mailguard. What that does and what it changes for the host is in
+spamassassin-source.txt.
+
+
 The services
 ------------
 
@@ -145,8 +157,8 @@ The services
   php-fpm            runs its PHP pages
   mariadb            when the database was installed here
 
-All are enabled at boot. The spamassassin service (spamd) is stopped and
-disabled: maiad runs SpamAssassin itself.
+All are enabled at boot. The spamassassin service (spamd), where the
+package is kept, is stopped and disabled: maiad runs SpamAssassin itself.
 
 - Postfix hands mail to maiad on 127.0.0.1:10024 and takes it back on
   127.0.0.1:10025: content_filter in /etc/postfix/main.cf, and the lines
@@ -169,9 +181,8 @@ disabled: maiad runs SpamAssassin itself.
 - clamd: Arch's /etc/clamav/clamd.conf sets no socket. The installer adds
   one, /run/clamav/clamd.ctl, for the clamav group, which maiad.conf
   names.
-- SpamAssassin: Arch's package comes without rules, and without them
-  nothing is found to be spam. The installer runs sa-update; keep running
-  it from cron (docs/cronjob.txt).
+- SpamAssassin finds no spam without its rules. The installer runs
+  sa-update for them; keep running it from cron (docs/cronjob.txt).
 - MariaDB, when installed here: the mariadb package (not mariadb-lts,
   whose libraries conflict with what Perl's database drivers need),
   initialised with mariadb-install-db. That makes anonymous accounts,

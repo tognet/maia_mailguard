@@ -39,7 +39,7 @@
 #                 ClamAV's signatures and SpamAssassin's rules are kept.
 #                 A SpamAssassin that is a release of its own, which the
 #                 installer put in the place of the system's package
-#                 (linux/scripts/spamassassin-source.sh), is removed too,
+#                 (frontend/sa-source.sh), is removed too,
 #                 and the pinned release installed as on a new host: it is
 #                 downloaded and built before anything changes.
 #   cron          Maia's maintenance jobs, and the installer's sa-update,
@@ -1058,27 +1058,23 @@ rescue_cron_accounts() {
     return 0
 }
 
-# SpamAssassin from its own release, under /usr/local, in place of the
-# system's package (linux/scripts/spamassassin-source.sh). (Linux alone: the
-# BSDs' own packages are under /usr/local too.)
+# SpamAssassin from its own release, in place of the system's package
+# (frontend/sa-source.sh)
 #
 # rescue_sa: release (it is removed, and the pinned release installed as on
 # a new host), or keep (it is left, and rescue_sa_why says why), or nothing
 # (the system's package, as any other). rescue_sa_has: its version, nothing
 # where a --rescue that stopped had removed it.
 rescue_sa=; rescue_sa_has=; rescue_sa_to=; rescue_sa_why=
-if [ "$OS" = linux ] && [ -f /etc/maia/spamassassin-source ]; then
-    . ./linux/scripts/spamassassin-source.sh
+. ./frontend/sa-source.sh
+if [ -f "$sa_marker" ]; then
     # (its work folder goes with this script's own, however it ends)
     sa_tmp=$tmp
     rescue_sa_to=$(sa_pin VERSION)
     if sa_source_here; then
         rescue_sa_has=$(sa_perl_version | cut -d ' ' -f 1)
         rescue_sa=release
-        if ! sa_source_offered; then
-            rescue_sa=keep
-            rescue_sa_why="this version of Maia installs no release of its own on this system"
-        elif sa_older "$rescue_sa_to" "$rescue_sa_has"; then
+        if sa_older "$rescue_sa_to" "$rescue_sa_has"; then
             rescue_sa=keep
             rescue_sa_why="it is newer than the $rescue_sa_to this version of Maia installs"
         fi
@@ -1304,14 +1300,13 @@ for _it in $rescue_items; do
     if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then
         echo "- $_nm: $rescue_sa_has, from its own release, is left as it is, with its"
         echo "  settings: $rescue_sa_why."
-        echo "  (sh linux/scripts/spamassassin-package-back.sh installs the system's package"
-        echo "  in its place.)"
+        echo "  (sh frontend/sa-package-back.sh installs the system's package in its place.)"
     elif [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
         nothing=0
         [ -s "$tmp/rescue-set-$_it" ] \
             && echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir" \
             || echo "- $_nm: no settings of it are here"
-        [ -n "$rescue_sa_has" ] && echo "  removes $rescue_sa_has, installed from its own release, from /usr/local"
+        [ -n "$rescue_sa_has" ] && echo "  removes $rescue_sa_has, installed from its own release"
         [ -s "$tmp/rescue-pkg-$_it" ] \
             && echo "  removes the system's package, which is here beside it"
         echo "  installs $rescue_sa_to from its own release, as on a new host"
@@ -1718,11 +1713,13 @@ if [ "$do_maia" = 1 ]; then
     fi
     # (the record of a SpamAssassin that is a release of its own: without
     # it, the installer would take this host for one that has the package)
-    if [ -n "$rescue_sa" ] && [ -f "$rescue_dir/moved/etc/maia/spamassassin-source" ]; then
-        if install -d -m 755 /etc/maia && cp -p "$rescue_dir/moved/etc/maia/spamassassin-source" /etc/maia/; then
-            rescue_note "/etc/maia/spamassassin-source, which says which SpamAssassin the installer installed, is there again."
+    if [ -n "$rescue_sa" ] && [ -f "$rescue_dir/moved$sa_marker" ]; then
+        _d=$(dirname "$sa_marker")
+        if install -d -m 755 "$_d" && cp -p "$rescue_dir/moved$sa_marker" "$_d/" \
+                && { [ ! -f "$rescue_dir/moved$sa_list" ] || cp -p "$rescue_dir/moved$sa_list" "$_d/"; }; then
+            rescue_note "$sa_marker, which says which SpamAssassin the installer installed, is there again, with the list of its files."
         else
-            fail "could not put /etc/maia/spamassassin-source back: it is in $rescue_dir/moved/etc/maia"
+            fail "could not put $sa_marker back: it is in $rescue_dir/moved$_d"
             exit 1
         fi
     fi
@@ -1853,7 +1850,7 @@ rescue_gave_up() {
     _gn=$(rescue_item_name "$1")
     _gp=$(tr '\n' ' ' <"$tmp/rescue-add-$1" | sed 's/ $//')
     # (a release of SpamAssassin's own has no packages to install again: its
-    # record, /etc/maia/spamassassin-source, tells the next --rescue)
+    # record, spamassassin-source, tells the next --rescue)
     if [ -n "$_gp" ]; then
         {
             [ -f "$rescue_unfinished" ] && awk -v it="$1" '$1 != it' "$rescue_unfinished"
@@ -2001,7 +1998,7 @@ for _it in $rescue_items; do
     # puts them there again.
     if [ "$_it" = spamassassin ] && ! rescue_has maia; then
         _back=
-        for _f in 10_maia_bayes.cf 10_maia_txrep.cf 10_maia_txrep_counts.cf maia.pre \
+        for _f in 10_maia_bayes.cf 10_maia_txrep.cf 10_maia_txrep_counts.cf zz_maia.pre maia.pre \
                 $(cd files && ls ./*.cf | sed 's|^\./||'); do
             [ -f "$rescue_dir/moved$sa_dir/$_f" ] || [ -f "$rescue_dir/moved/etc/spamassassin/$_f" ] || continue
             [ -e "$sa_dir/$_f" ] && continue

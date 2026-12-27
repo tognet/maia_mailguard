@@ -1003,7 +1003,7 @@ cron_values() {
     ;;
   NetBSD)
     cron_account=_maia; cron_scripts=/var/lib/maia/scripts
-    cron_path=/usr/pkg/sbin:/usr/pkg/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    cron_path=/usr/pkg/sbin:/usr/pkg/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     cron_sa=/usr/pkg/etc/spamassassin
     cron_restart="/etc/rc.d/maiad status > /dev/null 2>&1 && /etc/rc.d/maiad restart > /dev/null"
     ;;
@@ -1123,6 +1123,10 @@ cron_rules_setup() {
   fi
   _ct=/tmp/maia-crontab.$$
   _sau=$(PATH=$cron_path:$PATH command -v sa-update 2>/dev/null)
+  # (Fedora's sbin folders are links to bin: it is named where it is)
+  case "$_sau" in
+  */sbin/sa-update) if [ -x "${_sau%/sbin/sa-update}/bin/sa-update" ]; then _sau=${_sau%/sbin/sa-update}/bin/sa-update; fi ;;
+  esac
   cron_lines root >"$_ct.old"
   if [ -z "$_sau" ]; then
     warn "sa-update was not found: no cron job updates SpamAssassin's rules"

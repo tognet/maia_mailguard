@@ -104,15 +104,14 @@ How
                as they are, or replace, which moves them aside for Maia's.
                See "An existing mail setup" in mail-routing.txt.
 
-   SPAMASSASSIN  source: SpamAssassin's release that files/spamassassin.pin
-               names is built from Apache's own download and installed
-               under /usr/local, and the system's package of SpamAssassin
-               is removed. On Debian 12 and 13, Ubuntu 24.04 and the RHEL
-               9 and 10 families only, whose packages are behind. Without the line,
-               or with package, the system's package is installed: an
-               unattended install does not replace it unasked, though the
-               install with questions offers to. The same line asks an
-               unattended upgrade for it. See spamassassin-source.txt.
+   SPAMASSASSIN  package: the system's package of SpamAssassin is kept.
+               Without the line, SpamAssassin's release that
+               files/spamassassin.pin names is built from Apache's own
+               download and installed in the package's place, by an
+               unattended install and by an unattended upgrade. source: the
+               same, but an install stops where the release cannot be
+               downloaded or built, instead of going on with the package.
+               See spamassassin-source.txt.
 
    SA_CHANNELS  rules for SpamAssassin from channels that others publish,
                with a space between: kam for the KAM rules, or a publisher's

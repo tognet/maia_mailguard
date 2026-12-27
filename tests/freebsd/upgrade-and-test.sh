@@ -246,6 +246,10 @@ size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | mysql --batch -
 [ -z "$(postconf -n message_size_limit)" ] && ok "Postfix's message_size_limit is left as it was, unset" \
     || fail "the upgrade set Postfix's message_size_limit: $(postconf -n message_size_limit)"
 
+grep -q "SpamAssassin [0-9.]* is installed from its own release, in place of the" /tmp/upgrade.log \
+    && ok "it said it would put SpamAssassin's own release in the package's place" \
+    || fail "it did not say what it would do with SpamAssassin"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 
@@ -265,7 +269,8 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
 note "rollback.sh puts the earlier version back"
-sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sh "$backup/rollback.sh" >/tmp/rollback.log 2>&1 && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sed 's/^/  /' /tmp/rollback.log
 modes | cmp -s - /tmp/modes.before && ok "the configuration files and /var/maiad/tmp have their owner and mode from before again" \
     || { fail "the configuration files' or /var/maiad/tmp's owner and mode are not as before:"; modes | sed 's/^/  /'; }
 cmp -s /usr/local/sbin/maiad /tmp/maiad.before && ok "/usr/local/sbin/maiad is the earlier version's again" \
@@ -290,6 +295,10 @@ if [ "$had_dgm" = 1 ]; then
 fi
 for _ in $(seq 1 90); do service maiad onestatus >/dev/null 2>&1 && break; sleep 1; done
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
+note "and SpamAssassin's package, in place of the release the upgrade put there"
+sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
 
 echo
 if [ "$failures" -gt 0 ]; then

@@ -80,12 +80,10 @@ On a host that has no Maia Mailguard
    mail-routing.txt). An answer that cannot be used is said, and asked
    again.
 
-5. SpamAssassin, on a system whose own package of it is behind (Debian 12
-   and 13, Ubuntu 24.04 and the RHEL 9 and 10 families, as
-   files/spamassassin.pin names them), for a host that gets it: whether the installer installs
-   SpamAssassin's current release itself, from Apache's own download, in
-   place of the system's package. The answer offered is yes. See
-   spamassassin-source.txt.
+5. SpamAssassin, for a host that gets it: whether the installer installs the
+   release that files/spamassassin.pin names, from Apache's own download and
+   with SpamAssassin's own fixes since, in place of the system's package.
+   The answer offered is yes. See spamassassin-source.txt.
 
 6. A summary of all this, and one question: install Maia Mailguard on this
    host now? Only yes starts the install. Until then nothing is installed,
