@@ -168,7 +168,7 @@ https_stock() {
   [ "$https_on" = rhel ] && rpm -q mod_ssl >/dev/null 2>&1 || return 1
   rpm -V mod_ssl 2>/dev/null | grep -q 'conf\.d/ssl\.conf' && return 1
   ! grep -l -i '^[[:space:]]*SSLEngine[[:space:]]*on' /etc/httpd/conf/httpd.conf /etc/httpd/conf.d/*.conf 2>/dev/null \
-    | grep -v -e '/conf\.d/ssl\.conf$' -e '/conf\.d/maia-ssl\.conf$' | grep -q .
+    | grep -v '/conf\.d/ssl\.conf$' | grep -q .
 }
 # https_ours: the settings in https_file are Maia's
 https_ours() { [ -f "$https_file" ] && grep -q "^$https_mark" "$https_file"; }
