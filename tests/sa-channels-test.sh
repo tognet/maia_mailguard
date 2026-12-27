@@ -195,6 +195,27 @@ echo 'ExecStart=/usr/bin/rules now' >"$t/rules.service"
 by "one that runs a script, which runs Maia's" maia "the timer rules.timer"
 echo 'ExecStart=/usr/sbin/spamassassin-maint' >"$t/rules.service"
 by "one whose program is gone" any
+# (Fedora's and the RHEL family's: on as it comes, and it does not know maiad)
+mkdir -p "$t/root/usr/share/spamassassin" "$t/root/etc/sysconfig"
+cat >"$t/root/usr/share/spamassassin/sa-update.cron" <<'STUB'
+#!/bin/bash
+unset SAUPDATE
+[ -f /etc/sysconfig/sa-update ] && . /etc/sysconfig/sa-update
+for daemon in mimedefang spamd amavisd spampd; do
+    /usr/bin/pgrep -f $daemon >& /dev/null
+    [ $? -eq 0 ] && SAUPDATE=yes
+done
+[ -z "$SAUPDATE" ] && exit 0
+/usr/bin/sa-update
+STUB
+echo '#SAUPDATE=yes' >"$t/root/etc/sysconfig/sa-update"
+echo 'ExecStart=/usr/share/spamassassin/sa-update.cron' >"$t/rules.service"
+by "the timer of Fedora and the RHEL family, whose script does nothing for maiad" any
+printf '10 4 * * * root /usr/share/spamassassin/sa-update.cron\n' >"$t/root/etc/cron.d/rules"
+by "nor when cron runs that script" any
+rm -f "$t/root/etc/cron.d/rules"
+echo 'SAUPDATE=yes' >"$t/root/etc/sysconfig/sa-update"
+by "and with SAUPDATE=yes" own "the timer rules.timer"
 rm -f "$t/bin/systemctl"
 
 case " $* " in *" real "*) ;; *) exit "$failures" ;; esac
