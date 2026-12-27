@@ -5,12 +5,13 @@
 #
 #   sh tests/check-and-test.sh whole [REGEXP...]
 #        nothing is wrong here: the report has no problem, and no warning but
-#        those listed below, and none of either but those that match a REGEXP
-#        ("GROUP: TEXT", as in the report's short list); and it changes nothing
+#        those listed below, and those that match a REGEXP ("GROUP: TEXT", as
+#        in the report's short list); and it changes nothing
 #   sh tests/check-and-test.sh broken [REGEXP...]
 #        one thing after another is broken, and the report names each; all is
 #        put back, and then the first again
 #
+# CHECK_PROBLEM: a problem that this host has all the same (a REGEXP, too).
 # CHECK_SECTIONS: how many parts the report has at least (12, on a host that has
 # all of Maia).
 #
@@ -57,8 +58,7 @@ cat >"$work/expected" <<'LIST'
 ^Names: blocklists that (refuse this host's questions|do not answer as they should)
 ^Log: maiad logged trouble in the last day
 LIST
-: >"$work/expected-problems"
-for r in "$@"; do echo "$r" >>"$work/expected"; echo "$r" >>"$work/expected-problems"; done
+for r in "$@"; do echo "$r" >>"$work/expected"; done
 
 # check FILE [OPTION...]: the check, unattended, its report in FILE; status
 check() {
@@ -80,7 +80,7 @@ whole() {
     crontab -u "$account" -l >"$work/ct1" 2>/dev/null; crontab -u root -l >>"$work/ct1" 2>/dev/null
     check /tmp/check-whole.log
     cat /tmp/check-whole.log
-    short /tmp/check-whole.log | sed -n 's/^problem //p' | { if [ -s "$work/expected-problems" ]; then grep -v -E -f "$work/expected-problems"; else cat; fi; } >"$work/more"
+    short /tmp/check-whole.log | sed -n 's/^problem //p' | grep -v -E -e "${CHECK_PROBLEM:-^no such problem}" >"$work/more"
     if [ -s "$work/more" ]; then fail "the check finds a problem on a host that has none:"; sed 's/^/  /' "$work/more"; else ok "the check finds no problem"; fi
     short /tmp/check-whole.log | sed -n 's/^warning //p' | grep -v -E -f "$work/expected" >"$work/more"
     if [ -s "$work/more" ]; then fail "it warns of what is not expected here:"; sed 's/^/  /' "$work/more"; else ok "it warns of nothing but what is expected of a test's machine"; fi
