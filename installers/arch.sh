@@ -337,6 +337,9 @@ cp files/php.conf-fpm /etc/httpd/conf/conf.d/php.conf
 # PHP: the extensions and settings the web interface needs, in a file of
 # their own; php.ini is not changed. An extension PHP loads already, or
 # that is not there, is left out (admin/configtest.php names any missing).
+# The file of an earlier install goes first: PHP would load them from that
+# one, and all of them would be left out of the new one.
+rm -f /etc/php/conf.d/maia.ini
 ext_dir=`php -r 'echo ini_get("extension_dir");'`
 loaded=`php -m`
 {
@@ -354,7 +357,8 @@ loaded=`php -m`
 stage "Restarting the web server"
 killall httpd
 systemctl enable --now httpd
-systemctl enable --now php-fpm
+systemctl enable php-fpm
+systemctl restart php-fpm
 fi
 
 

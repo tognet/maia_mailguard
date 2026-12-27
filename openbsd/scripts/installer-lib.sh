@@ -174,6 +174,24 @@ db_admin() {
   if command -v mariadb-admin >/dev/null 2>&1; then mariadb-admin "$@"; else mysqladmin "$@"; fi
 }
 
+# clamav_signatures: waits until ClamAV's signatures are here, which freshclam's
+# service fetches once it was started: clamd does not start without them, and
+# systemd does not try it again when they have come (Debian's and Ubuntu's
+# unit has them as a condition). For five minutes at most.
+clamav_signatures() {
+  ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null 2>&1 && return 0
+  echo "waiting for freshclam, which fetches ClamAV's signatures: clamd starts with them"
+  quietly "ClamAV's signatures (freshclam)" sh -c 'n=0
+    until ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null 2>&1; do
+      [ "$n" -lt 150 ] || exit 1
+      sleep 2
+      n=$((n + 1))
+    done' && return 0
+  warn "ClamAV has no signatures yet, and clamd does not start without them. Once"
+  warn "freshclam has fetched them (its log says why it could not): systemctl start clamav-daemon"
+  return 0
+}
+
 # clamd_socket_folder CONF: the folder clamd makes its socket in (LocalSocket
 # in CONF, clamd.conf) is its own account's (User there) again, where it is
 # another's: clamd then says "Socket file ... could not be bound: Permission
