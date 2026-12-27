@@ -149,7 +149,7 @@ sed 's/^25.*/Postfix                    ALLOW       Anywhere/' "$FW/ufw" >"$FW/n
 run firewall_summary >"$work/out" 2>&1
 says "ufw on this host lets in what Maia needs: ports 25, 80" "nothing is left to do once ufw lets both in"
 sed 's/^Postfix.*/25,587\/tcp                 LIMIT       Anywhere/' "$FW/ufw" >"$FW/n" && mv "$FW/n" "$FW/ufw"
-run fw_lets ufw 587 submission && t_ok "a rule for more than one port" || t_fail "a rule for more than one port is not read"
+run fw_lets ufw 587 smtp-submission && t_ok "a rule for more than one port" || t_fail "a rule for more than one port is not read"
 
 # ---------------------------------------------------------------------- pf
 host FreeBSD pfctl; echo "Status: Enabled for 3 days" >"$FW/pf"
