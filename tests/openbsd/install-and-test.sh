@@ -549,7 +549,7 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     failures=$((failures + $?))
 fi
 
-# the way back from SpamAssassin's own release to the system's package,
+# the way back from Maia's patched SpamAssassin to the system's package,
 # last: what is tested above is the release
 if [ "${MAIA_TEST_SA:-release}" != package ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     note "the system's package of SpamAssassin again (frontend/sa-package-back.sh)"

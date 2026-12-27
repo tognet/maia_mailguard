@@ -182,9 +182,9 @@ case "$_first" in
 *'its packages are downloaded'*) ok "the packages were downloaded before anything changed" ;;
 *) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
 esac
-grep -q "^ok: SpamAssassin: installed as on a new host, from its own release" /tmp/install-again.log \
-    && grep -q '^ok: SpamAssassin: release .* is downloaded and built' /tmp/install-again.log \
-    && ok "SpamAssassin's own release was installed as on a new host" || fail "SpamAssassin's own release was not installed again"
+grep -q '^ok: SpamAssassin: [0-9.]*, patched (.*), is installed as on a new host' /tmp/install-again.log \
+    && grep -q '^ok: SpamAssassin: [0-9.]*, patched (.*), is downloaded and built' /tmp/install-again.log \
+    && ok "Maia's patched SpamAssassin was installed as on a new host" || fail "Maia's patched SpamAssassin was not installed again"
 for _name in Postfix ClamAV; do
     grep -q "^ok: $_name: its packages are removed" /tmp/install-again.log \
         && grep -q "^ok: $_name: installed as on a new host" /tmp/install-again.log \

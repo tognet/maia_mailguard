@@ -137,7 +137,12 @@ had_link=0
 cp "$inc/php.conf" /tmp/php.conf.before
 inc_names_link=0
 grep -q 'apache24/data/maia-mailguard"' "$inc/php.conf" && inc_names_link=1
-printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+# (SpamAssassin's package is locked, as a host's can be that keeps a version
+# of it: pkg would not remove it, and UPGRADE_UNLOCK lets the upgrade)
+SA_LOCKED=spamassassin
+export SA_LOCKED
+pkg lock -y spamassassin
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
@@ -246,9 +251,13 @@ size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | mysql --batch -
 [ -z "$(postconf -n message_size_limit)" ] && ok "Postfix's message_size_limit is left as it was, unset" \
     || fail "the upgrade set Postfix's message_size_limit: $(postconf -n message_size_limit)"
 
-grep -q "SpamAssassin [0-9.]* is installed from its own release, in place of the" /tmp/upgrade.log \
-    && ok "it said it would put SpamAssassin's own release in the package's place" \
+grep -q "SpamAssassin [0-9.]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+    && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
     || fail "it did not say what it would do with SpamAssassin"
+grep -q 'The package is locked (pkg lock): it is unlocked for that' /tmp/upgrade.log \
+    && grep -q "^LOCKED=spamassassin\$" "$conf/spamassassin-source" \
+    && ok "and that the package is locked; the record has that, for the way back" \
+    || fail "it did not say that SpamAssassin's package is locked, or the record does not"
 
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
@@ -298,6 +307,36 @@ service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does n
 
 note "and SpamAssassin's package, in place of the release the upgrade put there"
 sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
+
+sa_has() { perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version()' 2>/dev/null; }
+sa_was=$(sa_has)
+note "the package is locked: an unattended upgrade without UPGRADE_UNLOCK leaves SpamAssassin, and upgrades the rest"
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-locked.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-locked.log | cut -c1-200 | head -n 40
+[ "$(pkg query '%k' spamassassin)" = 1 ] && [ "$(sa_has)" = "$sa_was" ] && [ ! -e "$conf/spamassassin-source" ] \
+    && ok "SpamAssassin is the system's package still, $sa_was, and locked" || fail "the locked package was changed"
+grep -q "warning: SpamAssassin is still the system's unpatched .*: its package is locked (pkg lock)" /tmp/upgrade-locked.log \
+    && ! grep -q -e 'Installing SpamAssassin' -e 'may not be removed' /tmp/upgrade-locked.log \
+    && ok "it warned of it, and built nothing" || fail "it did not warn of it, or built SpamAssassin all the same"
+cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" || fail "maiad was not upgraded"
+
+note "with questions: it says that the package is locked, and yes puts Maia's patched SpamAssassin in its place"
+rm -f installer.tmpl
+# (the roles, Enter; SpamAssassin, Enter, which is yes; and go ahead, y)
+printf '\n\ny\n' | sh "$installer" >/tmp/upgrade-ask.log 2>&1 \
+    && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $?:"; tail -n 20 /tmp/upgrade-ask.log; }
+sed -n '/^==> SpamAssassin/,$p' /tmp/upgrade-ask.log
+grep -q "This host has the system's" /tmp/upgrade-ask.log && grep -q 'Install the patched SpamAssassin [0-9.]*? (Y/n)' /tmp/upgrade-ask.log \
+    && grep -q 'that package is locked (pkg lock): with yes, the upgrade unlocks' /tmp/upgrade-ask.log \
+    && ok "the question says what is offered, and that the package is locked" || fail "the question is not as expected"
+pkg info -e spamassassin && fail "the system's package of SpamAssassin is still here" || ok "the system's package of SpamAssassin is removed"
+sh tests/sa-release-test.sh release /tmp/upgrade-ask.log
 failures=$((failures + $?))
 
 echo

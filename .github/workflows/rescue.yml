@@ -8,7 +8,7 @@ name: rescue
 # OpenBSD 8.0 and NetBSD 11.1, and from MySQL's server on Ubuntu 24.04
 # (--from-mysql: the installer stops before apt-get would remove it); on
 # FreeBSD 15 from a MariaDB server, which the installer stops for too:
-# tests/freebsd/rescue-and-test.sh. SpamAssassin is its own release in all
+# tests/freebsd/rescue-and-test.sh. SpamAssassin is Maia's patched one in all
 # of them, as every install has it (docs/spamassassin-source.txt), but on
 # Debian 13, which has the system's package (MAIA_TEST_SA=package).
 #

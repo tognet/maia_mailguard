@@ -40,7 +40,7 @@
 #      database in it, and MariaDB and Maia installed; the new install passes
 #      install-and-test.sh.
 #
-# SpamAssassin is its own release in all of them, as every install has it
+# SpamAssassin is Maia's patched one in all of them, as every install has it
 # (docs/spamassassin-source.txt): --rescue removes it, and installs the
 # pinned release as on a new host. Without a download of it, --rescue changes
 # nothing. MAIA_TEST_SA=package: the system's package instead, which
@@ -112,7 +112,7 @@ backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
 # here, and the warnings in the installer's output LOG
 installed_check() {
     # (its checks of what the installer said read it here: where
-    # SpamAssassin's own release came from, and on NetBSD whether a package
+    # Maia's patched SpamAssassin came from, and on NetBSD whether a package
     # replaced MariaDB's client)
     [ "$1" = /tmp/install.log ] || cp "$1" /tmp/install.log
     install_test && ok "install-and-test.sh passes on the new install" \
@@ -409,17 +409,17 @@ esac
 _names="Postfix SpamAssassin"
 if [ "$sa_mode" = release ]; then
     _names=Postfix
-    grep -q "^SpamAssassin: installed, $sa_pinned from its own release" /tmp/rescue-install.log \
-        && grep -q "removes $sa_pinned, installed from its own release" /tmp/rescue-install.log \
-        && ok "it said that SpamAssassin is its own release here, and that it removes it" \
-        || fail "it did not say what it found and would do of SpamAssassin's own release"
-    grep -q "^ok: the SpamAssassin installed from its own release before, $sa_pinned, is removed" /tmp/rescue-install.log \
-        && grep -q "^ok: SpamAssassin: installed as on a new host, from its own release" /tmp/rescue-install.log \
+    grep -q "^SpamAssassin: installed, Maia's patched SpamAssassin $sa_pinned" /tmp/rescue-install.log \
+        && grep -q "removes Maia's patched SpamAssassin $sa_pinned" /tmp/rescue-install.log \
+        && ok "it said that SpamAssassin is Maia's patched one here, and that it removes it" \
+        || fail "it did not say what it found and would do of Maia's patched SpamAssassin"
+    grep -q "^ok: the SpamAssassin that Maia installed before, $sa_pinned, is removed" /tmp/rescue-install.log \
+        && grep -q "^ok: SpamAssassin: $sa_pinned, patched (.*), is installed as on a new host" /tmp/rescue-install.log \
         && [ -f "$sa_pm" ] && ! grep -q 'rescue-test marker' "$sa_pm" \
-        && ok "SpamAssassin $sa_pinned was removed, and installed from its own release as on a new host" \
-        || fail "SpamAssassin's own release was not removed and installed"
+        && ok "SpamAssassin $sa_pinned was removed, and installed, patched, as on a new host" \
+        || fail "Maia's patched SpamAssassin was not removed and installed"
     grep -q "^VERSION=$sa_pinned\$" "$conf/spamassassin-source" 2>/dev/null \
-        && grep -q 'is installed from its own release already' /tmp/rescue-install.log \
+        && grep -q "Maia's patched SpamAssassin $sa_pinned is installed already" /tmp/rescue-install.log \
         && ok "the installer after it knew the release, and left it" \
         || fail "the installer after --rescue did not know SpamAssassin for a release of its own"
 fi

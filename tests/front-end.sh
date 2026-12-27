@@ -749,7 +749,7 @@ status=$?
 options_channels=$(cd "$tree" && . ./frontend/options.sh && options_help | grep -c -e '--sa-add-channel=NAME' -e '--sa-remove-channel=NAME')
 [ "$options_channels" -ge 3 ] && ok "--help has both" || fail "--help does not have --sa-add-channel and --sa-remove-channel"
 
-# 17. SpamAssassin from its own release (frontend/sa-pin.sh, the question in
+# 17. Maia's patched SpamAssassin (frontend/sa-pin.sh, the question in
 #     questions.sh, and sa_tmpl_check in frontend/sa-source.sh). The pin is
 #     copied into the test's folder: without one, as in the tests above,
 #     nothing is asked.
@@ -790,9 +790,11 @@ rm -f "$work/sa-marker" files/spamassassin.pin.bak
     sa_source_here() { [ "$here" = 1 ]; }
     here=1; sa_no_package || exit 1
     here=0; ! sa_no_package || exit 1
-    sa_do=switch; ! sa_no_package || exit 1
-    sa_do=again; sa_no_package
-) && ok "the system's package is left out where a release is here, or is about to be installed again" \
+    sa_do=move; ! sa_no_package || exit 1
+    sa_do=switch; sa_no_package || exit 1
+    sa_do=again; sa_no_package || exit 1
+    sa_do=; sa_lock_stays=1; sa_no_package
+) && ok "the system's package is left out where a release is here or about to be installed, and where the package is locked" \
     || fail "sa_no_package does not tell when the system's package is to be left out"
 # (when the system's package is the one to have: it is newer than the pin's
 # release, or the same where the pin adds nothing to it)
@@ -816,11 +818,80 @@ else
     fail "frontend/sa-system.sh does not know this system, or Perl does not look in the folder the release goes to"
 fi
 sa_fix=$(sed -n 's/^PATCH=//p' "$tree/files/spamassassin.pin")
+fixes=$(sed -n 's/^PATCH_FIXES=//p' "$tree/files/spamassassin.pin")
 if [ -n "$sa_fix" ]; then
     [ -f "$tree/files/$sa_fix" ] && [ -n "$(sed -n 's/^PATCH_REASON=//p' "$tree/files/spamassassin.pin")" ] \
         && ok "the fix the pin names is in files/ ($sa_fix), and the pin says what it is for" \
         || fail "the pin names a fix, $sa_fix, that is not in files/, or does not say what it is for"
+    # (its first lines list them, each with its revision)
+    [ "$(sed -n '/^--- /q; s/^ *r[0-9][0-9]* *bug .*/fix/p' "$tree/files/$sa_fix" | wc -l | tr -d ' ')" = "$fixes" ] \
+        && ok "and has as many fixes as the pin says, $fixes" || fail "the patch does not list the $fixes fixes the pin says it has"
 fi
+# (what it is called, against a system's package of the same number, of an
+# earlier one, of a newer one, and with a pin that adds nothing)
+said() {
+    ( . ./frontend/sa-pin.sh
+      sa_offer "This host has the system's SpamAssassin" "$1"; echo; sa_offer_ask
+      echo "SpamAssassin $(sa_patched_fixes ,) replaces $(sa_theirs "$1")"; sa_ours )
+}
+printf 'VERSION=4.0.3\nPATCH=x\nPATCH_FIXES=11\nPATCH_REASON=bugs\nREASON=fixes 60 security issues\n' >files/spamassassin.pin
+said 4.0.3 >out
+grep -q "the system's SpamAssassin 4.0.3, without these fixes. Maia's is 4.0.3 patched with 11 fixes" out && ! grep -q 'security issues' out \
+    && grep -q '^Install the patched SpamAssassin 4.0.3?$' out \
+    && grep -q "^SpamAssassin 4.0.3, patched (11 fixes), replaces the system's unpatched 4.0.3\$" out \
+    && grep -q "^Maia's patched SpamAssassin 4.0.3\$" out && said 4.0.1 | grep -q 'And 4.0.3 itself fixes 60 security issues' \
+    && ok "the question tells the patched 4.0.3 from the system's own 4.0.3" || { fail "the question does not tell the patched 4.0.3 from the system's:"; cat out; }
+( . ./frontend/sa-pin.sh; [ "$(sa_theirs 4.0.4)" = "the system's 4.0.4" ] ) || fail "a newer package is called unpatched"
+sed -i.bak '/^PATCH/d' files/spamassassin.pin
+said 4.0.2 >out
+! grep -q -i patch out && grep -q "^Install Maia's SpamAssassin 4.0.3?\$" out && grep -q "^SpamAssassin 4.0.3 replaces the system's 4.0.2\$" out \
+    && ok "and says nothing of a patch when the pin has none" || { fail "with a pin that has no patch:"; cat out; }
+rm -f files/spamassassin.pin.bak
+# (a package that is locked: found, unlocked and locked, with pkg and with
+# apt, each played by a script here)
+mkdir -p stubs
+cat >stubs/pkg <<'STUB'
+#!/bin/sh
+case "$1" in
+query) grep -c -x "$3" locks ;;
+lock) echo "$3" >>locks ;;
+unlock) grep -v -x "$3" locks >locks.new; mv locks.new locks ;;
+esac
+STUB
+cat >stubs/apt-mark <<'STUB'
+#!/bin/sh
+case "$1" in
+showhold) cat locks ;;
+hold) echo "$2" >>locks ;;
+unhold) grep -v -x "$2" locks >locks.new; mv locks.new locks ;;
+esac
+STUB
+chmod +x stubs/pkg stubs/apt-mark
+(
+    . ./frontend/sa-pin.sh
+    PATH=$PWD/stubs:$PATH
+    sa_packages_here() { echo "spamassassin sa-compile"; }
+    for sa_pm in pkg apt; do
+        echo other >locks
+        [ -z "$(sa_packages_locked)" ] || exit 1
+        sa_packages_lock on spamassassin && [ "$(sa_packages_locked)" = spamassassin ] || exit 1
+        sa_packages_lock on sa-compile && [ "$(sa_packages_locked)" = "spamassassin sa-compile" ] || exit 1
+        sa_packages_lock off spamassassin sa-compile && [ -z "$(sa_packages_locked)" ] && [ "$(cat locks)" = other ] || exit 1
+    done
+    sa_pm=dnf; [ -z "$(sa_packages_locked)" ]
+) >out 2>&1 && ok "a package of SpamAssassin that is locked (pkg lock) or on hold (apt-mark hold) is found, unlocked and locked again" \
+    || { fail "locked packages of SpamAssassin are not found, or not unlocked and locked:"; cat out; }
+rm -rf locks locks.new stubs
+# (which may be unlocked: with questions, which say so; unattended, with the
+# line UPGRADE_UNLOCK)
+(
+    . "./$(uname | tr '[:upper:]' '[:lower:]')/scripts/installer-lib.sh"; . ./frontend/sa-source.sh
+    rm -f installer.tmpl
+    UNATTENDED=0; sa_unlock_ok || exit 1
+    UNATTENDED=1; ! sa_unlock_ok || exit 1
+    echo UPGRADE_UNLOCK >installer.tmpl; sa_unlock_ok
+) >out 2>&1 && ok "unattended, that takes a line UPGRADE_UNLOCK" || { fail "sa_unlock_ok does not tell when a package may be unlocked:"; cat out; }
+rm -f installer.tmpl
 cp_pin
 if [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
     echo "skip - the question about SpamAssassin: another package here needs the system's package"
@@ -828,8 +899,8 @@ elif ( . ./frontend/sa-pin.sh; sa_source_here ); then
     echo "skip - the question about SpamAssassin: this host has a release from the installer already"
     # (it stays one, unasked)
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
-    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && ! shown "Install SpamAssassin $pinned from its own release?" \
-        && shown "from its own release, as now" \
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && ! shown "Install the patched SpamAssassin" \
+        && shown "SpamAssassin: Maia's" && shown ", as now" \
         && ok "a host that has a release from the installer: not asked, and it stays one (SPAMASSASSIN=source)" \
         || { fail "a host that has a release from the installer (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
 elif ( . ./frontend/sa-pin.sh; sa_package_ahead "$(sa_package_version)" ); then
@@ -837,8 +908,8 @@ elif ( . ./frontend/sa-pin.sh; sa_package_ahead "$(sa_package_version)" ); then
 else
     # (yes as it comes)
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
-    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install SpamAssassin $pinned from its own release?" \
-        && shown "SpamAssassin: $pinned, from its own release" && shown "no longer cover SpamAssassin" \
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned?" \
+        && shown "SpamAssassin: $pinned, patched ($fixes fixes); it replaces the system's" && shown "no longer cover SpamAssassin" \
         && shown "Maia recommends it" \
         && ok "the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
         || { fail "the question about SpamAssassin, answered with Enter (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
@@ -849,7 +920,7 @@ else
     # (the web interface alone, without the maintenance jobs: no SpamAssassin
     # goes on that host)
     answers '2\n2\n\ndb.example.com\n\n\n\n\npw1\nweb.example.com\n\nyes\n'
-    [ "$status" = 0 ] && has 'PARTS=web' && ! grep -q '^SPAMASSASSIN=' installer.tmpl && ! shown "from its own release" \
+    [ "$status" = 0 ] && has 'PARTS=web' && ! grep -q '^SPAMASSASSIN=' installer.tmpl && ! shown "patched" \
         && ok "the web interface alone: SpamAssassin is not asked about" \
         || { fail "SpamAssassin was asked about for the web interface alone (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
 fi
@@ -862,7 +933,7 @@ check() {
 for _l in source:wanted none:wanted package:kept; do
     if [ "${_l%%:*}" = none ]; then : >installer.tmpl; else echo "SPAMASSASSIN=${_l%%:*}" >installer.tmpl; fi
     check && [ "$(tail -n 1 out)" = "${_l#*:}" ] \
-        && ok "SPAMASSASSIN=${_l%%:*}: $( [ "${_l#*:}" = wanted ] && echo "SpamAssassin's own release" || echo "the system's package" )" \
+        && ok "SPAMASSASSIN=${_l%%:*}: $( [ "${_l#*:}" = wanted ] && echo "Maia's patched SpamAssassin" || echo "the system's package" )" \
         || { fail "SPAMASSASSIN=${_l%%:*} is not taken for what it is:"; cat out; }
 done
 echo "SPAMASSASSIN=sauce" >installer.tmpl
