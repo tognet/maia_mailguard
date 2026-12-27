@@ -81,7 +81,14 @@ class Person:
                 self.raw.write(data); self.raw.flush()
                 self.last = time.time()
                 s = data.decode("utf-8", "replace")
-                self.stream.feed(s)
+                # (the terminal's second screen: this one has one alone, which
+                # is cleared at either way)
+                for part in re.split(r"(\x1b\[\?1049[hl])", s):
+                    if part.startswith("\x1b[?1049"):
+                        self.alt = part.endswith("h")
+                        self.screen.reset()
+                    elif part:
+                        self.stream.feed(part)
                 self.text += s
                 last = time.time()
             elif time.time() - last > still:
@@ -101,7 +108,8 @@ class Person:
             return "box", "\n".join(r for r in rows if r)
         t = self.plain()
         last = t.rsplit("\n", 1)[-1]
-        if last.strip() and PROMPT.search(last) and not last.startswith("==>"):
+        if last.strip() and not last.startswith("==>") and (PROMPT.search(last)
+                or (re.search(r"[a-z\"]: ?$", last) and len(last) > 20 and time.time() - self.last > 3)):
             return "line", "\n".join(t.split("\n")[-60:])
         return None
     def boxed(self):
@@ -219,8 +227,6 @@ class Person:
         start = self.last = time.time()
         while True:
             alive = self.read(0.8, 30)
-            self.alt = self.text.rfind("\x1b[?1049h") > self.text.rfind("\x1b[?1049l") or (
-                self.alt and self.text.rfind("\x1b[?1049l") < 0)
             if not alive:
                 break
             if self.when:

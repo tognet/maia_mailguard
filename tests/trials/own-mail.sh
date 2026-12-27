@@ -36,6 +36,7 @@ submission inet n       -       n       -       -       smtpd
   -o smtpd_sasl_path=private/auth
   -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
 OWN
+dovecot_start
 rm -f installer.tmpl
 echo "found, as the installer looks for it:"
 mail_setup_found "$pc"

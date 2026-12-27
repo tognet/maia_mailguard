@@ -176,6 +176,8 @@ def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=Tr
     local = delivery == "local" and bool(mailboxes)
     for p in (587, 465, 143, 993, 110, 995):
         ports[p] = local
+    if mailboxes == "kept":
+        ports[465] = False
     bad = ["%d %s" % (p, "closed" if y else "open") for p, y in ports.items() if y != listens(p) and not (p == 25 and "mx" not in want)]
     res(not bad, "%s: the ports are as they should be%s" % (name, ": " + ", ".join(bad) if bad else ""))
     # the jobs
@@ -273,7 +275,7 @@ def c_menus():
     b = snapshot()
     found_choice("found: left", "pick:Leave", True, expect=1)
     unchanged("found: left", b)
-    found_choice("found: check", "pick:Check", True, expect=None)
+    found_choice("found: check", "pick:Check", True, more=[Q("What this host does for Maia", "enter")], expect=None)
     unchanged("found: check", b)
     person("found: upgrade, then no", "./install", [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter"), Q("Upgrade now", "no", maybe=True)], True, None)
     p = person("found: upgrade", "./install", UPGRADE, True)
@@ -355,7 +357,7 @@ def c_ownmail():
     kept; and after rescue mode, moved aside"""
     own_mail_setup()
     p = person("a host's own mail setup, kept", "./install", new_install(setup="keep"), True)
-    verify("the own mail setup kept", p.log, "database mx scan web cron", "local", mailboxes="own", expect_tmpl={"MAIL_SETUP": "keep"})
+    verify("the own mail setup kept", p.log, "database mx scan web cron", "local", mailboxes="kept", expect_tmpl={"MAIL_SETUP": "keep"})
     st, o = sh("doveconf -n 2>&1 | head -40; postconf -n | grep -e tls -e home_mailbox -e mailbox; grep -v '^#' $(postconf -h config_directory)/master.cf | grep -A9 -e '^submission' -e '^465'")
     show("Dovecot and Postfix, kept", o)
     p = rescue("rescue mode, all but Dovecot and Postfix", False, more=new_install(kept="kept", setup="replace", sa="no"), keep=("Postfix", "Dovecot"))
