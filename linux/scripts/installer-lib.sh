@@ -47,7 +47,7 @@ installer_modes
 # installer_options ARGS: an installer's options, which are ./install's
 # (frontend/options.sh; ./install --help lists them): read first, before
 # anything is shown. The settings among them are in the environment from
-# here on. --help, --show-roles and --cron are done here, and the installer
+# here on. --help, --show-roles, --check and --cron are done here, and the installer
 # ends, and so are --sa-add-channel and --sa-remove-channel on a host that has
 # Maia; -n is ./install's alone. --rescue is upgrade_if_installed's.
 options_done=0
@@ -62,7 +62,7 @@ installer_options() {
     echo "-n is ./install's, which says which installer a system gets: this is $0" >&2
     exit 2
     ;;
-  show-roles | cron) options_do; exit $? ;;
+  show-roles | check | cron) options_do; exit $? ;;
   sa-channels)
     # (on a host that has no Maia yet: an install, with them)
     options_do
@@ -172,6 +172,24 @@ db_client() {
 }
 db_admin() {
   if command -v mariadb-admin >/dev/null 2>&1; then mariadb-admin "$@"; else mysqladmin "$@"; fi
+}
+
+# clamav_signatures: waits until ClamAV's signatures are here, which freshclam's
+# service fetches once it was started: clamd does not start without them, and
+# systemd does not try it again when they have come (Debian's and Ubuntu's
+# unit has them as a condition). For five minutes at most.
+clamav_signatures() {
+  ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null 2>&1 && return 0
+  echo "waiting for freshclam, which fetches ClamAV's signatures: clamd starts with them"
+  quietly "ClamAV's signatures (freshclam)" sh -c 'n=0
+    until ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null 2>&1; do
+      [ "$n" -lt 150 ] || exit 1
+      sleep 2
+      n=$((n + 1))
+    done' && return 0
+  warn "ClamAV has no signatures yet, and clamd does not start without them. Once"
+  warn "freshclam has fetched them (its log says why it could not): systemctl start clamav-daemon"
+  return 0
 }
 
 # clamd_socket_folder CONF: the folder clamd makes its socket in (LocalSocket
@@ -1213,6 +1231,9 @@ cron_summary() {
     fi
     ;;
   esac
+  echo
+  echo "./install --check looks over all of this install, now or at any time, and"
+  echo "changes nothing (docs/check.txt)."
 }
 
 # maia_routing_summary: where filtered mail goes, for the end of the install
@@ -2021,8 +2042,12 @@ upgrade_if_installed() {
       echo "run this installer with --rescue, see \"Rescue mode\" in docs/upgrade.txt.)"
     else
       # what was found here, and what the installer is here for: upgrade it,
-      # rescue mode, or leave (frontend/found.sh)
+      # check it, rescue mode, or leave (frontend/found.sh)
       _do=$(sh ./frontend/found.sh) || exit 1
+      if [ "$_do" = check ]; then
+        sh ./upgrade/maia-upgrade.sh --check
+        exit $?
+      fi
       if [ "$_do" = rescue ]; then
         release_check install
         sh ./upgrade/maia-upgrade.sh --rescue || exit 1

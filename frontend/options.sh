@@ -15,11 +15,14 @@
 #   --unattended    MAIA_INSTALL_UNATTENDED=1
 #   --verbose       MAIA_INSTALL_VERBOSE=1
 #   --rescue        MAIA_INSTALL_RESCUE=1
+#   --parts=LIST    MAIA_CHECK_PARTS=LIST (for --check)
+#   --url=ADDRESS   MAIA_CHECK_URL=ADDRESS (for --check)
 #   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
 #                   space between), on a host that has no Maia yet
 #
 # An option that is something to do instead of installing is in opt_do:
-# help, which (-n), show-roles, cron or sa-channels; else opt_do is install.
+# help, which (-n), show-roles, check, cron or sa-channels; else opt_do is
+# install.
 # (sa-channels, on a host that has no Maia: options_do makes it install, with
 # the channels as a setting.)
 
@@ -53,6 +56,8 @@ answered with yes.
   --show-roles    show the roles found on this host, and change nothing:
                   mail server, scanner, web interface, database,
                   maintenance jobs
+  --check         look over the Maia Mailguard on this host, say what
+                  is wrong and what helps, and change nothing (below)
   --cron          set Maia's maintenance jobs up on this host, and do
                   no more (below)
   --rescue        rescue mode, for a host whose Maia Mailguard is past
@@ -60,6 +65,19 @@ answered with yes.
                   is installed as if new (below)
   --sa-add-channel=NAME     more rules for SpamAssassin, KAM's for one:
   --sa-remove-channel=NAME  kam (below)
+
+--check looks at Maia's files, configuration, database, jobs and daemons on
+this host, at SpamAssassin, the virus scanner, the web interface and what
+they need. The report has a line for each: ok, a warning, or a problem,
+with what helps. Its exit status is 0 when all is well, 1 with a warning, 2
+with a problem, and 3 when nothing could be checked.
+
+  --parts=scan,web,cron,mx  what this host is to do, where that is not what
+                  was found: a maiad that is off counts as not in use
+  --url=ADDRESS   the web interface's address, where that is not
+                  http://localhost/maia/
+
+See docs/check.txt.
 
 --cron puts Maia's maintenance jobs in the crontab of Maia's account, and
 sa-update in root's. It shows the jobs first, and asks. ONE host of a
@@ -110,7 +128,7 @@ HELP
 # which could not, otherwise
 options_read() {
     opt_do=install opt_channels_add= opt_channels_remove=
-    _help=0 _which=0 _roles=0 _cron=0
+    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check=
     for _o in "$@"; do
         case "$_o" in
         -h | --help) _help=1 ;;
@@ -135,6 +153,33 @@ options_read() {
         --verbose) MAIA_INSTALL_VERBOSE=1; export MAIA_INSTALL_VERBOSE ;;
         --show-roles | --showroles) _roles=1 ;;
         --cron) _cron=1 ;;
+        --check) _check=1 ;;
+        --parts=*)
+            for _p in $(echo "${_o#--parts=}" | tr ',' ' '); do
+                case "$_p" in
+                scan | web | cron | mx | none) ;;
+                *)
+                    echo "--parts takes scan, web, cron and mx, with a comma between, or none: not '$_p'" >&2
+                    options_usage
+                    return 2
+                    ;;
+                esac
+            done
+            MAIA_CHECK_PARTS=${_o#--parts=}; export MAIA_CHECK_PARTS
+            _for_check=--parts
+            ;;
+        --url=*)
+            case "${_o#--url=}" in
+            http://?* | https://?*) ;;
+            *)
+                echo "--url takes the web interface's address, http://... or https://...: not '${_o#--url=}'" >&2
+                options_usage
+                return 2
+                ;;
+            esac
+            MAIA_CHECK_URL=${_o#--url=}; export MAIA_CHECK_URL
+            _for_check=--url
+            ;;
         --rescue) MAIA_INSTALL_RESCUE=1; export MAIA_INSTALL_RESCUE ;;
         --sa-add-channel=*)
             _ch=${_o#--sa-add-channel=}
@@ -158,17 +203,23 @@ options_read() {
             ;;
         esac
     done
+    if [ -n "$_for_check" ] && [ "$_check$_help" = 00 ]; then
+        echo "$_for_check goes with --check" >&2
+        options_usage
+        return 2
+    fi
     # (one thing to do at a time: the one that changes least)
     if [ "$_help" = 1 ]; then opt_do=help
     elif [ "$_which" = 1 ]; then opt_do=which
     elif [ "$_roles" = 1 ]; then opt_do=show-roles
+    elif [ "$_check" = 1 ]; then opt_do=check
     elif [ "$_cron" = 1 ]; then opt_do=cron
     elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
     fi
     return 0
 }
 
-# options_do: for show-roles, cron and sa-channels, which need no installer:
+# options_do: for show-roles, check, cron and sa-channels, which need no installer:
 # done, and its status is theirs. (help and which are the caller's to do.)
 # sa-channels on a host that has no Maia, or with --rescue, is an install
 # with the channels: opt_do is install then, and the caller goes on.
@@ -181,6 +232,14 @@ options_do() {
             sh ./upgrade/maia-upgrade.sh --show-roles
         else
             echo "No Maia Mailguard was found on this host: it has none of its roles."
+        fi
+        ;;
+    check)
+        if sh ./upgrade/maia-upgrade.sh --installed; then
+            sh ./upgrade/maia-upgrade.sh --check
+        else
+            echo "No Maia Mailguard was found on this host: there is nothing to check." >&2
+            return 3
         fi
         ;;
     cron) sh ./upgrade/maia-upgrade.sh --cron ;;

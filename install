@@ -7,8 +7,9 @@
 #   ./install            runs the installer for this system
 #   ./install --help     lists the options: plain text or menus, an
 #                        unattended install, the roles found on this host,
-#                        the maintenance jobs, and --rescue, which starts
-#                        over instead of upgrading what is installed here
+#                        a check of what is installed, the maintenance
+#                        jobs, and --rescue, which starts over instead of
+#                        upgrading what is installed here
 #   ./install --sa-add-channel=kam   more rules for SpamAssassin: on a host
 #                        that has Maia, it adds them and stops
 #   ./install -n         only says which installer that is
@@ -28,7 +29,7 @@ cd "$(dirname "$0")" || exit 1
 options_read "$@" || exit 2
 case "$opt_do" in
 help) options_help; exit 0 ;;
-show-roles | cron) options_do; exit $? ;;
+show-roles | check | cron) options_do; exit $? ;;
 sa-channels)
     # (on a host that has no Maia yet: an install, with them)
     options_do

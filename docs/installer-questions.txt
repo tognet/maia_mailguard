@@ -142,8 +142,9 @@ On a host that has Maia Mailguard already
 
 The installer shows which of the five parts it found here, and asks what
 it is here for: to upgrade what is here (upgrade.txt), whose next screen
-lets each part be corrected; for rescue mode ("Rescue mode" in upgrade.txt,
-the installer's --rescue); or to leave, which changes nothing.
+lets each part be corrected; to check it, which says what is wrong and
+changes nothing (check.txt); for rescue mode ("Rescue mode" in upgrade.txt,
+the installer's --rescue); or to leave.
 
   ./install --show-roles
 
@@ -245,6 +246,11 @@ ones, but for -n.
   --unattended    asks nothing: the answers are in installer.tmpl
                   (MAIA_INSTALL_UNATTENDED=1)
   --show-roles    shows the roles found on this host, and changes nothing
+  --check         looks over the Maia Mailguard on this host, says what is
+                  wrong and what helps, and changes nothing (check.txt);
+                  with --parts=LIST, what the host is to do
+                  (MAIA_CHECK_PARTS), and --url=ADDRESS, the web
+                  interface's address (MAIA_CHECK_URL)
   --cron          sets Maia's maintenance jobs up on this host, and does
                   no more: it shows them and asks first, as one host only
                   may run them (cronjob.txt)

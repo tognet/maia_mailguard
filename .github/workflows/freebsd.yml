@@ -50,6 +50,7 @@ on:
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
+      - 'tests/check-and-test.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
@@ -187,7 +188,7 @@ jobs:
             [ "$CHOSEN" != install ] && upgrade=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             upgrade=true
-          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/found-screen\.sh$|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/(found-screen|check-and-test)\.sh$|\.github/workflows/freebsd\.yml$)'; then
             upgrade=true
           fi
           # some of Maia's parts on a host (the "parts" job): when what

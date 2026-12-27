@@ -6,10 +6,11 @@
 #
 #   upgrade   upgrade what is here (upgrade/maia-upgrade.sh, which shows it
 #             again in detail and lets each part be corrected)
+#   check     look over what is here, and change nothing (upgrade/check.sh)
 #   rescue    rescue mode: what is here is moved aside, and Maia installed
 #             as on a new host (the installer's --rescue)
 #
-# and leaves, with status 1, for the third answer: nothing changes.
+# and leaves, with status 1, for the last answer: nothing changes.
 # Run by upgrade_if_installed (installer-lib.sh) for an install that is not
 # unattended, from the top of the source tree. How it asks is in
 # frontend/ui.sh.
@@ -26,6 +27,7 @@ $found
 
 An upgrade keeps these parts and this host's configuration as they are. If a part is wrong, choose Upgrade: its next screen lets you correct each part before anything changes." upgrade \
     upgrade "Upgrade what is here (each part can be corrected first)" \
+    check "Check this install: say what is wrong, change nothing" \
     rescue "Rescue mode: move files and config aside, install as if new" \
     quit "Leave: change nothing") || leave
 [ "$do" = quit ] && leave

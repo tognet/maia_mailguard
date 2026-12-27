@@ -4,7 +4,7 @@
 #
 #   scan  maiad scans mail here: it is set to start at boot, or runs
 #   web   a web server here serves the web interface's folder
-#   cron  cron runs Maia's scripts here
+#   cron  cron runs Maia's scripts here, or systemd's timers do
 #   mx    Postfix here hands mail to maiad; shown, but Postfix is never
 #         changed
 #
@@ -23,7 +23,9 @@
 # (whether maiad and the scripts are here), scan_conf (maiad's
 # configuration), scripts_here (the scripts' folder), web_here (the web
 # interface's folder, or empty), web_left (the same, when its config.php is
-# from before 1.05), db_file (the file that names the database).
+# from before 1.05), db_file (the file that names the database). With
+# roles_for=check (./install --check, upgrade/check.sh), what is said fits a
+# report instead of an upgrade.
 
 # real_dir DIR: DIR with every link in it followed
 real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
@@ -128,26 +130,51 @@ web_served() {
     return 1
 }
 
-# cron_runs DIR: whether cron runs a program in DIR (through a link, too):
-# in /etc/crontab, the cron.d folders, the users' crontabs or the scripts
-# in /etc/cron.hourly, daily and weekly; prints the file that says so
+# job_files: each file here that has something run at set times: WHERE|FILE.
+# It is a crontab (/etc/crontab, the cron.d folders, the users'), a script in
+# /etc/cron.hourly, daily and weekly, or, for a timer of systemd's that is on,
+# what its service runs, and the script where that is one (a file in $tmp)
+job_files() {
+    for _f in /etc/crontab /etc/cron.d/* /usr/local/etc/cron.d/* /var/spool/cron/crontabs/* \
+            /var/spool/cron/* /var/cron/tabs/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/*; do
+        if [ -f "$_f" ]; then echo "$_f|$_f"; fi
+    done
+    [ "$OS" = linux ] && command -v systemctl >/dev/null 2>&1 || return 0
+    mkdir -p "$tmp/timers"
+    {
+        systemctl list-unit-files --type=timer --no-legend --no-pager 2>/dev/null </dev/null | awk '$2 ~ /^enabled/ { print $1 }'
+        systemctl list-units --type=timer --state=active --no-legend --no-pager --plain 2>/dev/null </dev/null | awk '{ print $1 }'
+    } | grep '\.timer$' | sort -u | while read -r _tm; do
+        _un=$(systemctl show -p Unit "$_tm" 2>/dev/null </dev/null | sed -n 's/^Unit=//p')
+        [ -n "$_un" ] || _un=${_tm%.timer}.service
+        systemctl cat "$_un" 2>/dev/null </dev/null | sed -n 's/^ExecStart[A-Za-z]*=[-@:+!]*//p' >"$tmp/timers/$_tm"
+        for _ex in $(awk '{ print $1 }' "$tmp/timers/$_tm"); do
+            if [ -f "$_ex" ] && head -n 1 "$_ex" 2>/dev/null | LC_ALL=C grep -q '^#!.*sh'; then
+                cat "$_ex" >>"$tmp/timers/$_tm"
+            fi
+        done
+        echo "the timer $_tm|$tmp/timers/$_tm"
+    done
+}
+
+# cron_runs DIR: whether something of that runs a program in DIR (through a
+# link, too); prints what does: the file, or the timer
 cron_runs() {
     # (a folder that is gone, where pkg removed the package, by its name)
     _dir=$(real_dir "$1") || _dir=$1
-    for _f in /etc/crontab /etc/cron.d/* /usr/local/etc/cron.d/* /var/spool/cron/crontabs/* \
-            /var/spool/cron/* /var/cron/tabs/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/*; do
-        [ -f "$_f" ] || continue
+    job_files >"$tmp/job-files"
+    while IFS='|' read -r _where _f; do
         awk '!/^[ \t]*#/ { n = split($0, w, /[ \t;|&<>"\047=()]+/); for (i = 1; i <= n; i++) if (w[i] ~ /^\//) print w[i] }' \
             "$_f" 2>/dev/null >"$tmp/cron-words"
         while read -r _w; do
             # a program in the folder, or the folder itself (cd DIR && ...)
             if [ "$(real_dir "$(dirname "$_w")")" = "$_dir" ] || [ "$(real_dir "$_w")" = "$_dir" ] \
                     || [ "$(dirname "$_w")" = "$_dir" ] || [ "$_w" = "$_dir" ]; then
-                echo "$_f"
+                echo "$_where"
                 return 0
             fi
         done <"$tmp/cron-words"
-    done
+    done <"$tmp/job-files"
     return 1
 }
 
@@ -279,7 +306,11 @@ roles_find() {
     role_cron=0; why_cron="the Maia scripts are not here"
     if [ "$has_scripts" = 1 ]; then
         if _by=$(cron_runs "$scripts_here"); then
-            role_cron=1; why_cron="the scripts, $scripts_here: cron runs them ($_by)"
+            role_cron=1
+            case "$_by" in
+            "the timer "*) why_cron="the scripts, $scripts_here: $_by runs them" ;;
+            *) why_cron="the scripts, $scripts_here: cron runs them ($_by)" ;;
+            esac
         else
             why_cron="the scripts, $scripts_here: cron does not run them"
         fi
@@ -320,6 +351,10 @@ roles_show() {
     [ -n "$roles_by" ] && roles_changed && echo "  * as $roles_by; what is beside it is what was found"
     if [ -n "$db_file" ] && _db=$(db_describe "$db_file"); then
         echo "The database is $_db, as $db_file says."
+    fi
+    if [ "${roles_for:-upgrade}" = check ]; then
+        echo "What is checked goes by this. A dormant part is here, and not in use."
+        return 0
     fi
     echo "The upgrade never installs, upgrades or removes a database server, and never"
     echo "changes Postfix. A dormant part is upgraded, but not started."
@@ -396,7 +431,11 @@ roles_confirm() {
 roles_tick() {
     while :; do
         {
-            echo "The parts of Maia that are on this host. Those that were found in use are ticked: correct them if that is wrong. A part that is not ticked is dormant: it is upgraded, but not started."
+            if [ "${roles_for:-upgrade}" = check ]; then
+                echo "The parts of Maia that are on this host. Those that were found in use are ticked: what is checked goes by that. Correct them if one is meant to be in use and is not, or the other way round."
+            else
+                echo "The parts of Maia that are on this host. Those that were found in use are ticked: correct them if that is wrong. A part that is not ticked is dormant: it is upgraded, but not started."
+            fi
             echo
             for _p in scan web cron mx; do
                 eval "_h=\${here_$_p:-0}; _y=\$why_$_p"
@@ -405,8 +444,10 @@ roles_tick() {
             if [ -n "$db_file" ] && _db=$(db_describe "$db_file"); then
                 printf '  %-5s %s\n' db "$_db, as $db_file says"
             fi
-            echo
-            echo "The upgrade never installs, upgrades or removes a database server, and never changes Postfix."
+            if [ "${roles_for:-upgrade}" != check ]; then
+                echo
+                echo "The upgrade never installs, upgrades or removes a database server, and never changes Postfix."
+            fi
         } >"$tmp/roles-box"
         set --
         for _p in scan web cron; do
@@ -425,7 +466,7 @@ roles_tick() {
             echo
             roles_show
         fi
-        if [ "$mx_local" = 1 ] && [ "$role_scan" != 1 ]; then
+        if [ "$mx_local" = 1 ] && [ "$role_scan" != 1 ] && [ "${roles_for:-upgrade}" != check ]; then
             echo "Postfix hands mail to maiad on this host, which will not run: mail waits in Postfix's queue." >"$tmp/finding"
             question no "What this host does for Maia" "Go on without the scanner all the same?" || continue
         fi

@@ -428,6 +428,11 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
+# ./install --check, on a host with some of the parts
+note "./install --check"
+CHECK_SECTIONS=5 sh tests/check-and-test.sh whole
+failures=$((failures + $?))
+
 if [ "$what" != mx-scan ]; then
     note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
     $pc -e 'content_filter=maia:[127.0.0.1]:10024'
@@ -453,6 +458,9 @@ if [ "$what" != mx-scan ]; then
         || fail "the upgrade says nothing about the exchange method"
     grep -q '^ *\$auth_method = "exchange";$' "$cfg" && ok "and leaves config.php as it is" \
         || fail "the upgrade changed config.php"
+    sh ./install --check --unattended >/tmp/parts-check.log 2>&1
+    grep -q 'logs users in with the exchange method' /tmp/parts-check.log && ok "so does ./install --check" \
+        || { fail "./install --check says nothing about the exchange method"; tail -n 20 /tmp/parts-check.log; }
     cp -p /tmp/parts-config.php-before "$cfg"
 fi
 

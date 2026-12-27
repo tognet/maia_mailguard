@@ -1,0 +1,222 @@
+#!/bin/sh
+# check-and-test.sh: ./install --check (upgrade/check.sh, docs/check.txt) on a
+# host that has Maia Mailguard. The install tests of every system run it, as
+# root, from the top of the source tree, on a host with all of Maia's parts.
+#
+#   sh tests/check-and-test.sh whole [REGEXP...]
+#        nothing is wrong here: the report has no problem, and no warning but
+#        those listed below, and those that match a REGEXP ("GROUP: TEXT", as
+#        in the report's short list); and it changes nothing
+#   sh tests/check-and-test.sh broken [REGEXP...]
+#        one thing after another is broken, and the report names each; all is
+#        put back, and then the first again
+#
+# CHECK_PROBLEM: a problem that this host has all the same (a REGEXP, too).
+# CHECK_SECTIONS: how many parts the report has at least (12, on a host that has
+# all of Maia).
+#
+# It exits with the number of failed checks.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...]}
+shift
+
+conf=/etc/maia; scripts=/var/lib/maia/scripts; web=/var/www/html/maia; sa=/etc/mail/spamassassin
+account=maia; clamd=clamd; apache=
+case "$(uname -s)" in
+FreeBSD)
+    conf=/usr/local/etc/maia-mailguard; scripts=/usr/local/share/maia-mailguard/scripts
+    web=/usr/local/www/maia-mailguard; sa=/usr/local/etc/mail/spamassassin
+    account=vscan; clamd=clamav_clamd; apache=apache24
+    [ -f /usr/local/etc/rc.d/clamav_clamd ] || clamd=clamav-clamd
+    svc() { service "$1" "one$2"; }
+    ;;
+OpenBSD)
+    web=/var/www/maia; account=_maia; apache=httpd
+    svc() { rcctl "$2" "$1"; }
+    ;;
+NetBSD)
+    web=/var/www/maia; sa=/usr/pkg/etc/spamassassin; account=_maia; apache=apache
+    PATH=/usr/pkg/sbin:/usr/pkg/bin:$PATH; export PATH
+    svc() { "/etc/rc.d/$1" "one$2"; }
+    ;;
+*)
+    for s in clamav-daemon clamd@scan clamd; do systemctl cat "$s" >/dev/null 2>&1 && { clamd=$s; break; }; done
+    for s in apache2 httpd; do systemctl cat "$s" >/dev/null 2>&1 && { apache=$s; break; }; done
+    svc() { systemctl "$2" "$1"; }
+    ;;
+esac
+work=$(mktemp -d /tmp/check-test.XXXXXX) || exit 2
+trap 'rm -rf "$work"' EXIT
+
+# What a host that was just installed, in a test's machine, is warned of
+cat >"$work/expected" <<'LIST'
+^Database: Maia has no administrator yet
+^Names: blocklists that (refuse this host's questions|do not answer as they should)
+^Log: maiad logged trouble in the last day
+LIST
+for r in "$@"; do echo "$r" >>"$work/expected"; done
+
+# check FILE [OPTION...]: the check, unattended, its report in FILE; status
+check() {
+    _out=$1
+    shift
+    sh ./install --check --unattended "$@" >"$_out" 2>&1
+    status=$?
+}
+# short FILE: its short list, one line each, "problem GROUP: TEXT"; the texts
+# are cut there, so they are read from the report itself
+short() {
+    awk '/^==> What wants a look/ { on = 1; next } on && /^  (problem|warning) / { $1 = $1; print }' "$1"
+}
+
+# whole: as above
+whole() {
+    : >"$work/stamp"
+    sleep 1
+    crontab -u "$account" -l >"$work/ct1" 2>/dev/null; crontab -u root -l >>"$work/ct1" 2>/dev/null
+    check /tmp/check-whole.log
+    cat /tmp/check-whole.log
+    short /tmp/check-whole.log | sed -n 's/^problem //p' | grep -v -E -e "${CHECK_PROBLEM:-^no such problem}" >"$work/more"
+    if [ -s "$work/more" ]; then fail "the check finds a problem on a host that has none:"; sed 's/^/  /' "$work/more"; else ok "the check finds no problem"; fi
+    short /tmp/check-whole.log | sed -n 's/^warning //p' | grep -v -E -f "$work/expected" >"$work/more"
+    if [ -s "$work/more" ]; then fail "it warns of what is not expected here:"; sed 's/^/  /' "$work/more"; else ok "it warns of nothing but what is expected of a test's machine"; fi
+    if short /tmp/check-whole.log | grep -q '^problem'; then _want=2; elif short /tmp/check-whole.log | grep -q .; then _want=1; else _want=0; fi
+    [ "$status" = "$_want" ] && ok "its status is $status" || fail "its status is $status, where $_want was expected"
+    [ "$(grep -c '^==> ' /tmp/check-whole.log)" -ge "${CHECK_SECTIONS:-12}" ] && ! grep -q -i -e 'syntax error' -e 'not found$' -e ': line [0-9]' -e 'unbound variable' -e 'parameter not set' /tmp/check-whole.log \
+        && ok "it ran to its end, through all of its parts" || fail "it did not run through all of its parts"
+    # nothing is changed: no file of Maia's or SpamAssassin's settings (what
+    # the login page's visit has PHP make of the templates is no change)
+    find "$conf" "$scripts" "$web" "$sa" /usr/local/sbin/maiad -newer "$work/stamp" -type f ! -path '*/compiled/*' ! -name 'bayes*' 2>/dev/null >"$work/new"
+    crontab -u "$account" -l >"$work/ct2" 2>/dev/null; crontab -u root -l >>"$work/ct2" 2>/dev/null
+    if [ ! -s "$work/new" ] && cmp -s "$work/ct1" "$work/ct2"; then ok "it changed nothing"; else fail "it changed something: $(tr '\n' ' ' <"$work/new")"; fi
+}
+
+# reports FILE KIND WORDS WHAT: the report has a line of that kind with these
+# words (its lines are put together again first)
+reports() {
+    awk '/^  (ok|warning|problem|--) / { if (l != "") print l; l = $0; next } /^            [^-]/ { sub(/^ +/, ""); l = l " " $0; next } { if (l != "") print l; l = "" } END { if (l != "") print l }' "$1" \
+        | sed 's/^  \([a-z-]*\)  */\1 /' >"$work/lines"
+    if grep "^$2 " "$work/lines" | grep -q -F -e "$3"; then ok "it reports $4"; else fail "it does not report $4: no $2 with \"$3\""; fi
+}
+# listens PORT: something does
+listens() { perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $ARGV[0], Timeout => 5) ? 0 : 1)' "$1"; }
+answers() {
+    _n=0
+    while [ "$_n" -lt 60 ]; do
+        perl upgrade/check.pl greet 127.0.0.1 10024 10 '^220' >/dev/null 2>&1 && return 0
+        sleep 2; _n=$((_n + 1))
+    done
+    return 1
+}
+# older_mail DAYS: the oldest mail of the quarantine, that much older (or, with
+# a number below 0, as it was again)
+older_mail() {
+    DAYS=$1 perl -MDBI -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my $dbh = DBI->connect($dsn, $username, $password, { RaiseError => 1 });
+        my ($id) = $dbh->selectrow_array("SELECT MIN(mail_id) FROM maia_mail_recipients WHERE type IN (\x27S\x27, \x27P\x27, \x27V\x27, \x27B\x27, \x27F\x27)");
+        defined $id or exit 1;
+        my $by = $dsn =~ /^dbi:pg/i ? "INTERVAL \x27$ENV{DAYS} DAY\x27" : "INTERVAL $ENV{DAYS} DAY";
+        $dbh->do("UPDATE maia_mail SET received_date = received_date - $by WHERE id = $id");' "$conf/maia.conf"
+}
+
+# (the tests before this ran frontend/sa-sql.sh again, which writes some of
+# SpamAssassin's settings anew: the check would say, and rightly, that maiad
+# has not read them)
+if [ -f "$conf/maiad.conf" ] && perl upgrade/check.pl greet 127.0.0.1 10024 10 '^220' >/dev/null 2>&1; then
+    svc maiad restart >/dev/null 2>&1
+    answers || fail "maiad does not answer after a restart"
+fi
+
+# (clamd reads its signatures before it answers, for a minute or more after an
+# install)
+clamd_up() {
+    _n=0
+    while [ "$_n" -lt 60 ] && ! perl upgrade/check.pl clamd "$conf/maiad.conf" | grep -q '^ok '; do sleep 3; _n=$((_n + 1)); done
+}
+[ ! -f "$conf/maiad.conf" ] || clamd_up
+
+# (the test machine for NetBSD comes without cron running)
+if [ "$(uname -s)" = NetBSD ] && ! /etc/rc.d/cron onestatus; then
+    echo "cron does not run on this machine: it is started for the test"
+    /etc/rc.d/cron onestart
+fi
+
+case "$what" in
+whole) whole ;;
+broken)
+    for f in "$conf/maia.conf" "$conf/maiad.conf" "$web/config.php" "$web/adminhelp.php"; do
+        mkdir -p "$work/kept$(dirname "$f")" && cp -p "$f" "$work/kept$f"
+    done
+    crontab -u "$account" -l >"$work/crontab" 2>/dev/null
+
+    # 1. files, the jobs, and what the jobs leave undone
+    echo >>"$web/adminhelp.php"
+    mv "$scripts/send-quarantine-reminders.pl" "$work/"
+    echo '<?php phpinfo();' >"$web/zz-stray.php"
+    old=$(sed -n 's|^[0-9a-f]* php/\([a-z-]*\.php\)$|\1|p' upgrade/shipped-checksums.txt | sort -u | while read -r f; do [ -e "$web/$f" ] || echo "$f"; done | head -n 1)
+    [ -n "$old" ] && echo '<?php' >"$web/$old"
+    chmod 644 "$conf/maia.conf"
+    cp "$conf/maia.conf" "$conf/maia.conf.pkgnew"
+    { grep -v process-quarantine "$work/crontab"; grep '^[^#]*stats-snapshot' "$work/crontab"; } | crontab -u "$account" -
+    older_mail 90 && aged=1 || aged=0
+    sleep 6; touch "$sa/local.cf"
+    check /tmp/check-broken1.log
+    sed -n '/^==> What wants/,$p' /tmp/check-broken1.log
+    [ "$status" = 2 ] && ok "its status is 2, with a problem" || fail "its status is $status, where 2 was expected"
+    reports /tmp/check-broken1.log problem "files are missing: send-quarantine-reminders.pl" "a script that is gone"
+    reports /tmp/check-broken1.log warning "or changed here: adminhelp.php" "a page that is not this version's"
+    reports /tmp/check-broken1.log warning "that no version of Maia had: zz-stray.php" "a PHP file that is not Maia's"
+    [ -z "$old" ] || reports /tmp/check-broken1.log warning "files of an earlier version are left in $web: $old" "a page of an earlier version"
+    reports /tmp/check-broken1.log warning "every account on this host can read the database password in $conf/maia.conf" "a password that is open to all"
+    reports /tmp/check-broken1.log warning "to be merged: $conf/maia.conf.pkgnew" "a .pkgnew that waits"
+    reports /tmp/check-broken1.log warning "nothing runs process-quarantine.pl here" "a job that is not there"
+    reports /tmp/check-broken1.log warning "stats-snapshot.pl is run by more than one job" "a job that is there twice"
+    [ "$aged" = 0 ] || reports /tmp/check-broken1.log warning "is kept for 30: Maia's maintenance jobs do not run as they should (expire-quarantine-cache.pl)" "mail that is kept past its days"
+    reports /tmp/check-broken1.log warning "maiad was started before these were last changed, and reads them only then: $sa/local.cf" "settings that maiad has not read"
+    # put back
+    [ "$aged" = 0 ] || older_mail -90
+    crontab -u "$account" "$work/crontab"
+    rm -f "$web/zz-stray.php" "$conf/maia.conf.pkgnew" ${old:+"$web/$old"}
+    mv "$work/send-quarantine-reminders.pl" "$scripts/"
+    cp -p "$work/kept$web/adminhelp.php" "$web/adminhelp.php"; cp -p "$work/kept$conf/maia.conf" "$conf/maia.conf"
+
+    # 2. the daemons, and two settings files
+    svc maiad stop >/dev/null 2>&1; svc "$clamd" stop >/dev/null 2>&1; svc "$apache" stop >/dev/null 2>&1
+    # (Debian's, which the installer's "apachectl restart" started in a
+    # container that starts no service by itself: it is not systemd's)
+    if listens 80; then apachectl stop >/dev/null 2>&1; fi
+    _n=0; while listens 80 && [ "$_n" -lt 30 ]; do sleep 1; _n=$((_n + 1)); done
+    listens 80 && fail "the web server could not be stopped for the test"
+    # (a socket of systemd's starts clamd again)
+    systemctl stop clamav-daemon.socket >/dev/null 2>&1
+    echo '$oops = = 1;' >>"$conf/maiad.conf"
+    perl -pi -e 's/^(\s*\$maia_dbuser_pass\s*=\s*).*/$1"not this one";/' "$web/config.php"
+    check /tmp/check-broken2.log
+    sed -n '/^==> What wants/,$p' /tmp/check-broken2.log
+    [ "$status" = 2 ] && ok "its status is 2" || fail "its status is $status, where 2 was expected"
+    reports /tmp/check-broken2.log problem "set to start at boot, not running now" "a maiad that does not run"
+    reports /tmp/check-broken2.log problem "maiad does not answer at 127.0.0.1:10024" "that nothing answers on its port"
+    reports /tmp/check-broken2.log problem "maiad.conf cannot be read: syntax error at $conf/maiad.conf line" "a maiad.conf with an error, and its line"
+    reports /tmp/check-broken2.log problem "it cannot be used" "a config.php with a wrong password"
+    reports /tmp/check-broken2.log warning "maiad cannot reach clamd at" "a clamd that does not run"
+    reports /tmp/check-broken2.log problem "no web server answers at http://localhost/maia/login.php" "a web server that does not run"
+    cp -p "$work/kept$conf/maiad.conf" "$conf/maiad.conf"; cp -p "$work/kept$web/config.php" "$web/config.php"
+    svc "$clamd" start >/dev/null 2>&1; systemctl start clamav-daemon.socket >/dev/null 2>&1
+    svc "$apache" start >/dev/null 2>&1; svc maiad start >/dev/null 2>&1
+    answers && ok "maiad answers again" || fail "maiad does not answer again"
+    _n=0; until listens 80 || [ "$_n" -ge 30 ]; do sleep 1; _n=$((_n + 1)); done
+    listens 80 && ok "and the web server" || fail "the web server does not answer again"
+    clamd_up
+
+    # 3. all is as it was
+    whole
+    ;;
+*) echo "check-and-test.sh: whole or broken, not $what" >&2; exit 2 ;;
+esac
+[ "$failures" = 0 ] || echo "$failures check(s) of ./install --check failed"
+exit "$failures"
