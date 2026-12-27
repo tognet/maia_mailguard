@@ -302,7 +302,8 @@ for pair in "/usr/local/etc/maia $conf" "/usr/local/share/maia /usr/local/share/
 done
 cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" \
     || fail "maiad.conf did not move as it was"
-[ -f "$conf/maiad.conf.pkgnew" ] && ok "this version's maiad.conf is beside it as .pkgnew" || fail "no maiad.conf.pkgnew"
+[ ! -e "$conf/maiad.conf.pkgnew" ] && grep -q '^\$sevenzip' "$conf/maiad.conf" && ! grep -q '^\$enable_db' "$conf/maiad.conf" \
+    && ok "maiad.conf is brought up to date, and there is no .pkgnew to merge" || { fail "maiad.conf is not brought up to date:"; ls -l "$conf"; grep -n -e sevenzip -e enable_ "$conf/maiad.conf"; }
 grep -q "this site's own change" "$conf/templates/digest.tpl" && cmp -s maia_templates/digest.tpl "$conf/templates/digest.tpl.pkgnew" \
     && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" || fail "the changed digest.tpl is not kept with a .pkgnew"
 for t in newuser.tpl reminder.tpl digest-text.tpl; do
