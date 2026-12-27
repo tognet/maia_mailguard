@@ -33,10 +33,12 @@
 #                                      ADDRESS through that port of this host,
 #                                      and what became of each: from the log
 #                                      (as for log), and Maia's database
+#   filters ADDRESS MAIA_CONF          whether Maia has the address's domain,
+#                                      or the address: prints yes or no
 #   days                               the days until the date that openssl
 #                                      gives on standard input (notAfter=...)
 #
-# But for greet, settings, mail-out and days, each prints lines of a word and a
+# But for greet, settings, mail-out, filters and days, each prints lines of a word and a
 # text, for check.sh to show: ok, warn, bad, note, and do (what helps with the
 # line before). conf-db also prints where, and the database in short; web
 # prints url, and the folder the web interface is at.
@@ -738,6 +740,20 @@ sub mail {
     return 0;
 }
 
+sub filters {
+    my ($to, $conf) = @_;
+    my ($dbh) = dbh((maia_conf($conf))[0 .. 2]);
+    my $n = 0;
+    if ($dbh) {
+        (my $domain = lc($to)) =~ s/^.*\@/\@/;
+        ($n) = $dbh->selectrow_array("SELECT COUNT(*) FROM maia_domains WHERE LOWER(domain) = ?", undef, $domain);
+        ($n) = $dbh->selectrow_array("SELECT COUNT(*) FROM users WHERE email IN (?, ?)", undef, lc($to), $domain) if !$n;
+        $dbh->disconnect;
+    }
+    print $n ? "yes\n" : "no\n";
+    return 0;
+}
+
 # short TEXT: cut, for the middle of a line
 sub short {
     my ($t) = @_;
@@ -830,7 +846,7 @@ sub when {
 my $what = shift(@ARGV) || '';
 my %do = (
     greet => \&greet, settings => \&settings, 'conf-db' => \&conf_db, db => \&db,
-    'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, mail => \&mail, days => \&days,
+    'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, mail => \&mail, filters => \&filters, days => \&days,
 );
 $do{$what} or die "check.pl: $what is not something it checks\n";
 exit($do{$what}->(@ARGV) || 0);

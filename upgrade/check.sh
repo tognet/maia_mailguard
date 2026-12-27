@@ -730,6 +730,20 @@ fi
 
 # ---------------------------------------------- three messages, on request
 
+# ck_takes DOMAIN: Postfix here takes mail for it from anyone. (From this host
+# it takes mail for any domain, and would send it on to its own server.)
+ck_takes() {
+    for _p in mydestination relay_domains virtual_mailbox_domains virtual_alias_domains; do
+        for _i in $(postconf -x -h "$_p" 2>/dev/null | tr ',' ' '); do
+            case "$_i" in
+            *:*) if ${pf_sbin:+$pf_sbin/}postmap -q "$1" "$_i" >/dev/null 2>&1; then return 0; fi ;;
+            /*) if grep -q -i -x -F -e "$1" "$_i" 2>/dev/null; then return 0; fi ;;
+            *) if [ "$(echo "$_i" | tr '[:upper:]' '[:lower:]')" = "$1" ]; then return 0; fi ;;
+            esac
+        done
+    done
+    return 1
+}
 if [ -n "${MAIA_CHECK_MAIL:-}" ]; then
     ck_head Samples "Three messages, to $MAIA_CHECK_MAIL"
     _to=25
@@ -739,6 +753,9 @@ if [ -n "${MAIA_CHECK_MAIL:-}" ]; then
     fi
     if [ -z "$_to" ]; then
         ck_warn "this host neither takes mail nor scans it: nothing was sent" "run the check with --mail= on the host that Postfix hands mail to maiad on"
+    elif _d=$(echo "${MAIA_CHECK_MAIL#*@}" | tr '[:upper:]' '[:lower:]') && ! { [ "$role_mx" = 1 ] && ck_takes "$_d"; } \
+            && ! { [ "$db_works" = 1 ] && [ "$(perl upgrade/check.pl filters "$MAIA_CHECK_MAIL" "$db_conf" 2>/dev/null)" = yes ]; }; then
+        ck_bad "this host takes no mail for $_d: nothing was sent, as it would go on to that domain's own server" "name an address of a domain that Maia filters mail for"
     else
         ck_note "a clean one, a sample of spam and a sample of a virus, harmless both, are sent through port $_to: the samples stay in that address's quarantine, and the clean one is delivered"
         _c=
