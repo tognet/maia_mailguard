@@ -229,36 +229,35 @@ sa=
 case " $parts " in
 *" scan "* | *" cron "*)
     if sa_source_offered; then
-        _sav=$(sa_pin VERSION)
         _sap=$(sa_package_version)
         _saneed=$(sa_package_needed_by | tr '\n' ' ' | sed 's/ $//')
-        _safix=
-        [ -n "$(sa_pin PATCH)" ] && _safix=" The installer adds SpamAssassin's own fixes for $(sa_pin PATCH_REASON)."
-        _samine=
-        [ -n "$_sap" ] && _samine=" This system's own package of it is $_sap."
+        _satext=$(sa_offer "This system's package is SpamAssassin" "$_sap")
+        _salock=
+        [ -n "$(sa_packages_locked)" ] && _salock=" The package is $(sa_lock_called) on this host: with yes, the installer unlocks it, to remove it."
         if sa_source_here; then
             # a release installed this way is here already: it stays one,
             # and nothing is asked
             sa=source
             sa_here=$(sa_perl_version | cut -d ' ' -f 1)
+            grep -q '^PATCH=.' "$sa_marker" && sa_here_patched=" patched"
         elif sa_package_ahead "$_sap"; then
             sa=package
         elif [ -n "$_saneed" ]; then
-            ui_note "SpamAssassin" "SpamAssassin does Maia's spam scoring. Maia installs release $_sav of it, which $(sa_pin REASON).$_safix$_samine
+            ui_note "SpamAssassin" "$_satext
 
-The installer would put $_sav in place of the package, but other packages installed here need the system's package: $_saneed. So SpamAssassin stays the system's package, which the system updates." || leave
+The installer would put Maia's in place of the package, but other packages installed here need the system's package: $_saneed. So SpamAssassin stays the system's package, without these fixes, and the system updates it." || leave
             sa=package
         else
-            ui_yesno "SpamAssassin" "SpamAssassin does Maia's spam scoring. Maia installs release $_sav of it, the same on every system, which $(sa_pin REASON).$_safix$_samine
+            ui_yesno "SpamAssassin" "$_satext
 
 Maia recommends it:
-- It is downloaded from Apache and built on this host, and uses the Perl modules of the system's packages.
-- It takes the place of the system's package of SpamAssassin, which is removed. The system's updates no longer cover SpamAssassin.
-- A newer release comes with a newer Maia Mailguard: running its installer again installs it.
+- It is downloaded from Apache, patched and built on this host, and uses the Perl modules of the system's packages.
+- It takes the place of the system's package of SpamAssassin, which is removed. The system's updates no longer cover SpamAssassin.$_salock
+- A newer one comes with a newer Maia Mailguard: running its installer again installs it.
 
 With no, the system's package is installed, and the system updates it.
 
-Install SpamAssassin $_sav from its own release?" yes
+$(sa_offer_ask)" yes
             case $? in 0) sa=source ;; 1) sa=package ;; *) leave ;; esac
         fi
     fi
@@ -318,19 +317,19 @@ case "$sa" in
 source)
     if [ -z "${sa_here:-}" ]; then
         _saline="
-SpamAssassin: $(sa_pin VERSION), from its own release; the system's package of it is removed"
+SpamAssassin: $(sa_patched_fixes); it replaces $(sa_theirs "$_sap"), which is removed"
     elif sa_older "$sa_here" "$(sa_pin VERSION)"; then
         _saline="
-SpamAssassin: from its own release, as now; it moves from $sa_here to $(sa_pin VERSION)"
+SpamAssassin: Maia's, as now; it moves from $sa_here to $(sa_patched_fixes)"
     elif ! sa_source_current; then
         _saline="
-SpamAssassin: $sa_here, from its own release, as now; it is installed again, with SpamAssassin's own fixes since"
+SpamAssassin: Maia's $sa_here, as now; it is built again, patched with fixes it does not have yet"
     else
         _saline="
-SpamAssassin: $sa_here, from its own release, as now"
+SpamAssassin: Maia's${sa_here_patched:-} $sa_here, as now"
     fi ;;
 package) _saline="
-SpamAssassin: the system's package" ;;
+SpamAssassin: the system's package${_sap:+ ($(sa_theirs "$_sap"))}" ;;
 *) _saline= ;;
 esac
 # (the option --sa-add-channel: frontend/sa-channels.sh)

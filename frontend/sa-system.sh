@@ -137,6 +137,40 @@ sa_packages_here() {
   fi | tr '\n' ' ' | sed 's/ $//'
 }
 
+# sa_packages_locked: those of them that whoever runs this host keeps as they
+# are (pkg lock on FreeBSD, apt-mark hold on Debian and Ubuntu), on one line.
+# The package manager refuses to remove them, or to change them.
+sa_packages_locked() {
+  _lh=
+  if [ "$sa_pm" = apt ]; then _lh=$(apt-mark showhold 2>/dev/null); fi
+  for _p in $(sa_packages_here); do
+    if [ "$sa_pm" = pkg ]; then
+      if [ "$(pkg query '%k' "$_p" 2>/dev/null)" = 1 ]; then echo "$_p"; fi
+    elif echo "$_lh" | grep -q -x "$_p"; then
+      echo "$_p"
+    fi
+  done | tr '\n' ' ' | sed 's/ $//'
+}
+
+# sa_lock_called: what that is called on this system
+sa_lock_called() {
+  if [ "$sa_pm" = apt ]; then echo "on hold (apt-mark hold)"; else echo "locked (pkg lock)"; fi
+}
+
+# sa_packages_lock on|off PACKAGE...: they are locked, or no longer
+sa_packages_lock() {
+  _how=$1
+  shift
+  for _p in "$@"; do
+    case "$sa_pm:$_how" in
+    apt:on) apt-mark hold "$_p" ;;
+    apt:off) apt-mark unhold "$_p" ;;
+    pkg:on) pkg lock -y "$_p" ;;
+    pkg:off) pkg unlock -y "$_p" ;;
+    esac >/dev/null 2>&1 </dev/null || return 1
+  done
+}
+
 # sa_package_version: the version of SpamAssassin in the system's own
 # package: the one installed, else the one that would be, where the system
 # can say so at once; nothing when neither can be told

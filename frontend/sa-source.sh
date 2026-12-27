@@ -1,5 +1,6 @@
-# sa-source.sh: SpamAssassin from its own release, in place of the system's
-# package, on every system that Maia Mailguard's installer runs on. Read
+# sa-source.sh: Maia's patched SpamAssassin, built from Apache's release with
+# its developers' later fixes, in place of the system's package, on every
+# system that Maia Mailguard's installer runs on. Read
 # from the top of the source tree, after installer-lib.sh, by the
 # installers, the upgrade (upgrade/maia-upgrade.sh) and --rescue
 # (upgrade/rescue.sh).
@@ -15,7 +16,9 @@
 # answer as it comes. An unattended one does the same as that answer. To
 # keep the system's package: SPAMASSASSIN=package in installer.tmpl.
 # The package also stays where another package that is installed needs it,
-# and where it is newer than the pin's release.
+# and where it is newer than the pin's release; and, unattended, where it is
+# locked (pkg lock, apt-mark hold) and installer.tmpl has no line
+# UPGRADE_UNLOCK.
 #
 #   sa_source_setup      for the installers, once the system's packages are
 #                        installed: all of it, or why the package stays
@@ -71,6 +74,13 @@ sa_source_wanted() {
   package) return 1 ;;
   *) sa_source_offered ;;
   esac
+}
+
+# sa_unlock_ok: a package of SpamAssassin that is locked (sa_packages_locked)
+# may be unlocked, to be removed: the question has said so, or, unattended,
+# installer.tmpl has the line UPGRADE_UNLOCK
+sa_unlock_ok() {
+  [ "${UNATTENDED:-0}" != 1 ] || grep -q '^UPGRADE_UNLOCK$' installer.tmpl 2>/dev/null
 }
 
 # sa_tmpl_check: installer.tmpl's SPAMASSASSIN line can be used: "source" or
@@ -189,11 +199,18 @@ sa_package_out() {
   [ -d "$sa_state" ] && cp -Rp "$sa_state/." "$sa_work/state/"
   _pkgs=$(sa_packages_here)
   _runs=$(sa_spamd_enabled)
+  _lkd=$(sa_packages_locked)
   sa_keep_dependencies
   for _u in $_runs; do sa_spamd_does stop "$_u"; done
   # shellcheck disable=SC2086
+  if [ -n "$_lkd" ] && sa_packages_lock off $_lkd; then
+    ok "the system's package of SpamAssassin was $(sa_lock_called), and is unlocked to be removed"
+  fi
+  # shellcheck disable=SC2086
   if ! sa_step "Removing the system's package of SpamAssassin" sa_packages_out $_pkgs || sa_package_installed; then
     for _u in $_runs; do sa_spamd_does start "$_u"; done
+    # shellcheck disable=SC2086
+    sa_packages_lock on $_lkd
     fail "the system's package of SpamAssassin could not be removed: it stays"
     return 1
   fi
@@ -248,15 +265,15 @@ sa_patch_add() {
   fi
   command -v patch >/dev/null 2>&1 || sa_packages_in patch >"$sa_work/patch.log" 2>&1 </dev/null
   if ! command -v patch >/dev/null 2>&1; then
-    fail "patch is needed to add SpamAssassin's own fixes to it, and could not be installed"
+    fail "patch is needed to patch SpamAssassin, and could not be installed"
     return 1
   fi
   if ! patch -d "$sa_src" -p1 -s -f -N -F 0 <"$_file" >"$sa_work/patch.log" 2>&1; then
-    fail "SpamAssassin's own fixes, $_fix, do not fit SpamAssassin $sa_ver:"
+    fail "the fixes, $_fix, do not fit SpamAssassin $sa_ver:"
     head -n 5 "$sa_work/patch.log" | sed 's/^/  /'
     return 1
   fi
-  ok "SpamAssassin's own fixes since are added to it: $_fix"
+  ok "patched with $(sa_fixes) SpamAssassin's developers have made since $sa_ver: $_fix"
 }
 
 # sa_configure: the release is set up for its places on this system
@@ -295,7 +312,7 @@ sa_source_prepare() {
   sa_site=$(sa_lib)
   _file=Mail-SpamAssassin-$sa_ver.tar.gz
   if ! sa_source_offered || [ -z "$sa_site" ]; then
-    fail "SpamAssassin cannot be installed from its own release on this system"
+    fail "$(sa_ours) cannot be built on this system"
     return 1
   fi
   if [ -z "$(sa_pin SHA256)" ] || [ -z "$sa_rules" ] || [ -z "$(sa_pin RULES_SHA256)" ]; then
@@ -335,7 +352,7 @@ sa_source_prepare() {
     sa_done_with
     return 1
   fi
-  if ! sa_step "Building SpamAssassin $sa_ver" sa_build \
+  if ! sa_step "Building SpamAssassin $(sa_patched)" sa_build \
       || [ ! -f "$sa_work/stage$sa_site/Mail/SpamAssassin.pm" ] || [ ! -f "$sa_work/stage/usr/local/bin/sa-update" ]; then
     fail "SpamAssassin $sa_ver did not build: nothing of SpamAssassin has changed"
     sa_done_with
@@ -361,6 +378,12 @@ sa_source_put() {
   # only on a host that had Maia already: on a new one it is as the package
   # has just set it up, and Maia does not use it)
   sa_record=$(sa_packages_here)
+  sa_lock=$(sed -n 's/^LOCKED=//p' "$sa_marker" 2>/dev/null)
+  if [ -z "$sa_was" ]; then
+    for _p in $(sa_packages_locked); do
+      case " $sa_lock " in *" $_p "*) ;; *) sa_lock="${sa_lock:+$sa_lock }$_p" ;; esac
+    done
+  fi
   sa_spamd=
   if [ -n "$sa_was" ] || [ -z "$sa_record" ]; then
     sa_record=$(sed -n 's/^PACKAGES=//p' "$sa_marker" 2>/dev/null)
@@ -377,12 +400,12 @@ sa_source_put() {
   sa_release_files >"$sa_work/was.files"
   if [ -s "$sa_work/was.files" ]; then
     if ! sa_files_copy "$sa_work/was.files" "" "$sa_work/was"; then
-      fail "SpamAssassin ${sa_was:-}, from its own release, could not be kept aside: it stays"
+      fail "Maia's SpamAssassin${sa_was:+ $sa_was}, which is here, could not be kept aside: it stays"
       sa_done_with
       return 1
     fi
     sa_files_remove "$sa_work/was.files"
-    ok "the SpamAssassin installed from its own release before${sa_was:+, $sa_was,} is removed"
+    ok "the SpamAssassin that Maia installed before${sa_was:+, $sa_was,} is removed"
   fi
   sa_conf_link
   mkdir -p "$sa_conf" "$sa_state"
@@ -399,6 +422,8 @@ sa_source_put() {
       # shellcheck disable=SC2086
       sa_step "Installing the system's package of SpamAssassin" sa_packages_in ${sa_record:-$sa_name}
       for _u in $sa_spamd; do sa_spamd_does start "$_u"; done
+      # shellcheck disable=SC2086
+      sa_packages_lock on $sa_lock
     fi
     sa_done_with
     return 1
@@ -406,29 +431,31 @@ sa_source_put() {
   while read -r _f; do
     [ -e "$_f" ] || cp -p "$sa_work/stage$_f" "$_f"
   done <"$sa_work/settings"
-  ok "SpamAssassin $sa_ver is installed: $sa_site/Mail/SpamAssassin.pm, and its programs in /usr/local/bin"
+  ok "$(sa_ours) is installed: $sa_site/Mail/SpamAssassin.pm, and its programs in /usr/local/bin"
 
   # (recorded at once: the way back needs it, whatever comes after)
   mkdir -p "$(dirname "$sa_marker")"
   {
-    echo "# SpamAssassin on this host is installed from its own release by Maia"
-    echo "# Mailguard's installer, in place of the system's package. The system's"
-    echo "# updates do not cover it: running a newer Maia Mailguard's installer"
-    echo "# again installs the release that one has."
+    echo "# SpamAssassin on this host was built and installed by Maia Mailguard's"
+    echo "# installer, in place of the system's package. The system's updates do not"
+    echo "# cover it: running a newer Maia Mailguard's installer again installs the"
+    echo "# one that has."
     echo "VERSION=$sa_ver"
     if [ -n "$(sa_pin PATCH)" ]; then
-      echo "# SpamAssassin's own fixes since, that were added to it"
+      echo "# It is patched: $(sa_fixes) its developers have made since that release"
       echo "PATCH=$(sa_pin PATCH)"
     fi
     echo "INSTALLED=$(date +%Y-%m-%d)"
-    echo "# the system's packages that were removed for it, and spamd's service if"
-    echo "# that was set to start at boot: sa-package-back.sh installs them again"
+    echo "# the system's packages that were removed for it, spamd's service if that"
+    echo "# was set to start at boot, and the packages that were locked (pkg lock,"
+    echo "# apt-mark hold): sa-package-back.sh has it all as it was again"
     echo "PACKAGES=$sa_record"
     echo "SPAMD=$sa_spamd"
+    echo "LOCKED=$sa_lock"
   } >"$sa_marker"
   {
-    echo "# The files of SpamAssassin $sa_ver, installed from its own release by Maia"
-    echo "# Mailguard's installer ($(basename "$sa_marker") is its record). They are no"
+    echo "# The files of $(sa_ours), which Maia Mailguard's"
+    echo "# installer installed ($(basename "$sa_marker") is its record). They are no"
     echo "# package's: sa-package-back.sh removes them."
     cat "$sa_work/files"
   } >"$sa_list"
@@ -481,7 +508,7 @@ sa_package_instead() {
 
 sa_source_install() {
   _ver=$(sa_pin VERSION)
-  stage "Installing SpamAssassin $_ver from its own release"
+  if [ -n "$(sa_pin PATCH)" ]; then stage "Installing SpamAssassin $(sa_patched) by Maia"; else stage "Installing $(sa_ours)"; fi
 
   # here already, or a newer release is: the pin of an older source tree
   # does not take a host back (sa_source_current, frontend/sa-pin.sh)
@@ -489,18 +516,18 @@ sa_source_install() {
   if sa_source_here; then
     if [ -x /usr/local/bin/spamassassin ] && sa_source_current; then
       if [ "$_have" = "$_ver" ]; then
-        ok "SpamAssassin $_ver is installed from its own release already"
+        ok "$(sa_ours) is installed already"
       else
-        ok "SpamAssassin $_have is installed from its own release, which is newer than this source tree's $_ver: left as it is"
+        ok "$(sa_ours_here) is installed, which is newer than this source tree's $_ver: left as it is"
       fi
       sa_paths_set
       return 0
     fi
     if [ "$_have" = "$_ver" ]; then
-      echo "SpamAssassin $_ver, installed from its own release, is built and installed again,"
-      echo "now with SpamAssassin's own fixes for $(sa_pin PATCH_REASON)." | fold -s -w 76 | sed 's, *$,,'
+      echo "The SpamAssassin $_ver that Maia installed here is built and installed again, patched with $(sa_fixes) for $(sa_pin PATCH_REASON)." \
+        | fold -s -w 76 | sed 's, *$,,'
     else
-      echo "SpamAssassin $_have, installed from its own release, moves to $_ver."
+      echo "The SpamAssassin that Maia installed here, $_have, moves to $(sa_patched_fixes)."
     fi
   elif sa_package_installed; then
     _pv=$(sa_package_version)
@@ -513,6 +540,11 @@ sa_source_install() {
       warn "the system's package of SpamAssassin is needed by other packages installed here:"
       echo "$_others" | sed 's/^/  /'
       echo "  It cannot be removed, so SpamAssassin stays the system's package."
+      return 1
+    fi
+    if [ -n "$(sa_packages_locked)" ] && ! sa_unlock_ok; then
+      warn "the system's package of SpamAssassin is $(sa_lock_called): it stays."
+      warn "A line UPGRADE_UNLOCK in installer.tmpl lets the installer unlock and replace it."
       return 1
     fi
   fi
