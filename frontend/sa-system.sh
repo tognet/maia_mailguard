@@ -110,7 +110,8 @@ sa_perl_version() {
 # sa_pkg_here NAME: that package is installed
 sa_pkg_here() {
   case "$sa_pm" in
-  apt) dpkg-query -W -f '${Status}\n' "$1" 2>/dev/null | grep -q '^install ok installed' ;;
+  # (one that is on hold is "hold ok installed")
+  apt) dpkg-query -W -f '${Status}\n' "$1" 2>/dev/null | grep -q '^[a-z]* ok installed' ;;
   dnf) rpm -q "$1" >/dev/null 2>&1 ;;
   pacman) pacman -Q "$1" >/dev/null 2>&1 ;;
   # (-N: a FreeBSD without pkg would be asked to install it)
@@ -178,7 +179,7 @@ sa_package_version() {
   _v=
   case "$sa_pm" in
   apt)
-    _v=$(dpkg-query -W -f '${Status} ${Version}\n' spamassassin 2>/dev/null | sed -n 's/^install ok installed //p')
+    _v=$(dpkg-query -W -f '${Status} ${Version}\n' spamassassin 2>/dev/null | sed -n 's/^[a-z]* ok installed //p')
     [ -n "$_v" ] || _v=$(apt-cache policy spamassassin 2>/dev/null | sed -n 's/^ *Candidate: //p' | grep -v '(none)')
     ;;
   # (the one installed only: asking dnf what it would install takes it a
@@ -209,7 +210,7 @@ sa_package_needed_by() {
   case "$sa_pm" in
   apt)
     dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Depends}, ${Pre-Depends}\n' 2>/dev/null \
-      | awk -F'|' '$1 ~ /^ii/ && $3 ~ /(^|[ ,|])spamassassin([ ,(|]|$)/ { print $2 }' \
+      | awk -F'|' '$1 ~ /^.i/ && $3 ~ /(^|[ ,|])spamassassin([ ,(|]|$)/ { print $2 }' \
       | grep -v -x -e spamassassin -e sa-compile -e spamd -e spamc
     ;;
   dnf) rpm -q --whatrequires spamassassin 2>/dev/null | grep -v -e '^no package requires' -e '^spamassassin-' ;;
