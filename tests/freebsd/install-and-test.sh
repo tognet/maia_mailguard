@@ -314,10 +314,14 @@ if [ "$no_web" != 1 ]; then
     else
         fail "PHP has no mcrypt extension"
     fi
-    # (what takes its place where there is no such package)
-    [ -f /usr/local/share/pear/phpseclib/mcrypt_compat/mcrypt.php ] && [ -d /usr/local/share/pear/phpseclib/Crypt ] \
-        && ok "phpseclib, with its mcrypt_compat, is in /usr/local/share/pear" \
-        || fail "phpseclib or its mcrypt_compat is not in /usr/local/share/pear: $(ls /usr/local/share/pear/phpseclib 2>&1 | tr '\n' ' ')"
+    # (what takes its place where there is no such package. An installer
+    # before this check left it out, and the upgrade installs it only where
+    # the web interface needs it)
+    if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+        [ -f /usr/local/share/pear/phpseclib/mcrypt_compat/mcrypt.php ] && [ -d /usr/local/share/pear/phpseclib/Crypt ] \
+            && ok "phpseclib, with its mcrypt_compat, is in /usr/local/share/pear" \
+            || fail "phpseclib or its mcrypt_compat is not in /usr/local/share/pear: $(ls /usr/local/share/pear/phpseclib 2>&1 | tr '\n' ' ')"
+    fi
 fi
 
 note "configtest.pl"
