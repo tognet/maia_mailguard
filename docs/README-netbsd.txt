@@ -201,7 +201,7 @@ to be open, for you to open, and with the line for /etc/npf.conf where npf is on
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
-  443/tcp   the same with HTTPS, once you have set that up
+  443/tcp   the same with HTTPS
   587/tcp   mail that mail programs send        (with mailboxes here)
   465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
@@ -325,6 +325,9 @@ After a pkgsrc upgrade of one of those packages, compare its script in
 The web interface
 -----------------
 
+It has HTTPS, at https://HOST/maia/, with the certificate for mail, signed by
+itself until you put a real one in its place, and http beside it: https.txt.
+
 Apache serves it at http://HOST/maia/, and PHP 8.3's PHP-FPM (php_fpm83)
 runs its pages, through its socket, /var/run/php-fpm83. NetBSD's own
 httpd can not run PHP-FPM, so Apache comes from pkgsrc. The installer
@@ -435,11 +438,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia/admin/configtest.php
+  https://HOST/maia/admin/configtest.php
 
-Then set up the web interface at http://HOST/maia/internal-init.php, and
+Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
-http://HOST/maia/login.php?super=register.
+https://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
 and send users the digest of their quarantine. They run on one host only.

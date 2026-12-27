@@ -168,14 +168,13 @@ firewalld, for when you turn it on:
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
-  443/tcp   the same with HTTPS, once you have set that up
+  443/tcp   the same with HTTPS
   587/tcp   mail that mail programs send        (with mailboxes here)
   465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
-group) has to let them in too. HTTPS is not set up: that is yours to add.
-./install --check looks at firewalld, later on (check.txt).
+group) has to let them in too. ./install --check looks at firewalld, later on (check.txt).
 
 
 SpamAssassin
@@ -245,6 +244,9 @@ All are enabled at boot.
 The web interface
 -----------------
 
+It has HTTPS, at https://HOST/maia/, with the certificate for mail, signed by
+itself until you put a real one in its place, and http beside it: https.txt.
+
 Apache serves it from /var/www/html/maia, at http://HOST/maia/. PHP is the
 release's own, run by PHP-FPM as the distribution sets it up with Apache,
 with php-pdo, php-gd, php-process, php-xml, php-mbstring, php-mysqlnd,
@@ -264,11 +266,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia/admin/configtest.php
+  https://HOST/maia/admin/configtest.php
 
-Then set up the web interface at http://HOST/maia/internal-init.php, and
+Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
-http://HOST/maia/login.php?super=register.
+https://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
 and send users the digest of their quarantine. They run on one host only.

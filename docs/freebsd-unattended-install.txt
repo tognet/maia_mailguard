@@ -92,11 +92,13 @@ How
                to set (also when the line is left out)
    NEXTHOP     that mail server: its name or address, with :PORT when it
                is not 25
-   TLS_CERT    with DELIVERY=local, the certificate and its key for
-   TLS_KEY     Postfix and Dovecot, both or neither, which have to be there
-               already. Without them, the installer makes a certificate
+   TLS_CERT    the certificate and its key for the web interface's HTTPS and,
+   TLS_KEY     with DELIVERY=local, for Postfix and Dovecot: both or
+               neither, which have to be there already. Without them, the installer makes a certificate
                signed by itself, at tls/mail.crt and tls/mail.key in Maia's
                configuration folder, for you to replace with a real one.
+   WEB_HTTPS   no: the web interface has http alone. Without the line it has
+               HTTPS too, with the certificate above: see https.txt.
    MAIL_SETUP  with DELIVERY=local, where this host has a mail setup of its
                own (its own dovecot.conf, TLS certificate, delivery or
                submission service): keep, the default, which leaves them

@@ -113,7 +113,7 @@ to be open, for you to open, and with the line for /etc/pf.conf where pf is on:
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
-  443/tcp   the same with HTTPS, once you have set that up
+  443/tcp   the same with HTTPS
   587/tcp   mail that mail programs send        (with mailboxes here)
   465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
@@ -200,6 +200,9 @@ They start at boot: rcctl enable has been run for each.
 
 The web interface
 -----------------
+
+It has HTTPS, at https://HOST/maia/, with the certificate for mail, signed by
+itself until you put a real one in its place, and http beside it: https.txt.
 
 OpenBSD's httpd serves it at http://HOST/maia/, and PHP 8.3's php-fpm
 (php83_fpm) runs its pages; both run chrooted in /var/www. On a host
@@ -335,11 +338,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia/admin/configtest.php
+  https://HOST/maia/admin/configtest.php
 
-Then set up the web interface at http://HOST/maia/internal-init.php, and
+Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
-http://HOST/maia/login.php?super=register.
+https://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
 and send users the digest of their quarantine. They run on one host only.
