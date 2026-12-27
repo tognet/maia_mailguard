@@ -952,4 +952,55 @@ echo "SPAMASSASSIN=sauce" >installer.tmpl
 check && fail "SPAMASSASSIN=sauce was taken" || ok "SPAMASSASSIN=sauce is refused"
 rm -rf files installer.tmpl
 
+# 17b. FreeBSD's locked packages in the way of the installer's "pkg install"
+#      lines (freebsd/scripts/pkg-locks.sh), with a pkg played by a script:
+#      it refuses a line with a locked package, as pkg does
+mkdir -p stubs
+cat >stubs/pkg <<'STUB'
+#!/bin/sh
+echo "pkg $*" >>calls
+case "$1" in
+-N) exit 0 ;;
+query) sed 's/^/1 /' locks ;;
+lock) echo "$3" >>locks ;;
+unlock) grep -v -x "$3" locks >locks.new; mv locks.new locks ;;
+info) exit 0 ;;
+install)
+    shift
+    for p in "$@"; do
+        if grep -q -x -e "$p" locks; then echo "pkg: $p-1.2_3 is locked and may not be modified"; exit 1; fi
+    done
+    case " $* " in *" fails "*) exit 3 ;; esac
+    ;;
+esac
+STUB
+chmod +x stubs/pkg
+locks_try() {
+    ( . "./$(uname | tr '[:upper:]' '[:lower:]')/scripts/installer-lib.sh"
+      UNATTENDED=$1; shift; PATH=$PWD/stubs:$PATH
+      . "$tree/freebsd/scripts/pkg-locks.sh"
+      pkg "$@" ) >out 2>&1
+}
+: >locks; : >calls
+locks_try 0 install -y git && ! grep -q -e ' -n' -e lock calls \
+    && ok "nothing is locked: pkg install runs as it is" || { fail "with nothing locked:"; cat calls out; }
+printf 'p5-one\np5-two\nother\n' >locks; : >calls
+locks_try 0 install -y p5-one git p5-two && [ "$(sort locks | tr '\n' ' ')" = "other p5-one p5-two " ] \
+    && grep -q '^pkg install -y p5-one git p5-two$' calls && ! grep -q 'unlock -y other' calls \
+    && grep -q 'unlocked for this: p5-one p5-two' out && grep -q 'locked again: p5-one p5-two' out \
+    && ok "what is in the way is unlocked for the line and locked again, and nothing else is" \
+    || { fail "locked packages in the way:"; cat locks calls out; }
+printf 'p5-one\n' >locks
+locks_try 0 install -y p5-one fails
+[ $? = 3 ] && [ "$(cat locks)" = p5-one ] && ok "also when pkg fails, whose status is kept" || { fail "when pkg fails:"; cat locks out; }
+: >installer.tmpl
+locks_try 1 install -y p5-one && fail "unattended, it went on without UPGRADE_UNLOCK" \
+    || { [ "$(cat locks)" = p5-one ] && grep -q 'UPGRADE_UNLOCK' out && ok "unattended, without UPGRADE_UNLOCK: pkg refuses, and why is said" \
+        || { fail "unattended, without UPGRADE_UNLOCK:"; cat locks out; }; }
+echo UPGRADE_UNLOCK >installer.tmpl
+locks_try 1 install -y p5-one && [ "$(cat locks)" = p5-one ] && ok "with it, it goes on, and locks it again" || { fail "unattended, with UPGRADE_UNLOCK:"; cat locks out; }
+: >calls
+locks_try 0 delete -y p5-one && [ "$(cat calls)" = "pkg delete -y p5-one" ] && ok "any other use of pkg is as it was" || { fail "pkg delete:"; cat calls; }
+rm -rf stubs locks locks.new calls installer.tmpl
+
 exit $failed

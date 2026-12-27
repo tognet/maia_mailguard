@@ -105,6 +105,22 @@ WEBSRV=$fqdn
 DB_INSTALL
 TMPL
     if [ "$sa_mode" = package ]; then echo "SPAMASSASSIN=package" >>installer.tmpl; fi
+    [ -z "${unlock:-}" ] || echo UPGRADE_UNLOCK >>installer.tmpl
+}
+unlock=
+# refused_for_holds LOG: --rescue, unattended and without UPGRADE_UNLOCK,
+# with the packages in $held on hold: it has to stop, and name them
+refused_for_holds() {
+    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase run_installer --rescue </dev/null >"$1" 2>&1; then
+        fail "the installer went on"
+    else
+        ok "the installer stopped"
+    fi
+    sed -n '/What --rescue does/,$p' "$1"
+    _named=1
+    for _p in $held; do sed -n '/^error: unattended: these packages are on hold/,$p' "$1" | grep -q -w -e "$_p" || _named=0; done
+    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$1" && ! grep -q '^==> Starting over$' "$1" \
+        && ok "it named what is on hold ($(echo $held)), and the line that lets it go on" || fail "it did not name what is on hold"
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
 backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
@@ -186,7 +202,16 @@ if [ "$from_mysql" = 1 ]; then
     [ -n "$(mysql_pkgs)" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
         && ok "nothing changed" || fail "something changed"
 
+    note "MySQL's packages are on hold: without UPGRADE_UNLOCK, --rescue stops"
+    held=$(mysql_pkgs)
+    # shellcheck disable=SC2086
+    apt-mark hold $held
+    refused_for_holds /tmp/rescue-held.log
+    [ -n "$(mysql_pkgs)" ] && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
+        && ok "nothing changed" || fail "something changed"
+
     note "3. --rescue with MAIA_INSTALL_RESCUE_DBSERVER=erase: MySQL goes, MariaDB and Maia come"
+    unlock=1
     pass3=$(newpass)
     tmpl "$pass3"
     if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase run_installer --rescue \
@@ -215,6 +240,12 @@ else
     fail "the installer stopped with status $?"
     tail -n 40 /tmp/first-install.log
     finish
+fi
+# (what is wrong with it shows here, and not first in what comes after)
+if sh tests/warnings.sh "$platform" install:/tmp/first-install.log; then
+    ok "the installer warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the installer's warnings that tests/expected-warnings.txt does not list, above"
 fi
 client=$(command -v mariadb || command -v mysql)
 datadir=$(sql 'SELECT @@datadir'); datadir=${datadir%/}
@@ -362,6 +393,20 @@ if [ "$sa_mode" = release ]; then
         && [ -f "$sa_set/rescue-test.cf" ] && grep -q 'rescue-test marker' "$sa_pm" \
         && ok "and nothing has changed" || fail "it did not say that nothing changed, or something did"
 fi
+held=
+if command -v apt-mark >/dev/null 2>&1; then
+    note "packages on hold: without UPGRADE_UNLOCK, --rescue stops with nothing changed"
+    held=postfix
+    [ "$sa_mode" = package ] && held="postfix spamassassin"
+    # shellcheck disable=SC2086
+    apt-mark hold $held
+    tmpl "$(newpass)"
+    refused_for_holds /tmp/rescue-held.log
+    markers_there && [ "$(backups)" = 0 ] && [ -f "$sa_set/rescue-test.cf" ] && grep -q 'rescue-test marker' "$pf_set/main.cf" \
+        && ok "nothing changed" || fail "something changed"
+    note "with it, --rescue goes on"
+    unlock=1
+fi
 pass3=$(newpass)
 tmpl "$pass3"
 if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DUMP=1 MAIA_INSTALL_RESCUE_KEEP=clamav run_installer --rescue \
@@ -429,6 +474,11 @@ for _name in $_names; do
         && ok "$_name's packages were removed, and installed as on a new host" \
         || fail "$_name's packages were not removed and installed"
 done
+if [ -n "$held" ]; then
+    grep -q '^  on hold (apt-mark hold): postfix$' /tmp/rescue-install.log && [ "$(apt-mark showhold | tr '\n' ' ')" = "$held " ] \
+        && ok "it said what is on hold, and it is on hold again: $held" \
+        || fail "it did not say what is on hold, or it is not on hold again: $(apt-mark showhold | tr '\n' ' ')"
+fi
 grep -q 'rescue-test marker' "$sa_db/rescue-test.marker" 2>/dev/null && ! ls -d "$sa_db".maia-rescue* >/dev/null 2>&1 \
     && ok "SpamAssassin's rules in $sa_db are kept" || fail "SpamAssassin's rules in $sa_db were not kept"
 grep -q 'rescue-test marker' "$queue/rescue-test.marker" 2>/dev/null \
