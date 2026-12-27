@@ -33,7 +33,7 @@ cd "$work" || exit 2
 # in out and err, its status in status
 answers() {
     rm -f installer.tmpl
-    printf '%b' "$1" | env MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 ${2:-} \
+    printf '%b' "$1" | env MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 "MAIA_RESCUE_RECORD=$work/none" ${2:-} \
         sh "./$os/scripts/get-info.sh" >out 2>err
     status=$?
 }
@@ -70,6 +70,53 @@ answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nmaybe\n'
     && [ "$(grep -o 'yes or no:' err | wc -l)" -ge 3 ] \
     && ok "Enter, or another word, at the summary is not a yes: it asks again, and nothing is written" \
     || fail "Enter or another word at the summary was taken for an answer (status $status)"
+
+# 3b. The database that rescue mode kept on this host, or left empty
+#     (upgrade/rescue-db.sh): used with its login, and nothing is asked of
+#     it. One whose login does not work any more is not. (DBI is a stand-in,
+#     which lets one password in.)
+mkdir -p dbi
+cat >dbi/DBI.pm <<'PM'
+package DBI;
+our $errstr = 'Access denied';
+sub import { }
+sub connect { my ($class, $dsn, $user, $pass) = @_;
+    return $dsn eq 'DBI:mysql:database=maia2;host=localhost;port=3307' && $user eq 'mu' && $pass eq q(o'k\\1) ? bless({}, $class) : undef }
+sub disconnect { 1 }
+1;
+PM
+kept() { printf 'STATE=%s\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2\nDBUSER=mu\nMAIAPASS=%s\n' "$1" "$2" >record; }
+with_kept="MAIA_RESCUE_RECORD=$work/record PERL5LIB=$work/dbi"
+kept kept "o'k\\1"
+answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+[ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_KEPT=yes' && ! has 'DB_LOAD_TABLES=yes' \
+    && has 'DBPORT=3307' && has 'DBNAME=maia2' && has 'DBUSER=mu' && grep -q -x -F "MAIAPASS=o'k\\1" installer.tmpl && has 'DELIVERY=local' \
+    && shown "database is still on this host, as rescue mode left" && shown "Database: the one on this host, kept as it is" && ! shown "with the database elsewhere" \
+    && ok "the database that rescue mode kept is used, with the login it has, and nothing is asked of it" \
+    || { fail "the database that rescue mode kept (status $status):"; grep -v MAIAPASS installer.tmpl 2>&1; tail -n 5 err; }
+rm -f record
+printf 'DB_KEPT=yes\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2\nDBUSER=mu\nMAIAPASS=%s\n' "o'k\\1" >kept.tmpl
+( answers() { cp kept.tmpl installer.tmpl
+      printf '%b' "$1" | env MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 $2 sh "./$os/scripts/get-info.sh" >out 2>err; status=$?; }
+  answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+  [ "$status" = 0 ] && has 'DB_KEPT=yes' && has 'DBNAME=maia2' ) \
+    && ok "an install that stopped after that finds it in installer.tmpl" || fail "installer.tmpl's DB_KEPT is not taken up again"
+kept empty "o'k\\1"
+answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+[ "$status" = 0 ] && has 'DB_KEPT=yes' && has 'DB_LOAD_TABLES=yes' && ! has DB_INSTALL && shown "Rescue mode left an empty database" \
+    && ok "one that it left empty gets Maia's tables" || { fail "an empty database of rescue mode's (status $status):"; tail -n 5 err; }
+kept kept another
+# (without Perl it cannot be tried, and is taken as rescue mode left it: a
+# FreeBSD host before its first install has none)
+if ! command -v perl >/dev/null 2>&1; then
+    answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+    [ "$status" = 0 ] && has 'DB_KEPT=yes' && ! grep -q 'perl' err \
+        && ok "without Perl, its login is not tried: the install finds out" || { fail "a kept database without Perl (status $status):"; tail -n 5 err; }
+else
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+[ "$status" = 0 ] && has DB_INSTALL && has 'DBNAME=maia' && ! has 'DB_KEPT=yes' \
+    && ok "one whose login does not work any more is not used: the questions are asked" || { fail "a kept database whose login fails (status $status):"; tail -n 5 err; }
+fi
 
 # 4. A new Maia Mailguard on a database server there is already:
 #    PostgreSQL, on a port of its own, mail on to another server
@@ -735,6 +782,27 @@ if [ -n "$python" ]; then
     done
 fi
 cd "$work" || exit 2
+
+# 16a. The boxes' width follows the terminal's: 74 columns of 80, up to 110
+if [ -n "$python" ]; then
+    got=
+    for _size in 25x80 40x100 50x200; do
+        _w=$(cd "$tree" && ON_TERMINAL_SIZE=$_size "$python" tests/on-terminal.py "" ". ./frontend/ui.sh; echo wide:\$(box_cols)" 2>/dev/null | tr -d '\r' | sed -n 's/^wide://p')
+        got="$got $_w"
+    done
+    [ "$got" = " 74 94 110" ] && ok "a box is 74 columns wide on a terminal of 80, 94 on one of 100, and 110 on one of 200" \
+        || fail "the boxes' widths on terminals of 80, 100 and 200 columns:$got"
+    if command -v whiptail >/dev/null 2>&1; then
+        ( cd "$tree" && ON_TERMINAL_SIZE=40x100 MAIA_INSTALL_MENUS=whiptail "$python" tests/on-terminal.py 'keys:\r' "$list" ) >"$work/out" 2>&1
+        [ "$(tr '\r' '\n' <"$work/out" | grep -c 'What to clear')" -ge 1 ] && ok "whiptail draws one on a terminal of 100 columns" \
+            || { fail "whiptail on a terminal of 100 columns:"; cat -v "$work/out" | tail -c 800; }
+    fi
+    # an account and its password (frontend/ask-login.sh)
+    got=$(printf 'root\ns3 cret\n' | ( cd "$tree" && MAIA_INSTALL_PLAIN=1 sh frontend/ask-login.sh 'An administrator' 'Which?' 2>/dev/null ) | tr '\n' '|')
+    [ "$got" = "root|s3 cret|" ] && ok "an administrator's login is asked for, and printed for the script that asks" || fail "ask-login.sh gave '$got'"
+    printf '\n' | ( cd "$tree" && MAIA_INSTALL_PLAIN=1 sh frontend/ask-login.sh 'An administrator' 'Which?' >"$work/out" 2>/dev/null )
+    [ "$?" = 1 ] && [ ! -s "$work/out" ] && ok "Enter alone gives none" || fail "Enter alone at the administrator's account is taken for one"
+fi
 
 # 16b. --sa-add-channel and --sa-remove-channel (frontend/options.sh)
 (

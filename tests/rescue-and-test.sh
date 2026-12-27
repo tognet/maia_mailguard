@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests an installer's --rescue (upgrade/rescue.sh, "Starting over" in
+# Tests an installer's --rescue (upgrade/rescue.sh, "Rescue mode" in
 # docs/upgrade.txt) on Linux, OpenBSD and NetBSD; FreeBSD has its own,
 # tests/freebsd/rescue-and-test.sh. Run as root, from the top of the source
 # tree, on a fresh system that is thrown away afterwards, such as the
@@ -13,13 +13,16 @@
 # application's database beside it, and then:
 #
 #   1. the installer without --rescue upgrades, as before, and says how to
-#      start over instead;
+#      have rescue mode instead;
 #   2. --rescue answered with another word than "rescue" changes nothing;
-#   3. --rescue, unattended, with the database server usable: Maia's folders
-#      are moved aside, its database dumped and dropped with its account, the
-#      other database stays, and the new install passes install-and-test.sh;
-#   4. with the server's root needing a password, which the installers do
-#      not use: --rescue stops with nothing changed, unless
+#   3. --rescue, unattended, with MAIA_INSTALL_RESCUE_MAIADB=wipe: Maia's
+#      folders are moved aside, its database dumped and dropped with its
+#      account, the other database stays, and the new install passes
+#      install-and-test.sh;
+#   3b. with the server's root needing a password, and Maia's own login as
+#      it was: --rescue as it comes keeps Maia's database, and the new
+#      install uses it with the login it has;
+#   4. with neither login working: --rescue stops with nothing changed, unless
 #      MAIA_INSTALL_RESCUE_DBSERVER=erase is set; with it the server's data
 #      folder is renamed, every database in it, and the new install, on a
 #      new empty server (which each system makes in its own way), passes
@@ -119,7 +122,7 @@ refused_for_holds() {
     sed -n '/What --rescue does/,$p' "$1"
     _named=1
     for _p in $held; do sed -n '/^error: unattended: these packages are on hold/,$p' "$1" | grep -q -w -e "$_p" || _named=0; done
-    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$1" && ! grep -q '^==> Starting over$' "$1" \
+    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$1" && ! grep -q '^==> Rescue mode$' "$1" \
         && ok "it named what is on hold ($(echo $held)), and the line that lets it go on" || fail "it did not name what is on hold"
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
@@ -143,10 +146,10 @@ installed_check() {
 finish() {
     echo
     if [ "$failures" -gt 0 ]; then
-        echo "$failures check(s) failed starting over with installers/$installer.sh --rescue"
+        echo "$failures check(s) failed in rescue mode with installers/$installer.sh --rescue"
         exit 1
     fi
-    echo "all checks passed starting over with installers/$installer.sh --rescue"
+    echo "all checks passed in rescue mode with installers/$installer.sh --rescue"
     exit 0
 }
 # erased DATADIR: the server was cleared: the old data folder is beside,
@@ -195,7 +198,7 @@ if [ "$from_mysql" = 1 ]; then
     else
         ok "the installer stopped"
     fi
-    sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
+    sed -n '/Rescue mode (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
     grep -q 'other_app' /tmp/rescue-refused.log && grep -q 'needs MAIA_INSTALL_RESCUE_DBSERVER=erase' /tmp/rescue-refused.log \
         && ok "it listed the databases, and asked for MAIA_INSTALL_RESCUE_DBSERVER=erase" \
         || fail "it did not list the databases, or did not ask for the setting"
@@ -287,14 +290,13 @@ if [ -n "$forks_pm" ]; then
         || { fail "Arch: the upgrade did not build the missing Perl module forks:"; grep -n -i -e cpanm -e forks /tmp/upgrade.log | head -n 20; }
 fi
 grep -q 'run this installer with --rescue' /tmp/upgrade.log && grep -q 'The upgrade is done' /tmp/upgrade.log \
-    && ok "it upgraded, and said how to start over instead" || fail "it did not upgrade, or did not mention --rescue"
+    && ok "it upgraded, and said how to have rescue mode instead" || fail "it did not upgrade, or did not mention --rescue"
 markers_there && [ "$(backups)" = 0 ] && ok "the markers stay" || fail "the markers are gone after the upgrade"
 
 note "2. --rescue, its list taken as it comes, answered with another word than \"rescue\""
 # The list is asked a line at a time here, as plain text: Enter takes each
-# as it comes. With another database beside Maia's, the database server
-# comes unticked, and Maia's database alone is dropped; the web server
-# comes unticked too.
+# as it comes. The database server and Maia's database, which work, come
+# unticked, and so does the web server, and what is not on this host.
 tmpl "$(newpass)"
 if printf '\n\n\n\n\n\n\n\n\nyes\n' | MAIA_INSTALL_PLAIN=1 run_installer --rescue >/tmp/rescue-no.log 2>&1; then
     fail "the installer went on"
@@ -303,16 +305,18 @@ else
 fi
 grep -q 'Type "rescue" to go on' /tmp/rescue-no.log && grep -q 'nothing changed' /tmp/rescue-no.log \
     && ok "it asked for the word, and said nothing changed" || fail "it did not ask, or did not say so"
-sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-no.log
-grep -q "Maia's folders: [0-9]* found" /tmp/rescue-no.log && grep -q 'The database server: holds 1 other database too \[y/N\]' /tmp/rescue-no.log \
-    && grep -q "Maia's database and account alone: maia, .* MB \[Y/n\]" /tmp/rescue-no.log \
-    && grep -q 'Postfix: installed, settings in .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'Dovecot: .* \[Y/n\]' /tmp/rescue-no.log \
-    && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, .* \[Y/n\]' /tmp/rescue-no.log \
-    && grep -q "The installer's cron jobs: in the crontab of .* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Web server (.*): .* \[y/N\]' /tmp/rescue-no.log \
-    && ok "the list has every line, with what was found of each: ticked, but for the database server (another database is there) and the web server" \
+sed -n '/Rescue mode (--rescue): what is here/,$p' /tmp/rescue-no.log
+if [ -e /etc/dovecot ] || [ -e /usr/local/etc/dovecot ] || [ -e /usr/pkg/etc/dovecot ]; then _dc='Dovecot: .* \[Y/n\]'; else _dc='Dovecot: not installed \[y/N\]'; fi
+grep -q "Maia's folders: [0-9]* found.* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Database server: works, holds 1 other database too \[y/N\]' /tmp/rescue-no.log \
+    && grep -q "Wipe Maia's database: reinstall Maia's schema (maia, .* MB) \[y/N\]" /tmp/rescue-no.log \
+    && grep -q 'Postfix: installed, /[^ ]* \[Y/n\]' /tmp/rescue-no.log && grep -q "$_dc" /tmp/rescue-no.log \
+    && grep -q 'ClamAV: installed, .* \[Y/n\]' /tmp/rescue-no.log && grep -q 'SpamAssassin: installed, [0-9.]*.* \[Y/n\]' /tmp/rescue-no.log \
+    && grep -q "Cron jobs: the installer's, of .* \[Y/n\]" /tmp/rescue-no.log && grep -q 'Web server (.*): .* \[y/N\]' /tmp/rescue-no.log \
+    && ok "the list has every line, with what was found of each: ticked where something is here, but for the database, which works, and the web server" \
     || fail "the list is not as expected"
-grep -q 'drops the database maia' /tmp/rescue-no.log && ! grep -q 'starts the database server here over' /tmp/rescue-no.log \
-    && ok "it said it would drop Maia's database, and leave the server" || fail "it did not say what it would do with Maia's database"
+grep -q "its login works (the account maia, from $conf/maia.conf)" /tmp/rescue-no.log && grep -q "with this version's layout" /tmp/rescue-no.log \
+    && grep -q "Maia's database maia (.* MB) stays" /tmp/rescue-no.log && ! grep -q -e 'drops ' -e 'starts the database server here over' /tmp/rescue-no.log \
+    && ok "it logged in as Maia does, found the database in order, and said that it stays" || fail "it did not say what it found of Maia's database, or would not keep it"
 grep -q -e '- Postfix: moves ' /tmp/rescue-no.log && grep -q 'the mail in its queue, are not touched' /tmp/rescue-no.log \
     && grep -q -e '- ClamAV: moves ' /tmp/rescue-no.log && grep -q -e '- SpamAssassin: moves ' /tmp/rescue-no.log \
     && grep -q "takes the installer's cron jobs out of the crontab of" /tmp/rescue-no.log \
@@ -329,7 +333,7 @@ if printf '\ny\n\n\n\n\n\n\nrescue\nno\n' | MAIA_INSTALL_PLAIN=1 run_installer -
 else
     ok "the installer stopped"
 fi
-grep -q "Maia's database and account alone: .*: with the line above" /tmp/rescue-no2.log \
+grep -q "Wipe Maia's database: .*: with the line above" /tmp/rescue-no2.log \
     && grep -q 'with EVERY database in it' /tmp/rescue-no2.log && grep -q 'other_app' /tmp/rescue-no2.log \
     && grep -q 'Type "erase all databases" to go on' /tmp/rescue-no2.log && grep -q 'nothing changed' /tmp/rescue-no2.log \
     && ok "it named the other database, asked for \"erase all databases\", and said nothing changed" \
@@ -343,7 +347,7 @@ echo "rescue-test certificate" >"$conf/tls/mail.crt"
 echo "rescue-test key" >"$conf/tls/mail.key"
 chmod 600 "$conf/tls/mail.key"
 
-note "3. --rescue, unattended, with a dump, and ClamAV kept as it is"
+note "3. --rescue, unattended, Maia's database wiped, with a dump, and ClamAV kept as it is"
 # (the settings of the mail server and of the scanner's programs: where
 # this system has them, as upgrade/rescue.sh has it)
 case "$(uname -s)" in
@@ -388,7 +392,7 @@ if [ "$sa_mode" = release ]; then
     else
         ok "--rescue stops when SpamAssassin's release cannot be had"
     fi
-    sed -n '/^==> Starting over$/,$p' /tmp/rescue-sa-no.log | grep -i -e spamassassin -e changed
+    sed -n '/^==> Rescue mode$/,$p' /tmp/rescue-sa-no.log | grep -i -e spamassassin -e changed
     grep -q 'Nothing changed: without it' /tmp/rescue-sa-no.log && markers_there && [ "$(backups)" = 0 ] \
         && [ -f "$sa_set/rescue-test.cf" ] && grep -q 'rescue-test marker' "$sa_pm" \
         && ok "and nothing has changed" || fail "it did not say that nothing changed, or something did"
@@ -409,15 +413,15 @@ if command -v apt-mark >/dev/null 2>&1; then
 fi
 pass3=$(newpass)
 tmpl "$pass3"
-if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DUMP=1 MAIA_INSTALL_RESCUE_KEEP=clamav run_installer --rescue \
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_MAIADB=wipe MAIA_INSTALL_RESCUE_DUMP=1 MAIA_INSTALL_RESCUE_KEEP=clamav run_installer --rescue \
         </dev/null >/tmp/rescue-install.log 2>&1; then
     ok "the installer ran to its end"
 else
     fail "the installer stopped with status $?"
 fi
-sed -n '/Starting over (--rescue)/,/Ready for a new install/p' /tmp/rescue-install.log
+sed -n '/Rescue mode (--rescue)/,/Ready for a new install/p' /tmp/rescue-install.log
 # (what it did, without what it found and what it said it would do)
-sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log >/tmp/rescue-install.log.items
+sed -n '/^==> Rescue mode$/,/Ready for a new install/p' /tmp/rescue-install.log >/tmp/rescue-install.log.items
 backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
 ! grep -q 'installed on this host already' /tmp/rescue-install.log \
     && ok "it did not upgrade" || fail "it upgraded"
@@ -494,17 +498,57 @@ rm -f "$queue/rescue-test.marker"
     || fail "the cron jobs were not taken out and set up again (root's crontab had $cron_before of the installer's blocks before)"
 # what --rescue itself says: nothing that could not be moved, and none of
 # the package manager's remarks on what was asked of it
-_said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/rescue-install.log \
+_said=$(sed -n '/^==> Rescue mode$/,/Ready for a new install/p' /tmp/rescue-install.log \
     | grep -e '^mv: ' -e '^cp: ' -e 'does not exist$' -e '^nothing to do' -e '^warning: ' -e '^You should also run ' \
         -e 'remove failed' -e '[Nn]o such file' -e 'missing file' -e 'can be removed' -e 'should manually remove')
 [ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
 installed_check /tmp/rescue-install.log
 
-note "4. the server's root needs a password: --rescue clears the server only with MAIA_INSTALL_RESCUE_DBSERVER=erase"
+note "3b. the server's root needs a password, Maia's own login works: its database is kept"
 echo "# rescue-test marker" >>"$conf/maia.conf"
-sql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('$(newpass)')"
+sql "CREATE TABLE maia.rescue_marker (id INT); INSERT INTO maia.rescue_marker VALUES (1);
+     INSERT INTO maia.maia_viruses (virus_name, count) VALUES ('Rescue-Test', 41)"
+rootpw=$(newpass)
+sql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('$rootpw')"
 sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
+rootsql() { MYSQL_PWD=$rootpw "$client" -u root -N -B -e "$1" 2>/dev/null; }
+unlock_was=$unlock
+[ -z "$held" ] || unlock=1
+new_pass=$(newpass)
+tmpl "$new_pass"
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_KEEP="postfix dovecot clamav spamassassin" run_installer --rescue \
+        </dev/null >/tmp/rescue-kept.log 2>&1; then
+    ok "the installer ran to its end"
+else
+    fail "the installer stopped with status $?"
+    tail -n 40 /tmp/rescue-kept.log
+fi
+unlock=$unlock_was
+sed -n '/^Maia.s .*database here/,/^  /p;/What --rescue does/,/^ok: maia.conf/p' /tmp/rescue-kept.log
+grep -q "root does not log in to it as the installers do" /tmp/rescue-kept.log && grep -q "database here, maia: its login works" /tmp/rescue-kept.log \
+    && ok "it used Maia's own login, as root's does not work" || fail "it did not say that Maia's own login works"
+grep -q -x 'DB_KEPT=yes' installer.tmpl && ! grep -q -x DB_INSTALL installer.tmpl && grep -q "^MAIAPASS=$pass3\$" installer.tmpl \
+    && ok "installer.tmpl has the database, and its login, in place of DB_INSTALL" || { fail "installer.tmpl is not as expected:"; grep -v MAIAPASS installer.tmpl; }
+grep -q "the database has Maia's tables" /tmp/rescue-kept.log && grep -q "$pass3" "$conf/maia.conf" \
+    && ! grep -q 'rescue-test marker' "$conf/maia.conf" \
+    && ok "the new install uses it with the login it had" || fail "the new install does not use the database that was kept"
+[ "$(rootsql 'SELECT COUNT(*) FROM maia.rescue_marker')" = 1 ] && [ "$(rootsql "SELECT count FROM maia.maia_viruses WHERE virus_name = 'Rescue-Test'")" = 41 ] \
+    && [ "$(rootsql 'SELECT id FROM other_app.t')" = 7 ] \
+    && ok "what was in it is there still, and the other database too" || fail "the database that was kept has lost something"
+[ ! -e /var/backups/maia-rescue-database ] && ok "the login that was written down for the install is gone" || fail "/var/backups/maia-rescue-database is still there"
+rootsql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('')"
+[ "$(sql 'SELECT 1')" = 1 ] || fail "root's password could not be taken away again"
+sql "DELETE FROM maia.maia_viruses WHERE virus_name = 'Rescue-Test'; DROP TABLE maia.rescue_marker"
+installed_check /tmp/rescue-kept.log
+
+note "4. neither root's nor Maia's login works: --rescue clears the server only with MAIA_INSTALL_RESCUE_DBSERVER=erase"
+echo "# rescue-test marker" >>"$conf/maia.conf"
+for _u in $(sql "SELECT CONCAT(User, '@', QUOTE(Host)) FROM mysql.user WHERE User = 'maia'"); do
+    sql "ALTER USER $_u IDENTIFIED BY '$(newpass)'"
+done
+sql "ALTER USER root@localhost IDENTIFIED VIA mysql_native_password USING PASSWORD('$(newpass)')"
+sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now, and Maia's login does not work"
 n=$(backups)
 tmpl "$(newpass)"
 if MAIA_INSTALL_UNATTENDED=1 run_installer --rescue </dev/null >/tmp/rescue-refused.log 2>&1; then

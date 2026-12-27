@@ -55,8 +55,9 @@ answered with yes.
                   maintenance jobs
   --cron          set Maia's maintenance jobs up on this host, and do
                   no more (below)
-  --rescue        start over, on a host whose Maia Mailguard is past
-                  upgrading (below)
+  --rescue        rescue mode, for a host whose Maia Mailguard is past
+                  upgrading: files and config are moved aside, and Maia
+                  is installed as if new (below)
   --sa-add-channel=NAME     more rules for SpamAssassin, KAM's for one:
   --sa-remove-channel=NAME  kam (below)
 
@@ -76,27 +77,30 @@ On a host that has Maia it does that and stops. On a new one, Maia is
 installed with the rules. --sa-remove-channel=NAME takes them out again.
 See docs/sa-channels.txt.
 
---rescue is for a host whose Maia Mailguard, or the mail setup around
-it, is past upgrading:
+--rescue, rescue mode, is for a host whose Maia Mailguard, or the mail
+setup around it, is past upgrading:
 
   - it shows what it found, then a list to tick: Maia's folders, the
-    database server, Maia's database alone, Postfix, Dovecot, ClamAV,
-    SpamAssassin, the installer's cron jobs, and the web server. All are
-    ticked as it comes but the web server, and the database server where
-    it holds other databases than Maia's
+    database server, Maia's database, Postfix, Dovecot, ClamAV,
+    SpamAssassin, the installer's cron jobs, and the web server. What is
+    here comes ticked, but for the web server, and for the databases as
+    long as they work
   - nothing changes until the word "rescue" is typed
   - the folders and settings that are ticked move to
     /var/backups/maia-rescue-DATE, and are not deleted; their packages
     are removed, and installed as on a new host, with their own settings
     (downloaded first: if they cannot be, nothing changes)
-  - Maia's database and its account are dropped (a dump first, if asked
-    for); or the whole database server is started over empty, its data
+  - Maia's database, with its users, their settings and the quarantine,
+    is kept, and the new install uses it, unless its line is ticked (a
+    dump first, if asked for). It logs in as Maia does; an administrator's
+    login is asked for only where that and root's do not work
+  - the whole database server, if ticked, is started over empty, its data
     moved aside: with other databases in it, only after a second word
   - never touched: mailboxes, the mail in Postfix's queue, a database on
     another host; ClamAV's signatures and SpamAssassin's rules are kept
   - then the installer asks its questions, as on a new host
 
-See "Starting over" in docs/upgrade.txt.
+See "Rescue mode" in docs/upgrade.txt.
 
 The installers in installers/ take the same options, but for -n.
 HELP

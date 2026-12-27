@@ -141,9 +141,9 @@ On a host that has Maia Mailguard already
 -----------------------------------------
 
 The installer shows which of the five parts it found here, and asks what
-it is here for: to upgrade what is here (upgrade.txt), to start over
-("Starting over" in upgrade.txt, the installer's --rescue), or to leave,
-which changes nothing.
+it is here for: to upgrade what is here (upgrade.txt), whose next screen
+lets each part be corrected; for rescue mode ("Rescue mode" in upgrade.txt,
+the installer's --rescue); or to leave, which changes nothing.
 
   ./install --show-roles
 
@@ -163,6 +163,9 @@ not installed and dialog is.
 
 A password is shown as a star for each character as it is typed, with
 menus and as plain text.
+
+The boxes are as wide as the terminal allows: 74 columns on one of 80, up to
+110 on a wider one.
 
 Without one, on a terminal, the installer says so first, between lines of
 stars (and in colour, unless NO_COLOR is set), names the package that
@@ -237,8 +240,9 @@ ones, but for -n.
   --cron          sets Maia's maintenance jobs up on this host, and does
                   no more: it shows them and asks first, as one host only
                   may run them (cronjob.txt)
-  --rescue        starts over, on a host whose Maia Mailguard is past
-                  upgrading ("Starting over" in upgrade.txt;
+  --rescue        rescue mode, for a host whose Maia Mailguard is past
+                  upgrading: files and config move aside, and Maia is
+                  installed as if new ("Rescue mode" in upgrade.txt;
                   MAIA_INSTALL_RESCUE=1)
 
 Each setting in brackets is the environment variable that does the same.

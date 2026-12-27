@@ -215,8 +215,8 @@ maiad reads. configtest.pl warns of it, and so does the upgrade.
   the system's.
 
 
-Starting over (--rescue)
-------------------------
+Rescue mode (--rescue)
+----------------------
 
 With SpamAssassin's line ticked, --rescue removes the release, moves its
 settings to the backup folder, and installs the release this version of Maia

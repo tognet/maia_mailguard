@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests the FreeBSD installer's --rescue (upgrade/rescue.sh, "Starting over" in
+# Tests the FreeBSD installer's --rescue (upgrade/rescue.sh, "Rescue mode" in
 # docs/upgrade.txt), and its stop where MariaDB is installed. With a MariaDB
 # server from the packages, and another application's database in it:
 #
@@ -80,7 +80,7 @@ refused_for_locks() {
     sed -n '/What --rescue does/,$p' "$_log"
     _named=1
     for _p in "$@"; do sed -n '/^error: unattended: these packages are locked/,$p' "$_log" | grep -q -w -e "$_p" || _named=0; done
-    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$_log" && ! grep -q '^==> Starting over$' "$_log" \
+    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$_log" && ! grep -q '^==> Rescue mode$' "$_log" \
         && ok "it named what is locked ($*), and the line that lets it go on" || fail "it did not name what is locked"
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
@@ -125,7 +125,7 @@ if MAIA_INSTALL_UNATTENDED=1 sh "$installer" --rescue </dev/null >/tmp/rescue-re
 else
     ok "the installer stopped"
 fi
-sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
+sed -n '/Rescue mode (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
 grep -q 'other_app' /tmp/rescue-refused.log && grep -q 'needs MAIA_INSTALL_RESCUE_DBSERVER=erase' /tmp/rescue-refused.log \
     && ok "it listed the databases, and asked for MAIA_INSTALL_RESCUE_DBSERVER=erase" \
     || fail "it did not list the databases, or did not ask for the setting"
@@ -194,7 +194,7 @@ echo "rescue-test marker" >/var/db/clamav/rescue-test.marker
 echo "rescue-test marker" >/var/db/spamassassin/rescue-test.marker
 echo "rescue-test marker" >/var/spool/postfix/rescue-test.marker
 sigs_before=$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)
-if MAIA_INSTALL_UNATTENDED=1 sh "$installer" --rescue </dev/null >/tmp/install-again.log 2>&1; then
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_MAIADB=wipe sh "$installer" --rescue </dev/null >/tmp/install-again.log 2>&1; then
     ok "the installer ran to its end"
 else
     fail "the installer stopped with status $?"
@@ -242,7 +242,7 @@ grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ 
     && ok "ClamAV's signatures (the same files), SpamAssassin's rules and Postfix's queue are kept" \
     || fail "ClamAV's signatures, SpamAssassin's rules or Postfix's queue were not kept"
 rm -f /var/db/clamav/rescue-test.marker /var/db/spamassassin/rescue-test.marker /var/spool/postfix/rescue-test.marker
-_said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/install-again.log \
+_said=$(sed -n '/^==> Rescue mode$/,/Ready for a new install/p' /tmp/install-again.log \
     | grep -e '^mv: ' -e '^cp: ' -e '^warning: ' -e '^pkg: ' -e '[Nn]o such file' -e 'missing file' -e 'can be removed' -e 'should manually remove')
 [ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
@@ -267,6 +267,9 @@ fi
 
 note "5. a server that cannot be used, and that its rc.d script cannot stop"
 pid_file=/var/db/mysql/$(hostname).pid
+for u in $(sql "SELECT CONCAT(User, '@', QUOTE(Host)) FROM mysql.user WHERE User = 'maia'"); do
+    sql "ALTER USER $u IDENTIFIED BY '$(newpass)'"
+done
 sql "ALTER USER 'root'@'localhost' IDENTIFIED BY '$(newpass)'"
 sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
 mv "$pid_file" "$pid_file.elsewhere" && ok "its pid file is not where the rc.d script looks" \
@@ -337,7 +340,7 @@ fi
 
 echo
 if [ "$failures" -gt 0 ]; then
-    echo "$failures check(s) failed starting over with $installer --rescue"
+    echo "$failures check(s) failed in rescue mode with $installer --rescue"
     exit 1
 fi
-echo "all checks passed starting over with $installer --rescue"
+echo "all checks passed in rescue mode with $installer --rescue"

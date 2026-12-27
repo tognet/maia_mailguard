@@ -1049,6 +1049,14 @@ if [ "$sa_mode" != package ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     failures=$((failures + $?))
 fi
 
+# --rescue with the database in PostgreSQL, last of all: it takes this
+# install apart
+if [ "$db_mode" = pgsql ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "--rescue, with Maia's database in PostgreSQL"
+    sh tests/rescue-pgsql-test.sh debian-13
+    failures=$((failures + $?))
+fi
+
 if [ "$failures" -gt 0 ]; then
     note "the system log's last lines"
     journalctl --no-pager -q -n 150 2>/dev/null | cut -c1-260

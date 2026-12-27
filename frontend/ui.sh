@@ -146,9 +146,21 @@ leave() {
     exit 1
 }
 
-# box_height TEXT EXTRA: rows for a box with that text, wrapped at 68
-# columns: no more than the terminal has (24, where it does not say),
-# less the lines around a box
+# box_cols: how wide a box is, as the terminal is now: 74 of 80 columns; on
+# a wider one its width less a margin, up to 110, past which a paragraph is
+# hard to read. (A terminal that does not say is taken for 80.)
+box_cols() {
+    _cols=$(stty size </dev/tty 2>/dev/null) || _cols=
+    _cols=${_cols##* }
+    case "$_cols" in "" | *[!0-9]*) _cols=80 ;; esac
+    [ "$_cols" -ge 46 ] || _cols=80
+    _cols=$((_cols - 6))
+    [ "$_cols" -le 110 ] || _cols=110
+    echo "$_cols"
+}
+# box_height TEXT EXTRA: rows for a box with that text, wrapped at its width
+# less its border and margins: no more than the terminal has (24, where it
+# does not say), less the lines around a box
 box_rows() {
     _rows=$(stty size </dev/tty 2>/dev/null) || _rows=
     _rows=${_rows%% *}
@@ -157,8 +169,8 @@ box_rows() {
     echo $((_rows - 3))
 }
 box_need() {
-    printf '%s\n' "$1" | awk -v extra="$2" '
-        { n += (length($0) == 0) ? 1 : int((length($0) + 67) / 68) }
+    printf '%s\n' "$1" | awk -v extra="$2" -v wide="$(($(box_cols) - 6))" '
+        { n += (length($0) == 0) ? 1 : int((length($0) + wide - 1) / wide) }
         END { print n + extra }'
 }
 box_height() {
@@ -194,7 +206,7 @@ show_text() { printf '%s\n' "$1" | fold -s -w 74 | sed -e 's/[[:space:]]*$//' -e
 # shellcheck disable=SC2046
 ui_note() {
     case "$mode" in
-    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" 74 || true ;;
+    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" "$(box_cols)" || true ;;
     *) say ""; say "$1"; show_text "$2" ;;
     esac
 }
@@ -287,7 +299,7 @@ ui_input() {
     menus)
         _box=--inputbox _stars=
         if [ "${4:-}" = secret ]; then _box=--passwordbox _stars=$stars; fi
-        wt --title "$1" $_stars "$_box" "$2" "$(box_height "$2" 8)" 74 "$3" || return 1
+        wt --title "$1" $_stars "$_box" "$2" "$(box_height "$2" 8)" "$(box_cols)" "$3" || return 1
         ;;
     *)
         say ""
@@ -319,7 +331,7 @@ ui_menu() {
         _count=$(($# / 2))
         [ "$_count" -gt 12 ] && _count=12
         wt --title "$_title" --default-item "$_default" $no_names \
-            --menu "$_text" "$(box_height "$_text" $((7 + _count)))" 74 "$_count" "$@" || return 1
+            --menu "$_text" "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@" || return 1
         ;;
     *)
         say ""
@@ -366,7 +378,7 @@ ui_checklist() {
         _count=$(($# / 3))
         [ "$_count" -gt 14 ] && _count=14
         _got=$(wt --title "$_title" $no_names --checklist "$_text" \
-            "$(box_height "$_text" $((7 + _count)))" 74 "$_count" "$@") || return 1
+            "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@") || return 1
         # (whiptail puts each tag in quotes)
         printf '%s\n' $_got | tr -d '"' | sed '/^$/d'
         ;;
@@ -411,7 +423,7 @@ ui_yesno() {
     menus)
         _opts=$(scroll_if_tall "$2" 7)
         [ "$3" = yes ] || _opts="$_opts $default_no"
-        wt --title "$1" $_opts --yesno "$2" "$(box_height "$2" 7)" 74
+        wt --title "$1" $_opts --yesno "$2" "$(box_height "$2" 7)" "$(box_cols)"
         ;;
     *)
         say ""

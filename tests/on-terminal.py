@@ -4,7 +4,8 @@ its own, 80 columns by 24 rows, as someone at a keyboard would, and types
 ANSWERS (one line each, separated by "|") as the prompts come: each time the
 output ends with "]: ". Prints what the terminal showed; its status is the
 command's. A command still there after two minutes (or the seconds in
-ON_TERMINAL_SECONDS) is stopped.
+ON_TERMINAL_SECONDS) is stopped. ON_TERMINAL_SIZE=40x100: that many rows and
+columns instead.
 
 on-terminal.py keys:KEYS COMMAND types KEYS instead, for what is not asked
 with such a prompt: a box of menus, a password. Each of its parts,
@@ -35,7 +36,8 @@ else:
 pid, fd = pty.fork()
 if pid == 0:
     os.environ["TERM"] = "xterm"
-    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    rows, columns = os.environ.get("ON_TERMINAL_SIZE", "24x80").split("x")
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", int(rows), int(columns), 0, 0))
     os.execvp("sh", ["sh", "-c", sys.argv[2]])
 shown = b""
 pending = b""

@@ -13,7 +13,7 @@ The installer finds Maia installed already and upgrades it instead of
 installing over it. Run from a terminal, it first shows which of Maia's
 parts it found here (the mail server, the scanner, the web interface, the
 database, the maintenance jobs) and asks what it is here for: to upgrade
-what is here, to start over, or to leave, which changes nothing (see
+what is here, for rescue mode, or to leave, which changes nothing (see
 installer-questions.txt; ./install --show-roles shows that list by
 itself). It goes no further than the upgrade: the questions of
 an install are not asked, and only what this version needs that is missing
@@ -712,43 +712,54 @@ Without these lines the upgrade stops having changed nothing. The other
 lines of installer.tmpl are not needed for an upgrade.
 
 
-Starting over
--------------
+Rescue mode
+-----------
 
 For a host whose Maia Mailguard, or the mail setup around it, is past
 upgrading, or where an install stopped half way (which the installer
-otherwise finds and upgrades), run the installer with --rescue:
+otherwise finds and upgrades): files and configuration are moved aside, and
+Maia is installed as if new. Run the installer with --rescue:
 
   ./install --rescue        (or an installer by itself:
                              bash installers/debian-12.sh --rescue)
 
-It is for a site that does not need what Maia has kept here, such as its
-quarantine, its users and their settings. It is not one of the installer's
-questions: it comes before them, by this option alone (or from the first
-screen on a host that has Maia Mailguard, "Start over").
+or choose "Rescue mode" on the installer's first screen, on a host that has
+Maia Mailguard. Maia's database stays, with its users, their settings and
+the quarantine, unless its line of the list is ticked.
 
 It shows what is here first: Maia's folders, the database server on this
-host with every database in it and its size, and what there is of Postfix,
-Dovecot, ClamAV, SpamAssassin, the installer's cron jobs and the web
-server. Then it shows a list to tick, with menus a box of lines to tick
-with the space bar, as plain text a yes or no for each line:
+host with every database in it and its size, whether Maia's own login to its
+database works and the database is in order, and what there is of Postfix,
+Dovecot, ClamAV, SpamAssassin, the installer's cron jobs and the web server.
+Then it shows a list to tick, with menus a box of lines to tick with the
+space bar, as plain text a yes or no for each line:
 
-  [x] Maia's folders
-  [x] The database server
-  [x]    Maia's database and account alone
-  [x] Postfix
-  [x] Dovecot
-  [x] ClamAV
-  [x] SpamAssassin
-  [x] The installer's cron jobs
-  [ ] Web server (Apache)
+  [x] Maia's folders: 4 found, maiad runs
+  [ ] Database server: works, holds Maia's database alone
+  [ ]    Wipe Maia's database: reinstall Maia's schema (maia, 12.3 MB)
+  [x] Postfix: installed, /etc/postfix
+  [ ] Dovecot: not installed
+  [x] ClamAV: installed, /etc/clamav
+  [x] SpamAssassin: installed, 4.0.3, patched, /etc/spamassassin
+  [x] Cron jobs: the installer's, of maia, root
+  [ ] Web server (Apache): installed, /etc/apache2
 
-Every line is there whether anything of it was found or not, with what was
-found beside it: a host in trouble may have lost a package, or its
-settings. All are ticked as the list comes but the web server's, and the
-database server's where it holds other databases than Maia's. Nothing
-changes until the list is answered, what --rescue is going to do has been
-shown, and "rescue" is typed (not y). Then, for what is ticked:
+Every line is there whether anything of it was found or not. A line comes
+ticked where a package or settings of it are here (a host in trouble may
+have lost one of the two), but for three of them:
+
+- the database server's comes ticked only when the server cannot be used: it
+  does not start, its packages are in the way of what the installer
+  installs, or no login to it works;
+- "Wipe Maia's database" comes ticked only when the database is there and
+  not in order: tables are missing, or no upgrade to this version's layout
+  is possible, or Maia's login to it does not work;
+- the web server's never comes ticked.
+
+Nothing changes until the list is answered, what --rescue is going to do has
+been shown, and "rescue" is typed (not y). At its end it stops until Enter is
+pressed, so that what it said can be read before the new install's questions
+clear the screen. For what is ticked:
 
 - Maia's folders: its configuration, scripts, templates and web interface
   move to /var/backups/maia-rescue-DATE, with a README.txt that says what
@@ -759,18 +770,35 @@ shown, and "rescue" is typed (not y). Then, for what is ticked:
   without it.
 - The database server on this host is started over, empty: stopped
   whatever it takes, its data folder renamed beside itself with every
-  database in it, and started once to see that it does (below). It is
-  ticked as the list comes when it holds Maia's database alone, or cannot
-  be used as it is. With other databases in it, it is not; ticked all the
-  same, --rescue names them and asks for a second word, "erase all
-  databases".
-- Maia's database and its account alone are dropped from that server, when
-  root can log in to it as the installers do: without a password, through
-  the Unix socket or with root's /root/.my.cnf, or with installer.tmpl's
-  ROOTPASS (which the OpenBSD and NetBSD installers use). The other
-  databases there stay, and so does the server. With the server's own line
-  ticked, this one goes with it. A dump of Maia's database to the backup
-  folder is offered first; the default is no.
+  database in it, and started once to see that it does (below). With other
+  databases than Maia's in it, --rescue names them and asks for a second
+  word, "erase all databases".
+- Maia's database is wiped. With the login of the server's root it is
+  dropped with its account, and the new install makes both again; the other
+  databases there stay, and so does the server. With Maia's own login alone,
+  or in PostgreSQL, Maia's tables are dropped, and SpamAssassin's among
+  them; the database and its account stay, and the new install loads its
+  tables into it. A dump of it to the backup folder is offered first; the
+  default is no. With the server's own line ticked, this one goes with it.
+  Left unticked, the database is kept: the new install uses it with the
+  login it has, and does not ask for one. One with an earlier version's
+  layout is dumped to the backup folder and upgraded to this version's.
+
+How it logs in to the database, in this order:
+
+- as Maia does, with the login in maia.conf, else in the web interface's
+  config.php. With that, nobody else's login is needed;
+- as the server's root, the way the installers do: without a password,
+  through the Unix socket or with root's /root/.my.cnf, or with
+  installer.tmpl's ROOTPASS (which the OpenBSD and NetBSD installers use);
+- where neither works and the server runs, it asks for an administrator's
+  account and password. Enter alone goes on without one: the server can then
+  only be started over, empty. The password is not kept. Where Maia's
+  database has to be made with that login, --rescue makes it, empty, and its
+  account, for the new install.
+
+The rest of what is ticked:
+
 - Postfix, Dovecot, ClamAV and SpamAssassin, each: its service is stopped,
   its settings move to the backup folder (/etc/postfix, /etc/dovecot,
   /etc/clamav, /etc/spamassassin, or where this system has them), and its
@@ -792,7 +820,7 @@ shown, and "rescue" is typed (not y). Then, for what is ticked:
   apache2-enabled.txt has what was enabled.
 
 What --rescue never touches: mailboxes, the mail in Postfix's queue, a
-database on another host, and a PostgreSQL database. ClamAV's signatures
+database on another host, and a PostgreSQL server. ClamAV's signatures
 and SpamAssassin's rules are kept: their folders are renamed out of the
 way of the packages' removal (/var/lib/clamav.maia-rescue, say), and back
 when the packages are installed. So are Apache's logs on Debian and
@@ -858,15 +886,19 @@ of the host's own afterwards ("An existing mail setup" in
 mail-routing.txt), which the installer would ask to keep: --rescue notes
 their checksum beside them (dovecot.conf.maia-rescue).
 
-Then the installer asks its questions, as on a new host. For Maia's
-database to be made again on this host, answer y to "install a local maia
-db server?".
+Then the installer asks its questions, as on a new host. With everything on
+this host, a database that was kept, or left empty, is used with its login,
+and nothing is asked of it. Until an install has used it, that login is in
+/var/backups/maia-rescue-database, which root alone can read; an install
+that was left can be run again later without --rescue, and finds it there.
+Mail in the quarantine that was encrypted ($key_file) needs its key set
+again in the new configuration: --rescue says so where one was set.
 
 The database server cannot be used as it is, and its line comes ticked,
 when:
 
-- it does not start, or root cannot log in to it without a password (with
-  the password in /root/.my.cnf, it can, and only Maia's database goes);
+- it does not start, or it runs and no login to it works: not Maia's, not
+  root's, and none was given when --rescue asked;
 - its data folder is here but no server is installed;
 - on FreeBSD, a MariaDB, Percona or other MySQL client is installed: Maia's
   Perl driver from the packages (p5-DBD-mysql) is built against MySQL 8.4's
@@ -876,9 +908,9 @@ when:
   which apt-get cannot install beside them.
 
 On a host with such packages the installer stops before it changes
-anything, without --rescue too (on Debian and Ubuntu once "install a local
-maia db server?" is answered y, or installer.tmpl has DB_INSTALL), and says
-what pkg or apt-get would remove.
+anything, without --rescue too (on Debian and Ubuntu when the database is to
+be made on this host: DB_INSTALL in installer.tmpl), and says what pkg or
+apt-get would remove.
 
 Its data folder (/var/lib/mysql on Linux, /var/db/mysql on FreeBSD,
 /var/mysql on OpenBSD, /var/db/mariadb on NetBSD) is renamed beside
@@ -907,7 +939,7 @@ folder is the server's own account's (mysql, _mysql on OpenBSD, mariadb on
 NetBSD), mode 750, whatever the old one was.
 
 The data folder is the one the server's service starts it with: the
-server's own answer when root logs in; else on FreeBSD and NetBSD the
+server's own answer when its root logs in; else on FreeBSD and NetBSD the
 rc.d script's (rc.conf's mysql_dbdir or mariadb_datadir, or its default),
 which it gives on the command line whatever the option files say; else the
 option files' datadir, or the system's default. To see what the server
@@ -949,13 +981,16 @@ Unattended, --rescue or MAIA_INSTALL_RESCUE=1 stands for the list as it
 comes and for typing "rescue". The database server is started over only
 where it cannot be used as it is, and only with
 MAIA_INSTALL_RESCUE_DBSERVER=erase (without it, that case stops having
-changed nothing); where it can be used, Maia's database alone is dropped.
-MAIA_INSTALL_RESCUE_DUMP=1 asks for the dump, MAIA_INSTALL_RESCUE_APACHE=1
-ticks the web server's line, and MAIA_INSTALL_RESCUE_KEEP names the lines
+changed nothing). Where it can be used, Maia's database is kept as long as
+it is in order: with DB_INSTALL in installer.tmpl, --rescue puts the
+database and its login there in place of that, with DB_KEPT=yes.
+MAIA_INSTALL_RESCUE_MAIADB=wipe wipes it instead, for the install to make it
+again. MAIA_INSTALL_RESCUE_DUMP=1 asks for the dump,
+MAIA_INSTALL_RESCUE_APACHE=1 ticks the web server's line, and MAIA_INSTALL_RESCUE_KEEP names the lines
 to leave alone, as the list has them: maia, dbserver, maiadb, postfix,
 dovecot, clamav, spamassassin, cron (MAIA_INSTALL_RESCUE_KEEP="postfix
-dovecot"). installer.tmpl has an install's lines, with DB_INSTALL for the
-database to be made again here.
+dovecot"). installer.tmpl has an install's lines, with DB_INSTALL for a
+database on this host.
 
 A Linux install laid out as before 1.05 is not cleared: --rescue stops, and
 sh upgrade/maia-upgrade.sh --find shows where its files are.

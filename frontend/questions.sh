@@ -111,7 +111,52 @@ new:*" scan "* | new:*" cron "*) [ "$db_local" = 1 ] || load_tables=1 ;;
 esac
 case " $parts " in *" web "*) has_web=1 ;; *) has_web=0 ;; esac
 
+# The database that rescue mode kept on this host, or left empty there, for
+# this install (upgrade/rescue-db.sh): used with the login it has, and
+# nothing is asked. It is written down for root alone, until an install has
+# used it; from then on, installer.tmpl has it.
+db_kept=
+if [ "$db_local" = 1 ]; then
+    for _k in "${MAIA_RESCUE_RECORD:-/var/backups/maia-rescue-database}" installer.tmpl; do
+        [ -f "$_k" ] || continue
+        if [ "$_k" = installer.tmpl ]; then grep -q '^DB_KEPT=yes' "$_k" || continue; fi
+        kept_of() { sed -n "s/^$1=//p" "$_k" | head -n 1; }
+        # (does it work still?)
+        _kc=$(mktemp /tmp/maia-kept.XXXXXX) || break
+        KT=$(kept_of DBTYPE) KH=$(kept_of DBSERVER) KP=$(kept_of DBPORT) KN=$(kept_of DBNAME) KU=$(kept_of DBUSER) KW=$(kept_of MAIAPASS) \
+            perl -e '
+                my $pg = $ENV{KT} eq "pgsql";
+                my %c = (dsn => "DBI:" . ($pg ? "Pg:dbname" : "mysql:database") . "=$ENV{KN};host=$ENV{KH}" . ($ENV{KP} ne "" ? ";port=$ENV{KP}" : ""),
+                         username => $ENV{KU}, password => $ENV{KW});
+                for (sort keys %c) { (my $v = $c{$_}) =~ s/([\\\x27])/\\$1/g; print "\$$_ = \x27$v\x27;\n" }
+                print "1;\n"' >"$_kc" 2>/dev/null
+        _ke=$(db_try "$_kc")
+        _ks=$?
+        rm -f "$_kc"
+        # (without Perl, or its database modules, which the install brings, it
+        # is not known: rescue mode has just seen it work)
+        command -v perl >/dev/null 2>&1 || _ks=0
+        case "$_ks:$_ke" in 0:* | *"Can't locate"* | *install_driver*) ;; *) continue ;; esac
+        db_kept=kept
+        if grep -q -e '^STATE=empty' -e '^DB_LOAD_TABLES=yes' "$_k"; then db_kept=empty; load_tables=1; fi
+        db_local=0
+        dbserver=$(kept_of DBSERVER); dbtype=$(kept_of DBTYPE); dbport=$(kept_of DBPORT)
+        dbname=$(kept_of DBNAME); dbuser=$(kept_of DBUSER); dbpass=$(kept_of MAIAPASS)
+        _w=
+        for _p in $parts; do [ "$_p" = database ] || _w="$_w $_p"; done
+        parts=${_w# }
+        break
+    done
+fi
+
 # The database
+if [ "$db_kept" = kept ]; then
+    ui_note "The database" "Maia's database is still on this host, as rescue mode left it: $dbname, with its users, their settings and the quarantine. This install uses it, with the login it has (the account $dbuser).
+
+For a new and empty one, leave the installer here, run it again with --rescue, and tick \"Wipe Maia's database\"." || leave
+elif [ "$db_kept" = empty ]; then
+    ui_note "The database" "Rescue mode left an empty database for this install on this host: $dbname. Maia's tables are loaded into it, with the login it has (the account $dbuser)." || leave
+else
 dbtype=mysql
 dbport=
 if [ "$db_local" = 1 ]; then
@@ -146,6 +191,7 @@ while :; do
     [ "$dbpass" = "$_again" ] && break
     ui_note "That answer cannot be used" "The two passwords differ."
 done
+fi
 
 # This host's names
 _fqdn=$(hostname -f 2>/dev/null) || _fqdn=
@@ -182,7 +228,7 @@ mail_setup=
 case " $parts " in *" mx "*) _has_mx=1 ;; *) _has_mx=0 ;; esac
 if [ "$_has_mx" = 1 ]; then
 maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
-if [ "$db_local" = 1 ]; then _delivery=local; else _delivery=server; fi
+if [ "$db_local" = 1 ] || [ -n "$db_kept" ]; then _delivery=local; else _delivery=server; fi
 while :; do
     delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered? Mailboxes on this host are read with IMAP or POP3, and send through port 587." "$_delivery" \
         local "To mailboxes on this host, for its system accounts" \
@@ -190,7 +236,7 @@ while :; do
         none "Leave that to me: Postfix's routing stays as it is") || leave
     # mailboxes here, with the database elsewhere: the transport, local:, is
     # kept in the database, for every Maia host that uses it
-    if [ "$delivery" = local ] && [ "$db_local" = 0 ]; then
+    if [ "$delivery" = local ] && [ "$db_local" = 0 ] && [ -z "$db_kept" ]; then
         ui_yesno "Mailboxes on this host, with the database elsewhere" "Maia's database is on another server, and the domain's transport, local:, is kept there: every Maia host that uses this database then delivers $maildomain to mailboxes of its own.
 
 Mailboxes on this host all the same?" no
@@ -291,6 +337,10 @@ part_words() {
 case "$dbtype" in pgsql) _kind=PostgreSQL ;; *) _kind="MariaDB or MySQL" ;; esac
 if [ "$db_local" = 1 ]; then
     _dbline="made on this host: database $dbname, account $dbuser"
+elif [ "$db_kept" = kept ]; then
+    _dbline="the one on this host, kept as it is: $dbname ($_kind), account $dbuser"
+elif [ "$db_kept" = empty ]; then
+    _dbline="the empty one on this host: $dbname ($_kind), account $dbuser; Maia's tables are loaded"
 else
     _dbline="$dbname on $dbserver${dbport:+, port $dbport} ($_kind), account $dbuser"
     [ "$load_tables" = 1 ] && _dbline="$_dbline; Maia's tables are loaded if it is empty"
@@ -375,7 +425,8 @@ fi
         echo "DBSERVER=$dbserver"
         echo "DBUSER=$dbuser"
         echo "DBNAME=$dbname"
-        echo "MAIAPASS=$dbpass"
+        # (not echo, which reads a backslash in some shells)
+        printf 'MAIAPASS=%s\n' "$dbpass"
         echo "WEBSRV=$websrv"
         echo "DBTYPE=$dbtype"
         [ -n "$dbport" ] && echo "DBPORT=$dbport"
@@ -387,6 +438,7 @@ fi
         [ -n "$sa" ] && echo "SPAMASSASSIN=$sa"
         echo "PARTS=$parts"
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
+        [ -n "$db_kept" ] && echo "DB_KEPT=yes"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"
         :
     } >installer.tmpl.new
