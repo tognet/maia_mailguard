@@ -418,7 +418,10 @@ database.
   MAIA_INSTALL_UNATTENDED=1 sh installers/netbsd.sh </dev/null
 
 A step that needs attention stops the install, where it would wait for
-Enter otherwise.
+Enter otherwise. Run again, it starts the one that did not finish again (see
+"An install that did not finish" in upgrade.txt). At its end it looks over
+what it installed (./install --check, check.txt), and its exit status is 1
+when something does not work.
 
 
 Afterwards

@@ -149,7 +149,11 @@ What is different
 - No question is asked, and no summary waits for its yes.
 - Where the interactive install reports a problem and waits for Enter
   before going on, the unattended install stops with a non-zero exit
-  status.
+  status. Run again, it says that the last one did not finish, and starts it
+  again (see "An install that did not finish" in upgrade.txt).
+- At its end it looks over what it installed (./install --check, check.txt).
+  When something does not work, it says what, last of all, and the exit
+  status is 1. A status of 0 means that no problem was found.
 - The output has no colours (see below).
 
 Without MAIA_INSTALL_UNATTENDED=1 the installers behave as before.
