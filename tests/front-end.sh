@@ -549,7 +549,7 @@ if command -v perl >/dev/null 2>&1; then
 use strict; use IO::Socket::INET; use POSIX ();
 my ($dir) = @ARGV; my @s; my %port;
 my @now = split(/ /, scalar(localtime(time() - 86400 * 9)) =~ s/  +/ /gr);
-for my $n (qw(mail mute clamd web)) {
+for my $n (qw(mail mute clamd quiet web)) {
     my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5, ReuseAddr => 1) or die "$!";
     $port{$n} = $s->sockport; push @s, [ $n, $s ];
 }
@@ -562,6 +562,7 @@ for my $x (@s) {
         if ($x->[0] eq 'mail') { print $c "220 mx ESMTP\r\n"; <$c> }
         elsif ($x->[0] eq 'mute') { sleep 60 }
         elsif ($x->[0] eq 'clamd') { <$c>; print $c "ClamAV 1.4.3/27800/@now\n" }
+        elsif ($x->[0] eq 'quiet') { <$c>; print $c "COMMAND UNAVAILABLE\n" }
         else {
             my $ask = <$c>; while (my $l = <$c>) { last if $l =~ /^\r?$/ }
             my ($path) = $ask =~ /^GET (\S+)/;
@@ -591,7 +592,8 @@ PL
     sed "s/PORT/$(port clamd)/" "$work/maiad.conf" >"$work/maiad1.conf"; sed "s/PORT/$closed/" "$work/maiad.conf" >"$work/maiad2.conf"
     ck clamd "$work/maiad1.conf" | grep -q '^warn clamd (ClamAV 1.4.3, at .*) has signatures of 9 days ago (27800)' \
         && ck clamd "$work/maiad2.conf" | grep -q '^warn maiad cannot reach clamd at .*: nothing listens there: it does not run\. Every message is scanned by the backup' \
-        && ok "check.pl: clamd's old signatures, and a clamd that does not run" || { fail "check.pl clamd:"; ck clamd "$work/maiad1.conf"; ck clamd "$work/maiad2.conf"; }
+        && sed "s/PORT/$(port quiet)/" "$work/maiad.conf" >"$work/maiad3.conf" && ck clamd "$work/maiad3.conf" | grep -q -v 'cannot reach' \
+        && ok "check.pl: clamd's old signatures, one that does not say its version, and one that does not run" || { fail "check.pl clamd:"; ck clamd "$work/maiad1.conf"; ck clamd "$work/maiad2.conf"; }
     if perl -MHTTP::Tiny -e 1 2>/dev/null; then
         w=http://127.0.0.1:$(port web)
         ck web "http://127.0.0.1:$closed/maia/login.php" "$w/maia/login.php" >"$work/out"
