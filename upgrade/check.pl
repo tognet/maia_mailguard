@@ -62,8 +62,10 @@ sub greet {
     $class = 'IO::Socket::INET6' if $host =~ /:/ && eval { require IO::Socket::INET6; 1 };
     my $s = $class->new(PeerAddr => $host, PeerPort => $port, Proto => 'tcp', Timeout => 10);
     if (!$s) {
+        # (NetBSD says "Invalid argument" of a port that nothing listens on,
+        # when IO::Socket asks a second time what became of its connection)
         my $why = $!;
-        print $why =~ /refused/i ? "nothing listens there" : "it cannot be reached: $why", "\n";
+        print $why =~ /refused|invalid argument/i ? "nothing listens there" : "it cannot be reached: $why", "\n";
         return 1;
     }
     my $greeting;
@@ -338,7 +340,7 @@ sub clamd {
         if (!$s) {
             my $why = "$!";
             $why = "there is no such socket: it does not run, or has another one" if $why =~ /no such file/i;
-            $why = "nothing listens there: it does not run" if $why =~ /refused/i;
+            $why = "nothing listens there: it does not run" if $why =~ /refused|invalid argument/i;
             $why = "maiad's account may not use the socket: it is another group's" if $why =~ /permission/i;
             print $w "fail $why\n";
         } else {

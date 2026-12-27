@@ -454,9 +454,11 @@ if [ "$has_web" = 1 ] && php_cli; then
 elif [ "$has_web" = 1 ]; then
     ck_note "config.php's login is not tried: PHP's command line is not installed here"
 fi
-if [ "$(sort -u "$tmp/ck-where" | wc -l)" -gt 1 ]; then
-    sort -u "$tmp/ck-where" >"$tmp/ck-where2"
-    ck_warn "the configuration files name different databases: $(ck_names "$tmp/ck-where2")" "all of a Maia Mailguard uses one: two names for the same server are all right"
+sort -u "$tmp/ck-where" >"$tmp/ck-where2"
+if [ "$(sed 's/ on .*//' "$tmp/ck-where2" | sort -u | wc -l)" -gt 1 ]; then
+    ck_warn "the configuration files name different databases: $(ck_names "$tmp/ck-where2")" "all of a Maia Mailguard uses one: correct the file that names another"
+elif [ "$(ck_count "$tmp/ck-where2")" -gt 1 ]; then
+    ck_note "the configuration files name the database's server differently: $(ck_names "$tmp/ck-where2"). That is all right where it is the same one"
 fi
 if [ "$db_works" = 1 ]; then
     behind "Reading the database's layout" perl "$scripts_src/maiadbtool.pl" --check-layout >"$tmp/layout" 2>&1
@@ -570,7 +572,8 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
         _crond=
         for _s in cron crond cronie; do systemctl -q is-active "$_s" 2>/dev/null && _crond=$_s; done
     else
-        _crond=$(pgrep -x cron 2>/dev/null | head -n 1)
+        _crond=$(cat /var/run/cron.pid 2>/dev/null)
+        if [ -z "$_crond" ] || ! kill -0 "$_crond" 2>/dev/null; then _crond=$(pgrep -x cron 2>/dev/null | head -n 1); fi
         [ -n "$_crond" ] || _crond=$(pgrep -x crond 2>/dev/null | head -n 1)
     fi
     [ "$ck_cron" = 0 ] || job_files >"$tmp/job-files"
