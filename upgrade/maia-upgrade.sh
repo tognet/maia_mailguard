@@ -417,8 +417,19 @@ make_backup() {
 # be done (a full disk, say), nothing is put in FILE's place, and the upgrade
 # stops: rollback.sh could not put FILE back. (A part of a copy goes: rollback.sh
 # would take it for the whole.)
+# is_new PATH: this upgrade put it there itself, or a folder that it is in
+# (new.txt), and rollback.sh removes it
+is_new() {
+    _n=$1
+    while [ -n "$_n" ] && [ "$_n" != / ]; do
+        grep -q -x -F -e "$_n" "$backup/new.txt" 2>/dev/null && return 0
+        _n=${_n%/*}
+    done
+    return 1
+}
 keep_copy() {
     make_backup
+    is_new "$1" && return 0
     # (a file that was changed in this run already: the first copy is the one)
     if [ -e "$backup/files$1" ] || [ -L "$backup/files$1" ]; then return 0; fi
     if mkdir -p "$backup/files$(dirname "$1")" && cp -Pp "$1" "$backup/files$1" \
