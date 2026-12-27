@@ -163,6 +163,9 @@ cron_runs() {
     # (a folder that is gone, where pkg removed the package, by its name)
     _dir=$(real_dir "$1") || _dir=$1
     job_files >"$tmp/job-files"
+    # (a script of the site's own that is kept there too does none of Maia's
+    # work: upgrade/own-files.sh)
+    own_ours scripts >"$tmp/cron-ours"
     while IFS='|' read -r _where _f; do
         awk '!/^[ \t]*#/ { n = split($0, w, /[ \t;|&<>"\047=()]+/); for (i = 1; i <= n; i++) if (w[i] ~ /^\//) print w[i] }' \
             "$_f" 2>/dev/null >"$tmp/cron-words"
@@ -170,6 +173,7 @@ cron_runs() {
             # a program in the folder, or the folder itself (cd DIR && ...)
             if [ "$(real_dir "$(dirname "$_w")")" = "$_dir" ] || [ "$(real_dir "$_w")" = "$_dir" ] \
                     || [ "$(dirname "$_w")" = "$_dir" ] || [ "$_w" = "$_dir" ]; then
+                if [ -f "$_w" ] && ! grep -q -x -F -e "$(basename "$_w")" "$tmp/cron-ours"; then continue; fi
                 echo "$_where"
                 return 0
             fi
