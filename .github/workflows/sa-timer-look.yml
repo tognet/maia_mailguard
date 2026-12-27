@@ -1,0 +1,15 @@
+name: sa-timer-look
+on:
+  push:
+    branches: [sa-timer-look]
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          for i in rockylinux/rockylinux:10 rockylinux/rockylinux:9 fedora:45 archlinux:latest debian:13 ubuntu:24.04; do
+            echo "=================== $i"
+            docker run --rm -v "$PWD/tests/look:/look:ro" "$i" sh /look/sa-timer.sh || true
+          done
