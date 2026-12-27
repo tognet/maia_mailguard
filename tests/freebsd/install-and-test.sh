@@ -930,8 +930,9 @@ else
 fi
 
 # ./install --check (tests/check-and-test.sh): on this whole host, and then
-# with one thing after another broken; after an upgrade, which keeps what the
-# site had, that it finds no problem
+# with one thing after another broken, and with three messages sent through
+# it; after an upgrade, which keeps what the site had, that it finds no
+# problem
 if [ "$no_web" != 1 ]; then
     note "./install --check"
     set --
@@ -942,6 +943,8 @@ if [ "$no_web" != 1 ]; then
         sh tests/check-and-test.sh whole "$@"
         failures=$((failures + $?))
         sh tests/check-and-test.sh broken "$@"
+        failures=$((failures + $?))
+        sh tests/check-and-test.sh mail "$recipient"
         failures=$((failures + $?))
     fi
 fi
