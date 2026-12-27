@@ -61,6 +61,13 @@ https_go() {
     journalctl --no-pager -q -o cat -u httpd -n 12 2>/dev/null | grep -e 'AH[0-9]' -e '[Ee]rror' | tail -n 3
     return 1
     ;;
+  freebsd | netbsd)
+    # (it was started a moment ago, and its rc.d script knows it by this file:
+    # without it, a second one is started beside the first, and fails)
+    _w=0
+    until [ -s /var/run/httpd.pid ] || [ "$_w" -ge 15 ]; do sleep 1; _w=$((_w + 1)); done
+    $https_again
+    ;;
   *) $https_again ;;
   esac
 }
