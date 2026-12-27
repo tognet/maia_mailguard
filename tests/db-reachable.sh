@@ -43,4 +43,22 @@ run_check "DBI:mysql:maia:127.0.0.1:1" 'DBSERVER=localhost\nDB_INSTALL\n'
 [ "$status" = 0 ] && [ ! -s out ] && ok "with DB_INSTALL, nothing is checked here" \
     || fail "with DB_INSTALL, it checked: $(cat out)"
 
+# with questions, the details are asked for again, each checked: another kind of
+# server, its port, and a password with quotes in it reach installer.tmpl and
+# maia.conf
+ln -s "$(dirname "$(dirname "$(dirname "$lib")")")/linux" linux
+printf '$dsn = "DBI:mysql:maia:127.0.0.1:1";\n$username = "maia";\n$password = "secret";\n1;\n' >maia.conf
+printf 'HOST=mx\nFQDN=mx.example.com\nDOMAIN=example.com\nDBSERVER=127.0.0.1\nDBUSER=maia\nDBNAME=maia\nMAIAPASS=secret\nWEBSRV=mx.example.com\n' >installer.tmpl
+chmod 600 installer.tmpl
+printf '%s\n' e 'db host' 127.0.0.2 oracle pgsql 0x1 6543 '' "o'k" maia_app "it's\\new" s \
+    | (OS=linux MAIA_INSTALL_UNATTENDED=0; PATH=$(pwd)/linux/scripts:$PATH; export PATH; . "$lib"; db_reachable) >out 2>&1
+want="DBSERVER=127.0.0.2 DBTYPE=pgsql DBPORT=6543 DBNAME=maia DBUSER=maia_app"
+got=$(for k in DBSERVER DBTYPE DBPORT DBNAME DBUSER; do grep "^$k=" installer.tmpl; done | tr '\n' ' ' | sed 's/ $//')
+[ "$got" = "$want" ] && grep -q -x -F "MAIAPASS=it's\\new" installer.tmpl \
+    && ok "the details given again are in installer.tmpl, those that cannot be used asked for once more" \
+    || { fail "the details given again are not in installer.tmpl: $got"; sed 's/^/    /' out; }
+[ "$(perl -e 'do "./maia.conf"; print "$dsn $username $password"')" = "DBI:Pg:dbname=maia;host=127.0.0.2;port=6543 maia_app it's\\new" ] \
+    && ok "and in maia.conf" || { fail "maia.conf does not have them:"; grep '^\$\(dsn\|username\|password\)' maia.conf; }
+case "$(ls -l installer.tmpl)" in -rw-------*) ok "installer.tmpl stays its owner's alone" ;; *) fail "installer.tmpl: $(ls -l installer.tmpl)" ;; esac
+
 exit $failed

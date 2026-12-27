@@ -54,7 +54,7 @@ wait_until() {
     done
     return 1
 }
-sql() { mariadb --batch --skip-column-names maia; }
+sql() { mariadb --batch --skip-column-names "$dbname"; }
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f installers/openbsd.sh ] || { echo "run this from the top of the source tree" >&2; exit 2; }
@@ -67,11 +67,19 @@ release=$(uname -r)
 host=mx
 domain=maia.test
 fqdn=$host.$domain
-password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+# (names of its own, and a password with every character that means something
+# to a shell, to SQL, or to Perl's, PHP's and Postfix's files)
+dbname=maia_mail
+dbuser=maia_app
+password="te'st\"=\\\$#&%-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 
 if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
 note "OpenBSD $release: the install that is here"
-password=
+    # (the database and its login, as this host's maia.conf has them)
+    eval "$(perl -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my @v = (dbname => $dsn =~ /^DBI:\w+:(?:.*?(?:database|dbname)=)?([^:;]+)/i ? $1 : "", dbuser => $username, password => $password);
+        while (my ($n, $v) = splice(@v, 0, 2)) { $v =~ s/\x27/\x27\\\x27\x27/g; print "$n=\x27$v\x27\n" }' /etc/maia/maia.conf)"
 else
 note "OpenBSD $release: installers/openbsd.sh, unattended"
 cat >installer.tmpl <<TMPL
@@ -79,8 +87,8 @@ HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
 DBSERVER=localhost
-DBUSER=maia
-DBNAME=maia
+DBUSER=$dbuser
+DBNAME=$dbname
 MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
@@ -108,12 +116,10 @@ done
 id _maia && ok "the _maia account is there" || fail "there is no _maia account"
 tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
 if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-if [ -z "$password" ]; then
-    :
-elif echo "SELECT 1;" | mariadb --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
-    ok "the maia account can log in to the database with its password"
+if echo "SELECT 1;" | mariadb --batch --skip-column-names -u "$dbuser" -p"$password" "$dbname" >/dev/null 2>&1; then
+    ok "the account $dbuser can log in to the database $dbname with its password"
 else
-    fail "the maia account cannot log in to the database"
+    fail "the account $dbuser cannot log in to the database $dbname"
 fi
 if grep -q '^sendmail[[:space:]]*/usr/local/sbin/sendmail' /etc/mailer.conf; then
     ok "/etc/mailer.conf points at Postfix's sendmail"
