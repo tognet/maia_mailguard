@@ -443,7 +443,9 @@ if [ "$has_web" = 1 ] && php_cli; then
             echo "ok $argv[1]: $w, and its login works\n";
         } catch (Throwable $e) {
             echo "bad $argv[1]: $w: it cannot be used: ", preg_replace("/\s+/", " ", $e->getMessage()), "\n";
-            echo "do the web interface needs it: see that the server runs, and that \$maia_sql_dsn, \$maia_dbuser and \$maia_dbuser_pass there are right\n";
+            echo strpos($e->getMessage(), "could not find driver") !== false
+                ? "do PHP does not load its PDO driver for this database (php -m lists what it loads): the web interface stops at the next start of PHP, if it works now. ./install sets it up\n"
+                : "do the web interface needs it: see that the server runs, and that \$maia_sql_dsn, \$maia_dbuser and \$maia_dbuser_pass there are right\n";
         }' "$web_dir/config.php" >"$tmp/ck" 2>/dev/null
     sed -n 's/^where //p' "$tmp/ck" >>"$tmp/ck-where"
     ck_lines "$tmp/ck"
