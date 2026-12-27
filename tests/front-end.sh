@@ -453,7 +453,7 @@ sh ./install --help >"$work/help" 2>&1
 status=$?
 [ "$status" = 0 ] && head -n 1 "$work/help" | grep -q '^usage: ./install' \
     && grep -q -e '--text ' "$work/help" && grep -q -e '--menus=NAME' "$work/help" && grep -q -e '--no-color' "$work/help" \
-    && grep -q -e '--unattended' "$work/help" && grep -q -e '--verbose' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" \
+    && grep -q -e '--unattended' "$work/help" && grep -q -e '--verbose' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" && grep -q -e '--check ' "$work/help" \
     && grep -q -e '--rescue ' "$work/help" && grep -q 'ONE host' "$work/help" && grep -q 'the word "rescue" is typed' "$work/help" \
     && ok "./install --help lists the options, and says what --cron and --rescue do" \
     || { fail "./install --help (status $status):"; cat "$work/help"; }
@@ -491,15 +491,27 @@ got=$(sh -c 'unset MAIA_INSTALL_PLAIN MAIA_INSTALL_MENUS NO_COLOR MAIA_INSTALL_U
 install" ] && ok "--text, --menus=, --no-color, --unattended, --rescue and --verbose set what their environment variables do, for what the installer runs too" \
     || fail "the options that are settings gave: $got"
 got=$(sh -c '. ./frontend/options.sh
-    for o in --show-roles --showroles --cron "--cron --show-roles" "--rescue --cron -h" "-n --cron" ""; do
+    for o in --show-roles --showroles --cron "--cron --show-roles" "--rescue --cron -h" "-n --cron" --check "--cron --check --parts=scan,mx" ""; do
         options_read $o >/dev/null 2>&1; printf "%s " "$opt_do"
     done')
-[ "$got" = "show-roles show-roles cron show-roles help which install " ] \
-    && ok "--show-roles (and --showroles), --cron, -n and the help are one thing to do each, the one that changes least first" \
+[ "$got" = "show-roles show-roles cron show-roles help which check check install " ] \
+    && ok "--show-roles (and --showroles), --check, --cron, -n and the help are one thing to do each, the one that changes least first" \
     || fail "what the options ask to be done: $got"
 got=$(TERM=xterm MAIA_COLOR=1 sh -c ". ./$os/scripts/installer-lib.sh; installer_options --unattended --no-color; echo \"\$UNATTENDED/\$c_stage/\"" 2>&1)
 [ "$got" = "1//" ] && ok "an installer has them before it shows anything: unattended, and without colour" \
     || fail "installer_options --unattended --no-color gave: $got"
+got=$(sh -c '. ./frontend/options.sh
+    options_read --check --parts=scan,web --url=https://mail.example.com/maia/ && echo "$MAIA_CHECK_PARTS $MAIA_CHECK_URL"
+    for o in "--check --parts=scan,dog" "--check --url=mail.example.com" "--parts=scan" "--url=http://x/"; do options_read $o || echo "$?"; done' 2>&1 | grep -v '^usage')
+[ "$got" = "scan,web https://mail.example.com/maia/
+--parts takes scan, web, cron and mx, with a comma between, or none: not 'dog'
+2
+--url takes the web interface's address, http://... or https://...: not 'mail.example.com'
+2
+--parts goes with --check
+2
+--url goes with --check
+2" ] && ok "--parts and --url go with --check, and what they cannot be is said" || fail "--parts and --url gave: $got"
 if sh upgrade/maia-upgrade.sh --installed >/dev/null 2>&1; then
     echo "skip - ./install --show-roles on a host without Maia Mailguard: this one has it (tests/found-screen.sh)"
 else
@@ -507,6 +519,103 @@ else
     [ "$?" = 0 ] && grep -q 'No Maia Mailguard was found on this host' "$work/out" && [ "$(wc -l <"$work/out")" -eq 1 ] \
         && ok "./install --show-roles on a host without Maia Mailguard says so, and no more" \
         || { fail "./install --show-roles without Maia Mailguard:"; cat "$work/out"; }
+fi
+
+# 14a. ./install --check: on a host without Maia, that there is nothing to
+#      check, with a status of its own; and the parts of it in Perl
+#      (upgrade/check.pl), against servers and files made up here. The whole
+#      of it: tests/check-and-test.sh, on a host that has Maia.
+if ! sh upgrade/maia-upgrade.sh --installed >/dev/null 2>&1; then
+    sh ./install --check >"$work/out" 2>&1
+    status=$?
+    [ "$status" = 3 ] && grep -q 'nothing to check' "$work/out" && [ "$(wc -l <"$work/out")" -eq 1 ] \
+        && ok "./install --check on a host without Maia Mailguard says so, with status 3" \
+        || { fail "./install --check without Maia Mailguard (status $status):"; cat "$work/out"; }
+fi
+if command -v perl >/dev/null 2>&1; then
+    cat >"$work/servers.pl" <<'PL'
+# a mail server, one that says nothing, clamd, and a web server, each on a port
+# of its own, which it writes down; for 60 seconds
+use strict; use IO::Socket::INET; use POSIX ();
+my ($dir) = @ARGV; my @s; my %port;
+my @now = split(/ /, scalar(localtime(time() - 86400 * 9)) =~ s/  +/ /gr);
+for my $n (qw(mail mute clamd web)) {
+    my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5, ReuseAddr => 1) or die "$!";
+    $port{$n} = $s->sockport; push @s, [ $n, $s ];
+}
+open(my $f, '>', "$dir/ports.new"); print $f "$_=$port{$_}\n" for keys %port; close $f; rename("$dir/ports.new", "$dir/ports");
+$SIG{CHLD} = 'IGNORE';
+for my $x (@s) {
+    next if fork();
+    alarm(60);
+    while (my $c = $x->[1]->accept) {
+        if ($x->[0] eq 'mail') { print $c "220 mx ESMTP\r\n"; <$c> }
+        elsif ($x->[0] eq 'mute') { sleep 60 }
+        elsif ($x->[0] eq 'clamd') { <$c>; print $c "ClamAV 1.4.3/27800/@now\n" }
+        else {
+            my $ask = <$c>; while (my $l = <$c>) { last if $l =~ /^\r?$/ }
+            my ($path) = $ask =~ /^GET (\S+)/;
+            my %page = ('/maia/login.php' => '<form method="post" id="loginform" action="xlogin.php">',
+                        '/maia/admin/configtest.php' => '<table><tr><td>PHP</td><td><b>OK</b></td></tr><tr><td>gd graphics library</td><td><b>FAILED</b>: Not installed.</td></tr></table>',
+                        '/text/login.php' => '<?php echo 1;', '/broken/login.php' => 'SQL error');
+            my $b = $page{$path}; my $st = !defined $b ? '404 Not Found' : $path =~ /broken/ ? '500 Error' : '200 OK'; $b //= 'nothing here';
+            print $c "HTTP/1.0 $st\r\nContent-Type: text/html\r\nContent-Length: ", length($b), "\r\n\r\n$b";
+        }
+        close $c;
+    }
+    POSIX::_exit(0);
+}
+PL
+    rm -f "$work/ports"
+    perl "$work/servers.pl" "$work" 2>"$work/perl-said"
+    _n=0; while [ ! -f "$work/ports" ] && [ "$_n" -lt 10 ]; do sleep 1; _n=$((_n + 1)); done
+    port() { sed -n "s/^$1=//p" "$work/ports"; }
+    ck() { perl upgrade/check.pl "$@" 2>&1; }
+    closed=$(perl -MIO::Socket::INET -e 'my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 1); print $s->sockport')
+    got="$(ck greet 127.0.0.1 "$(port mail)" 5 '^220')/$(ck greet 127.0.0.1 "$(port mute)" 2 '^220')/$(ck greet 127.0.0.1 "$closed" 5 '^220')"
+    [ "$got" = "220 mx ESMTP/it takes the connection, and says nothing within 2 seconds/nothing listens there" ] \
+        && ok "check.pl: a server that greets, one that says nothing, and none" || fail "check.pl greet gave: $got"
+    printf '%s\n' '# \&ask_daemon, ["CONTSCAN {}\n", "/nowhere"],' '@av_scanners = ([ "x", \&ask_daemon, ["CONTSCAN {}\n", "127.0.0.1:PORT"],' \
+        '@av_scanners_backup = (["y", "clamscan"]);' "@lookup_sql_dsn = ( ['DBI:nosuch:maia:localhost:3306', 'maia', 'a\\'b\\\\c'],  ['DBI:mysql:database=m2;host=db2', \"u\", \"p\"] );" \
+        '$sevenzip = 1; # $sa_timeout' >"$work/maiad.conf"
+    sed "s/PORT/$(port clamd)/" "$work/maiad.conf" >"$work/maiad1.conf"; sed "s/PORT/$closed/" "$work/maiad.conf" >"$work/maiad2.conf"
+    ck clamd "$work/maiad1.conf" | grep -q '^warn clamd (ClamAV 1.4.3, at .*) has signatures of 9 days ago (27800)' \
+        && ck clamd "$work/maiad2.conf" | grep -q '^warn maiad cannot reach clamd at .*: nothing listens there: it does not run\. Every message is scanned by the backup' \
+        && ok "check.pl: clamd's old signatures, and a clamd that does not run" || { fail "check.pl clamd:"; ck clamd "$work/maiad1.conf"; ck clamd "$work/maiad2.conf"; }
+    if perl -MHTTP::Tiny -e 1 2>/dev/null; then
+        w=http://127.0.0.1:$(port web)
+        ck web "http://127.0.0.1:$closed/maia/login.php" "$w/maia/login.php" >"$work/out"
+        grep -q "^ok $w/maia/login.php shows Maia's login page" "$work/out" && grep -q "^url $w/maia/\$" "$work/out" \
+            && grep -q '^bad the web interface needs gd graphics library: Not installed\.' "$work/out" && [ "$(grep -c '^bad' "$work/out")" = 1 ] \
+            && ck web "$w/none/login.php" | grep -q "^warn Maia's login page is not at .*HTTP 404" \
+            && ck web "$w/text/login.php" | grep -q "^bad .* does not show Maia's login page" \
+            && ck web "$w/none/login.php" "$w/broken/login.php" | grep -q '^bad .*/broken/login.php does not work: HTTP 500: SQL error' \
+            && ck web "http://127.0.0.1:$closed/maia/login.php" | grep -q '^bad no web server answers at ' \
+            && ok "check.pl: the login page and what configtest.php there says, a wrong address, a page that fails, and no web server" \
+            || { fail "check.pl web:"; cat "$work/out"; }
+    fi
+    got=$(ck settings "$work/maiad.conf" "$work/maiad.conf"; printf '%s\n' '$sevenzip = 1;' '#$sa_timeout = 2;' '$new_one = 3;' >"$work/tmpl"; ck settings "$work/tmpl" "$work/maiad.conf")
+    [ "$got" = '$new_one' ] && ok "check.pl: the settings that a configuration does not name, in a comment either" || fail "check.pl settings gave: $got"
+    if perl -MDBI -e 1 2>/dev/null; then
+        ck conf-db maiad.conf "$work/maiad1.conf" >"$work/out"
+        grep -q '^where maia on localhost (mysql or mariadb)$' "$work/out" && grep -q '^where m2 on db2 (mysql or mariadb)$' "$work/out" \
+            && [ "$(grep -c '^bad .*: it cannot be used: ' "$work/out")" = 2 ] && ! grep -q "a'b" "$work/out" \
+            && ok "check.pl: each database that maiad.conf names is tried, and no password is shown" || { fail "check.pl conf-db:"; cat "$work/out"; }
+    fi
+    {
+        perl -MPOSIX -e 'setlocale(LC_TIME, "C"); for my $a (30 * 3600, 7200, 3600) { print strftime("%b %e %H:%M:%S", localtime(time() - $a)), " mx maiad[1]: (00001-0", int($a / 3600), ") TROUBLE in check_mail: sql FAILED at line 9\n" }
+                      print strftime("%Y-%m-%dT%H:%M:%S+00:00", localtime(time() - 60)), " mx maiad[1]: (1-1) Passed CLEAN\n"'
+        echo "garbage"
+    } >"$work/maillog"
+    if [ -d /run/systemd/system ]; then
+        echo "skip - check.pl's reading of a mail log's file: this host has systemd's journal"
+    else
+        ck log "$work/none" "$work/maillog" >"$work/out"
+        grep -q '^warn maiad logged trouble in the last day, 2 times' "$work/out" && grep -q '^do 2 times, last at .*: TROUBLE in check_mail' "$work/out" \
+            && ok "check.pl: maiad's trouble of the last day, and not what is older" || { fail "check.pl log:"; cat "$work/out"; }
+    fi
+    got=$(perl -MPOSIX -e 'setlocale(LC_TIME, "C"); print strftime("notAfter=%b %e %H:%M:%S %Y GMT\n", gmtime(time() + 86400 * 20 + 600))' | ck days)/$(echo 'notAfter=Jan  1 00:00:00 2020 GMT' | ck days | cut -c 1)
+    [ "$got" = "20/-" ] && ok "check.pl: the days a certificate is good for" || fail "check.pl days gave: $got"
 fi
 
 # 14b. The release this host runs (frontend/releases.sh): which are too old,

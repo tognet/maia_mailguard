@@ -1,7 +1,7 @@
 #!/bin/sh
 # found-screen.sh: on a host that has Maia Mailguard, what the installer
 # shows someone at a terminal before it does anything (frontend/found.sh):
-# the five parts as upgrade/maia-upgrade.sh --show-roles finds them, and the three
+# the five parts as upgrade/maia-upgrade.sh --show-roles finds them, and the four
 # answers. Asked as plain text, with the answers on standard input. It
 # changes nothing: the answer given to the installer itself is "leave".
 #
@@ -47,7 +47,7 @@ for how in "sh ./install --show-roles" "sh ./install --showroles" "$run $install
         || { fail "$how (status $status):"; cat /tmp/roles.out; }
 done
 
-# 2. the three answers; Enter alone is the first; another word is asked
+# 2. the four answers; Enter alone is the first; another word is asked
 #    again, and the end of the answers leaves
 answer_is() {
     got=$(printf '%s\n' "$1" | MAIA_INSTALL_PLAIN=1 sh frontend/found.sh 2>/tmp/found.err)
@@ -60,15 +60,16 @@ answer_is() {
     fi
 }
 answer_is 1 upgrade 0
-answer_is 2 rescue 0
+answer_is 2 check 0
+answer_is 3 rescue 0
 answer_is "" upgrade 0
 answer_is nonsense "" 1
-answer_is 3 "" 1
+answer_is 4 "" 1
 grep -q 'This is what was found here' /tmp/found.err && grep -q 'scanner (scan)' /tmp/found.err \
     && ok "the question shows what was found" || fail "the question does not show what was found"
 
 # 3. the installer itself, answered with "leave"
-printf '3\n' | MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 "$run" "$installer" >/tmp/found-leave.log 2>&1
+printf '4\n' | MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 "$run" "$installer" >/tmp/found-leave.log 2>&1
 status=$?
 grep -e 'Looking at' -e 'on this host already' -e 'was left' -e 'error:' -e 'warning:' /tmp/found-leave.log
 if [ "$status" != 0 ] && grep -q 'nothing was installed, and nothing changed' /tmp/found-leave.log \
@@ -85,5 +86,16 @@ if [ "$(backups)" = "$before" ] && [ "$same" = 1 ]; then
     ok "nothing was changed: no backup folder was made, and installer.tmpl is as it was"
 else
     fail "something was changed"
+fi
+
+# 4. answered with "check": the report (upgrade/check.sh), and no more
+printf '2\n\n' | MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 "$run" "$installer" >/tmp/found-check.log 2>&1
+status=$?
+if [ "$status" -le 2 ] && grep -q '^Maia Mailguard on .* looked over on ' /tmp/found-check.log && grep -q "^==> Maia's files" /tmp/found-check.log \
+    && ! grep -q -e 'What the upgrade does' -e 'Installing' /tmp/found-check.log && [ "$(backups)" = "$before" ]; then
+    ok "answered with check, it looks over what is here, and changes nothing (status $status)"
+else
+    fail "answered with check (status $status):"
+    tail -n 30 /tmp/found-check.log
 fi
 exit $failed

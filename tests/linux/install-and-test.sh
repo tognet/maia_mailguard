@@ -1028,6 +1028,24 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
+# ./install --check (tests/check-and-test.sh): on this whole host, and then
+# with one thing after another broken; after an upgrade, which keeps what the
+# site had, that it finds no problem
+if [ "$no_web" != 1 ]; then
+    note "./install --check"
+    set --
+    [ "$sa_mode" != package ] || set -- "^SpamAssassin: the system's"
+    if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+        sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
+        failures=$((failures + $?))
+    else
+        sh tests/check-and-test.sh whole "$@"
+        failures=$((failures + $?))
+        sh tests/check-and-test.sh broken "$@"
+        failures=$((failures + $?))
+    fi
+fi
+
 # Channels of rules for SpamAssassin: KAM's own from its servers on two of
 # the systems, one of which has them from the install
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
