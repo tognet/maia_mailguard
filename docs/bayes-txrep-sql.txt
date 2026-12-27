@@ -71,8 +71,8 @@ a message. For 4.0.1 alone there is a third, txrep_welcomelist_out 0. The
 installer's test finds out whether it all works here, so with 4.0.0 and
 PostgreSQL TxRep stays off, until SpamAssassin is a newer one.
 
-SpamAssassin 4.0.3 as Maia's installer builds it, from its own release
-(spamassassin-source.txt), has SpamAssassin's own fix for the first of these,
+SpamAssassin 4.0.3 as Maia's installer builds it, patched
+(spamassassin-source.txt), has its developers' fix for the first of these,
 and counts right with any settings. The settings are the same on every host
 all the same: hosts that share the table have to agree on them.
 

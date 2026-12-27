@@ -107,7 +107,7 @@ rpm2cpio, and 7-zip, which unpacks LHA archives too), Apache 2.4, PHP 8.3
 with its extensions, most PEAR modules (php83-pear-*) and Smarty
 (smarty3-php83). The rest:
 
-- SpamAssassin, from its own release (below).
+- SpamAssassin, patched (below).
 - From CPAN, with cpanm: Net::LDAP::LDIF, which maiadbtool.pl needs.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
@@ -135,13 +135,13 @@ upgrade does not, and leaves the web interface's packages alone there.
 SpamAssassin
 ------------
 
-The installer installs SpamAssassin's own release, from Apache's download and
-with SpamAssassin's own fixes since, in place of FreeBSD's package: the
-install with questions asks, with yes as the answer offered, and an
-unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
-system's updates do not cover it: newer releases come with a newer Maia
-Mailguard. What that does and what it changes for the host is in
-spamassassin-source.txt.
+The installer installs a patched SpamAssassin: Apache's release, with fixes
+that its developers have made since and that no release has yet, in place of
+FreeBSD's package. An install with questions asks, with yes as the answer
+offered, and an unattended one does so unless installer.tmpl has
+SPAMASSASSIN=package. The system's updates do not cover it: newer ones come
+with a newer Maia Mailguard. What that does and what it changes for the host
+is in spamassassin-source.txt.
 
 
 The services

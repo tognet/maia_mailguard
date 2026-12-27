@@ -80,9 +80,9 @@ On a host that has no Maia Mailguard
    mail-routing.txt). An answer that cannot be used is said, and asked
    again.
 
-5. SpamAssassin, for a host that gets it: whether the installer installs the
-   release that files/spamassassin.pin names, from Apache's own download and
-   with SpamAssassin's own fixes since, in place of the system's package.
+5. SpamAssassin, for a host that gets it: whether the installer installs
+   Maia's patched one, Apache's release with fixes that no release has yet,
+   in place of the system's package.
    The answer offered is yes. See spamassassin-source.txt.
 
 6. A summary of all this, and one question: install Maia Mailguard on this
