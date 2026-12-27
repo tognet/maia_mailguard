@@ -60,6 +60,10 @@ echo
 echo "Feel free to take a break!"
 echo
 
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
+
 stage "Installing the base packages"
 slow
 # install stage 1 packages
@@ -86,7 +90,7 @@ apt-get remove -y --purge exim4  exim4-base  exim4-config exim4-daemon-light
 apt-get install -y postfix
 
 # find out what we need to change
-process-changes.sh
+process-changes.sh || exit 1
 
 #
 # For a host with Maia's scripts: one with the scanner, or with the
@@ -283,7 +287,7 @@ systemctl enable --now clamav-daemon
 
 # Maia's own rules for SpamAssassin, before maiad starts, which reads them then
 cp files/*.cf /etc/mail/spamassassin/
-systemctl start maiad || fail "maiad did not start: journalctl -u maiad may say why"
+systemctl restart maiad || fail "maiad did not start: journalctl -u maiad may say why"
 
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
@@ -326,9 +330,9 @@ systemctl start postfix
 # (the web interface alone: Postfix only sends its mail, with no
 # content_filter, and listens on this host alone)
 if has_part scan; then
-postfix-setup.sh
+postfix-setup.sh || exit 1
 else
-postfix-setup.sh --web-only
+postfix-setup.sh --web-only || exit 1
 fi
 systemctl restart postfix
 
@@ -348,7 +352,10 @@ cron_install
 . ./frontend/sa-channels.sh
 sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -394,3 +401,6 @@ fi
 . ./frontend/firewall.sh
 firewall_summary
 
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends

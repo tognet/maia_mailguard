@@ -225,8 +225,7 @@ legacy_move() {
     stage "Moving the files to this version's places"
     for p in "$lg_maiad" "$lg_maiad_conf" "$lg_maia_conf" "$lg_scripts" "$lg_templates"; do
         [ -n "$p" ] || continue
-        mkdir -p "$backup/files$(dirname "$p")"
-        cp -Rp "$p" "$backup/files$p"
+        keep_all "$p"
         [ -d "$p" ] && echo "$p" >>"$backup/dirs.txt"
     done
     # each moves; the old place becomes a link
@@ -237,7 +236,12 @@ legacy_move() {
         if [ -d "$1" ]; then
             make_dirs "$2"
         elif [ ! -e "$2" ]; then
-            cp -p "$1" "$2" && echo "$2" >>"$backup/new.txt"
+            if ! { cp -p "$1" "$2" && cmp -s "$1" "$2"; }; then
+                rm -f "$2"
+                fail "$1 could not be copied to $2, so it stays where it is$(room_says "$2")"
+                exit 1
+            fi
+            echo "$2" >>"$backup/new.txt"
         fi
         rm -rf "$1"
         ln -s "$2" "$1" && echo "$1" >>"$backup/new.txt"

@@ -139,8 +139,7 @@ package_save() {
     # everything in its folders, as it is now
     for d in "$pkg_old_conf" "$pkg_old_share" "$pkg_old_web"; do
         if [ -d "$d" ] && [ ! -L "$d" ]; then
-            mkdir -p "$backup/files$(dirname "$d")"
-            cp -Rp "$d" "$backup/files$d"
+            keep_all "$d"
             echo "$d" >>"$backup/dirs.txt"
         fi
     done

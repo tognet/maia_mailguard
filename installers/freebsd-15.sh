@@ -85,6 +85,10 @@ echo
 # lines they are in the way of, and locked again
 . "./${OS}/scripts/pkg-locks.sh"
 
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
+
 stage "Installing the base packages"
 slow
 # install stage 1 packages
@@ -101,7 +105,7 @@ if [ $DBG != "0" ]; then
   read -p "continue? " junk
 fi
 
-process-changes.sh
+process-changes.sh || exit 1
 
 if [ $DBG != "0" ]; then
   echo "checkpoint 1"
@@ -340,7 +344,7 @@ done
 
 stage "Setting up Postfix"
 # call postfix setup script
-postfix-setup.sh
+postfix-setup.sh || exit 1
 
 # make sure postfix is set up for maia
 has_pf_cfg=`grep "maia_config" /usr/local/etc/postfix/master.cf | wc -l`
@@ -434,7 +438,10 @@ cron_install
 . ./frontend/sa-channels.sh
 sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -478,3 +485,7 @@ next_steps_subset "/usr/local/share/maia-mailguard/scripts/configtest.pl"
 . ./frontend/firewall.sh
 firewall_summary
 fi
+
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends

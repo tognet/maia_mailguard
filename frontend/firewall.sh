@@ -122,14 +122,6 @@ fw_open() {
   return 0
 }
 
-# fw_banner: the lines read, between lines of stars, in colour where there is
-fw_banner() {
-  _stars="************************************************************************"
-  printf '\n%s%s%s\n' "$c_warn" "$_stars" "$c_off"
-  while IFS= read -r _l; do printf '%s***%s  %s\n' "$c_warn" "$c_off" "$_l"; done | sed 's/ *$//'
-  printf '%s%s%s\n' "$c_warn" "$_stars" "$c_off"
-}
-
 # firewall_summary: for the installers, near their end. Where firewalld runs,
 # it is told to let the ports of this host's parts in; elsewhere they are
 # said, and that they are left to whoever runs this host.
@@ -197,7 +189,7 @@ firewall_summary() {
       echo "And see that it lets your SSH in, on the port you use, before it starts."
       ;;
     esac
-  } | fw_banner
+  } | banner
   rm -f "$_fp" "$_fp.out"
 }
 
@@ -219,5 +211,5 @@ selinux_summary() {
     echo
     echo "or write a local policy for what is refused, for which"
     echo "linux/extras/fix-selinux-alerts.pl, in the source tree, helps."
-  } | fw_banner
+  } | banner
 }

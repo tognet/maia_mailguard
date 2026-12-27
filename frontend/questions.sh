@@ -39,6 +39,30 @@
 # --------------------------------------------------------------------------
 one_db="There is one database, wherever it is, and one host only runs the maintenance jobs."
 
+# (MAIA_INSTALL_AGAIN=1: an install that did not finish is started again
+# (frontend/unfinished.sh), and its answers are here)
+if [ "${MAIA_INSTALL_AGAIN:-0}" = 1 ] && [ -s installer.tmpl ] && ( tmpl_check ) >/dev/null 2>&1; then
+    ui_screen_on
+    ui_yesno "The answers that were given" "installer.tmpl has the answers for the install that did not finish:
+
+$(grep -v '^MAIAPASS=' installer.tmpl | sed 's/^/  /')
+  MAIAPASS=(not shown)
+
+Install with these? (No asks the questions again.)" yes
+    case $? in
+    0)
+        ui_screen_off
+        stage "The install's parameters (installer.tmpl)"
+        grep -v '^MAIAPASS=' installer.tmpl
+        echo "MAIAPASS=(not shown)"
+        echo
+        exit 0
+        ;;
+    1) ;;
+    *) leave ;;
+    esac
+fi
+
 # (MAIA_INSTALL_NOTE: what an installer has to say before anything is
 # answered, such as what it does to SELinux)
 if [ "$mode" = menus ]; then _out="Cancel or Esc"; else _out="Ctrl-C"; fi
