@@ -7,17 +7,21 @@
 #       writes SpamAssassin's settings for both, in DIR, its settings folder;
 #       makes TxRep's table where the database has none; and tries both, as
 #       NAME, Maia's account: what does not work here is left off
-#   perl frontend/sa-sql.pl look --dir DIR --account NAME
+#   perl frontend/sa-sql.pl look --dir DIR --account NAME [--no-count]
 #       changes nothing, and says what a host that keeps TxRep in SQL has:
 #       how many of its records are wrong, and whether this SpamAssassin
-#       counts them right, as it is set here
+#       counts them right, as it is set here (not with --no-count: that is
+#       tried, which takes hundreds of small steps in the database)
 #   perl frontend/sa-sql.pl lines --dir DIR --account NAME
 #       adds the settings that make SpamAssassin count right
 #   perl frontend/sa-sql.pl start-over --dir DIR --account NAME
 #       empties TxRep's table, and keeps a copy of it in the database
 #
 # It prints one line for each thing it has to say, "ok", "warn", "fail" or
-# "say" and the text, and for "look" NAME=VALUE lines; the shell shows them as
+# "say" and the text, and for "look" NAME=VALUE lines. --limit SECONDS: how
+# long each test of SpamAssassin's own may take: another session can hold a
+# lock on what it needs, and it would wait for that without end ("look" says
+# late=SECONDS then). The shell shows what it prints as
 # the installers show theirs. Status 0 when it is done, 1 when it could not
 # do it.
 use strict;
@@ -26,10 +30,10 @@ use Getopt::Long;
 use POSIX ();
 
 my $action = shift(@ARGV) || '';
-my ($conf_file, $sa_dir, $account) = ('maia.conf', '', '');
-GetOptions('conf=s' => \$conf_file, 'dir=s' => \$sa_dir, 'account=s' => \$account)
+my ($conf_file, $sa_dir, $account, $limit, $no_count) = ('maia.conf', '', '', 0, 0);
+GetOptions('conf=s' => \$conf_file, 'dir=s' => \$sa_dir, 'account=s' => \$account, 'limit=i' => \$limit, 'no-count' => \$no_count)
     && $action =~ /^(?:setup|look|lines|start-over|as-account)$/ && $sa_dir ne '' && $account ne ''
-    or die "usage: sa-sql.pl setup|look|lines|start-over --dir DIR --account NAME [--conf maia.conf]\n";
+    or die "usage: sa-sql.pl setup|look|lines|start-over --dir DIR --account NAME [--conf maia.conf] [--limit SECONDS] [--no-count]\n";
 
 # read before local.cf (SpamAssassin reads a folder's files by name), so
 # that a line of the site's own in local.cf has the last word
@@ -43,8 +47,11 @@ my $lines_file = "$sa_dir/10_maia_txrep_counts.cf";
 my $pre_file   = "$sa_dir/zz_maia.pre";
 my $pre_before = "$sa_dir/maia.pre";
 
-# the name the tests below keep their own records under, which go again
-my $test_name = 'maia-installer-test';
+# the name the tests below keep their own records under, which go again: this
+# host's own, as hosts that share the database can run them at the same time
+my $test_names = 'maia-installer-test';
+(my $test_host = lc((POSIX::uname())[1] || 'host')) =~ s/[^a-z0-9.-]//g;
+my $test_name = $test_names . '-' . substr($test_host, 0, 60);
 
 $| = 1;
 sub ok   { print "ok @_\n" }
@@ -79,14 +86,17 @@ sub as_account {
                 $> == $uid or die "could not run as $account\n";
             }
             $ENV{HOME} = $home; $ENV{USER} = $ENV{LOGNAME} = $account; chdir('/');
-            exec($^X, '-', 'as-account', '--conf', $conf_file, '--dir', $sa_dir, '--account', $account, $what, @args)
+            exec($^X, '-', 'as-account', '--conf', $conf_file, '--dir', $sa_dir, '--account', $account,
+                 '--limit', $limit, $what, @args)
                 or die "$^X: $!\n";
         };
         print STDOUT '!' . one_line($@) . "\n";
         POSIX::_exit(1);
     }
     close $w; close $self;
-    my (@lines, @noise, $why);
+    my (@lines, @noise, $why, $late);
+    local $SIG{ALRM} = sub { $late = 1; kill('TERM', $pid) };
+    alarm($limit) if $limit;
     while (my $l = <$r>) {
         chomp $l;
         if ($l =~ s/^=//) { push @lines, $l } elsif ($l =~ s/^!//) { $why = $l } elsif ($l =~ /\S/) { push @noise, $l }
@@ -94,10 +104,27 @@ sub as_account {
     close $r;
     waitpid($pid, 0);
     my $status = $?;
+    alarm(0);
+    $why = "the database did not answer within $limit seconds" if $late;
     if ($status && !defined $why) {
         $why = ($status & 127) ? 'Perl crashed, with signal ' . ($status & 127) : $noise[-1] || 'status ' . ($status >> 8);
     }
-    return { lines => \@lines, noise => \@noise, why => defined $why ? one_line($why) : undef };
+    return { lines => \@lines, noise => \@noise, late => $late, why => defined $why ? one_line($why) : undef };
+}
+
+# a session of a test that was stopped goes too: the server would go on
+# waiting for the lock, and then do what the test had asked for
+sub limited {
+    my ($dbh) = @_;
+    return $dbh if !$limit || !$dbh;
+    my $name = $dbh->{Driver}{Name} || '';
+    if ($name eq 'Pg') {
+        $dbh->do('SET statement_timeout = ' . (($limit + 5) * 1000));
+    } elsif ($name =~ /^(?:mysql|MariaDB)$/) {
+        $dbh->do('SET SESSION lock_wait_timeout = ' . ($limit + 5));
+        $dbh->do('SET SESSION innodb_lock_wait_timeout = ' . ($limit + 5));
+    }
+    return $dbh;
 }
 
 # SpamAssassin, with the settings in $sa_dir, those in $more after them, and
@@ -130,7 +157,7 @@ sub count_test {
     $c{txrep_welcomelist_out} = $set{out} if exists $set{out};
     my $list = Mail::SpamAssassin::SQLBasedAddrList->new->new_checker({ conf => \%c, username => $test_name });
     return 'it could not connect to the database' if !$list;
-    my $dbh = $list->{dbh};
+    my $dbh = limited($list->{dbh});
     my $table = $c{user_awl_sql_table};
     my $clear = sub { $dbh->do("DELETE FROM $table WHERE username = ?", undef, $test_name) };
     $clear->() or return 'the table ' . $table . ' cannot be written: ' . one_line($dbh->errstr);
@@ -295,7 +322,7 @@ sub setup {
     my $name_of = sub {
         my ($sql) = @_;
         my $rows = $dbh->selectall_arrayref($sql) || [];
-        my @r = grep { defined $_->[0] && $_->[0] =~ /^[\w.-]+$/ && $_->[0] !~ /^maia-user-\d+$/ && $_->[0] ne $test_name
+        my @r = grep { defined $_->[0] && $_->[0] =~ /^[\w.-]+$/ && $_->[0] !~ /^maia-user-\d+$/ && $_->[0] !~ /^\Q$test_names\E/
                        && $_->[1] } @$rows;
         return @r ? $r[0][0] : 'maia';
     };
@@ -303,7 +330,7 @@ sub setup {
     my $txrep_name = $table_why ? 'maia'
         : $name_of->('SELECT username, count(*) FROM txrep GROUP BY username ORDER BY 2 DESC, 1');
     my $by_signer = $table_why ? 0
-        : ($dbh->selectrow_array("SELECT count(*) FROM txrep WHERE signedby <> '' AND username <> '$test_name'"))[0];
+        : ($dbh->selectrow_array("SELECT count(*) FROM txrep WHERE signedby <> '' AND username NOT LIKE '$test_names%'"))[0];
 
     # (in SpamAssassin's settings a "#" starts a comment, unless it has a \)
     my ($u, $p) = map { my $t = defined $_ ? $_ : ''; $t =~ s/#/\\#/g; $t } ($username, $password);
@@ -415,14 +442,17 @@ sub on_txrep {
     my $dbh = DBI->connect($c->{user_awl_dsn}, $c->{user_awl_sql_username}, $c->{user_awl_sql_password},
                            { PrintError => 0, RaiseError => 0, AutoCommit => 1 });
     return ('txrep=sql', 'why=' . one_line($DBI::errstr)) if !$dbh;
+    limited($dbh);
     return ('txrep=sql', $code->($c, $dbh, $c->{user_awl_sql_table}));
 }
 $asked{look} = sub {
+    my ($count) = @_;
     return on_txrep(sub {
         my ($c, $dbh, $table) = @_;
-        my ($rows, $bad) = $dbh->selectrow_array("SELECT count(*), sum(CASE WHEN $wrong THEN 1 ELSE 0 END) FROM $table");
-        my $now = count_test($c);
-        my $with = $now eq 'right' ? 'right' : count_test($c, signed => 0, spf => 0,
+        my ($rows, $bad) = $dbh->selectrow_array("SELECT count(*), sum(CASE WHEN $wrong THEN 1 ELSE 0 END) FROM $table"
+                                                 . " WHERE username NOT LIKE '$test_names%'");
+        my $now = $count ? count_test($c) : 'not tried';
+        my $with = !$count || $now eq 'right' ? $now : count_test($c, signed => 0, spf => 0,
             (Mail::SpamAssassin::Version() eq '4.0.1' ? (out => 0) : ()));
         return ("table=$table", 'rows=' . ($rows || 0), 'wrong=' . ($bad || 0), "counts=$now", "with_lines=$with",
                 'version=' . Mail::SpamAssassin::Version());
@@ -443,7 +473,8 @@ $asked{'start-over'} = sub {
 };
 
 sub look {
-    my $r = as_account('look');
+    my $r = as_account('look', $no_count ? 0 : 1);
+    print "late=$limit\n" if $r->{late};
     if ($r->{why}) { print "txrep=unknown\nwhy=$r->{why}\n"; return 1 }
     print map { "$_\n" } @{ $r->{lines} };
     return 0;

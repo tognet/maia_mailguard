@@ -13,6 +13,9 @@
 #                               whether it can be used: status 0 or 1. Nothing
 #                               is fetched
 #   maia-sa-update --list       the channels that were added, one a line
+#   maia-sa-update --over       the files of this host's own that SpamAssassin
+#                               reads after one of a channel's by the same
+#                               name: "FILE CHANNEL", a line each
 #
 # 1. SpamAssassin's own channel, updates.spamassassin.org, as sa-update does
 #    by itself.
@@ -159,8 +162,8 @@ case "${1:-}" in
   done
   exit 0
   ;;
-'') ;;
-*) echo "usage: maia-sa-update [--check FILE | --list]" >&2; exit 2 ;;
+'' | --over) ;;
+*) echo "usage: maia-sa-update [--check FILE | --list | --over]" >&2; exit 2 ;;
 esac
 
 [ "$(id -u)" = 0 ] || [ -n "${MAIA_SA_CONF:-}" ] || { wrong "this has to run as root"; exit 4; }
@@ -178,6 +181,21 @@ fi
 rules=$state/$version
 # which file brought which channel: "FILE CHANNEL", a line each
 record=$state/.maia-channels
+
+# over CHANNEL: the files of this host's own by the same name as one of the
+# channel's: they are read after it, and where both have a rule, theirs counts
+over() {
+  for _r in "$rules/$(files_name "$1")"/*.cf; do
+    if [ -f "$_r" ] && [ -f "$sa_conf/$(basename "$_r")" ]; then echo "$sa_conf/$(basename "$_r")"; fi
+  done
+}
+if [ "${1:-}" = --over ]; then
+  for _f in "$sa_conf"/maia-channels/*.conf; do
+    [ -f "$_f" ] && read_channel "$_f" "$work/key" || continue
+    over "$ch_name" | while IFS= read -r _r; do echo "$_r $ch_name"; done
+  done
+  exit 0
+fi
 
 # one at a time
 _l=/var/run/maia-sa-update.lock
@@ -300,10 +318,8 @@ elif [ -s "$work/channels" ]; then
       failed=1
       ;;
     esac
-    # (a file of the site's own by the same name is read after the channel's)
-    for _r in "$rules/$(files_name "$_c")"/*.cf; do
-      [ -f "$_r" ] && [ -f "$sa_conf/$(basename "$_r")" ] \
-        && say "note: $sa_conf/$(basename "$_r") is read after the file of that name from $_c: where both have a rule, that one counts"
+    over "$_c" | while IFS= read -r _r; do
+      say "note: $_r is read after the file of that name from $_c: where both have a rule, that one counts"
     done
   done <"$work/channels"
 fi

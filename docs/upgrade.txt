@@ -362,6 +362,12 @@ it does; unattended, it only warns ("Installed twice" in
 spamassassin-source.txt).
 
 
+Where nothing on a host that scans mail updates SpamAssassin's rules each
+night, the upgrade asks whether to add a line for it to root's crontab, with
+yes as the answer offered; unattended, it only warns (cronjob.txt).
+rollback.sh leaves that line.
+
+
 TxRep's records
 ---------------
 

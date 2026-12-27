@@ -1200,8 +1200,21 @@ txr() { sed -n "s/^$1=//p" "$tmp/txrep" | head -n 1; }
 if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
     . ./frontend/sa-sql.sh
     cron_values
-    PATH=$cron_path:$PATH perl frontend/sa-sql.pl look --dir "$sa_dir" --account "${daemon_user:-$cron_account}" \
-        >"$tmp/txrep" 2>/dev/null </dev/null
+    # (whether SpamAssassin counts right is not tried where the pinned release,
+    # which does, goes on this host now. For 30 seconds at most: another
+    # session can hold a lock on the table, or the database be busy.)
+    _count=
+    [ -n "$sa_do" ] && [ -n "$(sa_pin PATCH)" ] && _count=--no-count
+    # shellcheck disable=SC2086
+    behind "Looking at TxRep, SpamAssassin's record of senders" env PATH="$cron_path:$PATH" \
+        perl frontend/sa-sql.pl look --dir "$sa_dir" --account "${daemon_user:-$cron_account}" --limit 30 $_count \
+        >"$tmp/txrep" 2>/dev/null
+    if [ -n "$(txr late)" ]; then
+        echo
+        warn "TxRep, SpamAssassin's record of senders, was not looked at: the database did"
+        warn "not answer within $(txr late) seconds. It is busy, or another session holds the table."
+        echo "The upgrade goes on without that, and changes nothing of TxRep."
+    fi
     if [ "$(txr txrep)" = sql ] && [ -n "$(txr rows)" ]; then
         # (the pinned release, where it goes on this host now, has the fix)
         if [ "$(txr counts)" != right ] && ! { [ -n "$sa_do" ] && [ -n "$(sa_pin PATCH)" ]; }; then
@@ -1237,6 +1250,40 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
         ask "Set TxRep right? (Y/n)"
         read -r answer || answer=
         case "$answer" in [nN]*) ;; *) txr_do=$txr_offer ;; esac
+    fi
+fi
+
+# SpamAssassin's rules, on a host that scans mail: what fetches new ones here
+# each night (frontend/sa-nightly.sh: cron, the daily scripts, systemd's
+# timers). An install from before 1.0.6 has nothing for it; and the timer or
+# the daily script of the system's package goes with that package, where the
+# pinned release takes its place now. rules_do: a line in root's crontab is
+# added, which is asked; rules_say: unattended, that nothing does it is said.
+rules_do=0; rules_say=0
+if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
+    . ./frontend/sa-channels.sh
+    cron_values
+    _leaves=
+    if [ "$sa_do" = switch ] || [ "$sa_second" = 1 ]; then _leaves=leaving; fi
+    if [ -z "$(sa_nightly_by any $_leaves)" ]; then
+        if [ "$UNATTENDED" = 1 ]; then
+            rules_say=1
+        else
+            stage "SpamAssassin's rules"
+            _by=
+            [ -n "$_leaves" ] && _by=$(sa_nightly_by any)
+            if [ -n "$_by" ]; then
+                echo "New rules come out on most days. They are fetched here by $_by, which"
+                echo "goes with the system's package of SpamAssassin."
+            else
+                echo "New rules come out on most days, and nothing on this host fetches them: there"
+                echo "is no job for that in root's crontab or cron's other files, among the daily"
+                echo "scripts, or as a timer."
+            fi
+            echo "Each host that scans mail needs its own: this is not one of the maintenance"
+            echo "jobs, which one host only runs. maiad is restarted when there are new rules."
+            sa_nightly_ask && rules_do=1
+        fi
     fi
 fi
 
@@ -1313,7 +1360,7 @@ fi
 layout_check() {
     [ -f "$db_conf" ] && [ -f "$dbtool" ] || return 0
     stage "Checking the database's layout"
-    perl "$dbtool" --check-layout >"$tmp/layout" 2>&1
+    behind "Reading the database's layout" perl "$dbtool" --check-layout >"$tmp/layout" 2>&1
     layout=$?
     # 2 is the answer "can be upgraded" only with the report of what that
     # takes: perl itself exits 2 when a module cannot be loaded
@@ -1522,6 +1569,7 @@ elif [ "$sa_do" = move ]; then
     echo "  - Maia's SpamAssassin moves from $sa_from to $(sa_patched_fixes)"
 fi
 [ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside Maia's own, is removed"
+[ "$rules_do" = 1 ] && echo "  - SpamAssassin's rules are updated each night, by a line in root's crontab"
 if [ "$driver_again" = 1 ]; then
     echo "  - Perl's MySQL driver, DBD::mysql, is built again: as it is, NetBSD 11 stops maiad"
     echo "    and Maia's scripts at the first value that starts with a letter beyond ASCII"
@@ -1922,6 +1970,12 @@ if [ -f /usr/local/sbin/maia-sa-update ]; then
         [ -f "$sa_dir/maia-channels/$(basename "$f")" ] && program "$f" "$sa_dir/maia-channels/$(basename "$f")"
     done
 fi
+# and the nightly job for all rules, where nothing did that, if it was said
+# yes to (frontend/sa-nightly.sh; rollback.sh leaves it)
+if [ "$rules_do" = 1 ]; then
+    stage "SpamAssassin's rules, each night"
+    sa_nightly_add || warn "there is no nightly job for SpamAssassin's rules: docs/cronjob.txt has its line"
+fi
 
 if [ "$has_web" = 1 ]; then
     stage "Upgrading the web interface"
@@ -2074,9 +2128,9 @@ if [ "$has_scripts" = 1 ] && [ -n "$daemon_user" ]; then
     # the upgrade up at its end)
     ct=0
     if [ "$OS" = freebsd ] || [ "$OS" = netbsd ]; then
-        timeout 45 su -m "$daemon_user" -c "$scripts_dir/configtest.pl" </dev/null >"$tmp/configtest" 2>&1 || ct=$?
+        behind "configtest.pl" timeout 45 su -m "$daemon_user" -c "$scripts_dir/configtest.pl" >"$tmp/configtest" 2>&1 || ct=$?
     else
-        timeout 45 su -s /bin/sh "$daemon_user" -c "$scripts_dir/configtest.pl" </dev/null >"$tmp/configtest" 2>&1 || ct=$?
+        behind "configtest.pl" timeout 45 su -s /bin/sh "$daemon_user" -c "$scripts_dir/configtest.pl" >"$tmp/configtest" 2>&1 || ct=$?
     fi
     if [ "$ct" = 124 ]; then
         warn "configtest.pl did not finish in 45 seconds, so it was stopped: run"
@@ -2191,6 +2245,15 @@ cron_left() {
     echo "They run on one host only. If no other host runs them, the installer's cron"
     echo "jobs are set up here with:"
     echo "  ./install --cron"
+}
+# rules_left: nothing on this host fetches SpamAssassin's new rules, and no one
+# was there to be asked
+rules_left() {
+    [ "$rules_say" = 1 ] || return 0
+    echo
+    warn "Nothing on this host updates SpamAssassin's rules: there is no nightly job for"
+    warn "it, by cron or as a timer. To have one, in root's crontab:"
+    echo "  sh frontend/sa-nightly.sh"
 }
 # netbsd_postfix_left: on NetBSD with pkgsrc's Postfix (the installer's
 # since 1.0.6), root's PATH finds NetBSD's own postconf, postqueue and
@@ -2383,6 +2446,7 @@ if [ "$backup_made" = 0 ]; then
     exchange_left
     netbsd_postfix_left
     sa_left
+    rules_left
     txr_left
     cron_left
     channels_left
@@ -2464,6 +2528,7 @@ imap_left
 exchange_left
 netbsd_postfix_left
 sa_left
+rules_left
 cron_left
 channels_left
 [ "$enable_change" = enable ] && echo "maiad is set to start at boot now."
