@@ -416,10 +416,11 @@ else
     echo "Maia's folders: none"
 fi
 # the TLS certificate and key that Postfix and Dovecot use (mailboxes on this
-# host), perhaps a real one put there: they stay where they are
+# host), and the web server, which would not start without them; perhaps a real
+# one put there: they stay where they are
 rescue_tls=0
 [ -d "$conf_dir/tls" ] && grep -q -x -F "$conf_dir" "$tmp/rescue-move" && rescue_tls=1 \
-    && echo "The TLS certificate and key in $conf_dir/tls stay where they are: Postfix and Dovecot use them."
+    && echo "The TLS certificate and key in $conf_dir/tls stay where they are: Postfix, Dovecot and the web server can use them."
 [ "$old_package" = 1 ] && echo "The maia package from before 1.05 ($(pkg query '%n-%v' maia 2>/dev/null))"
 rescue_maiad=0
 maiad_running && rescue_maiad=1 && echo "maiad runs"
