@@ -430,6 +430,11 @@ tmpl_check() {
       ;;
     esac
   fi
+  _t=$(tmpl WEB_HTTPS)
+  case "$_t" in
+  ""|yes|no) ;;
+  *) fail "installer.tmpl: WEB_HTTPS=$_t, where it can be yes or no"; _bad=1 ;;
+  esac
   _t=$(tmpl DBTYPE)
   case "$_t" in
   ""|mysql|pgsql) ;;
@@ -1098,6 +1103,7 @@ mailboxes_summary() {
   echo "change the paths: smtpd_tls_cert_file and smtpd_tls_key_file in"
   echo "$($_pp -h config_directory)/main.cf, and $_dvs in"
   echo "$(dovecot_conf_dir)/dovecot.conf. Restart Postfix and Dovecot afterwards."
+  [ "${https_is:-}" != maia ] || echo "The web server reads them too, by $https_file."
   echo
   echo "A mailbox is a system account. To add one, with its password:"
   if [ "$(uname -s)" = FreeBSD ]; then
@@ -1451,15 +1457,16 @@ next_steps_subset() {
     echo "are other hosts, which use the same database."
     echo
     echo "Check its configuration at"
-    echo "  http://$_web/maia/admin/configtest.php"
+    echo "  ${web_scheme:-http}://$_web/maia/admin/configtest.php"
     echo
     echo "Postfix here only sends the web interface's mail, and listens on this host"
     echo "alone."
     echo
     echo "In a database that has no Maia user yet, make the first one at"
-    echo "  http://$_web/maia/internal-init.php"
+    echo "  ${web_scheme:-http}://$_web/maia/internal-init.php"
     echo "then log in, with what it mails you, at"
-    echo "  http://$_web/maia/login.php?super=register"
+    echo "  ${web_scheme:-http}://$_web/maia/login.php?super=register"
+    if command -v https_summary >/dev/null 2>&1; then echo; https_summary; fi
   fi
   echo
   cron_summary
@@ -1533,6 +1540,16 @@ tls_setup() {
   # openssl's own configuration file is not on every system (NetBSD has
   # none), and LibreSSL's openssl has no -addext: this one has all it needs
   _cnf=$(mktemp) || return 1
+  # (the web interface's name too, where this host has it, by another name)
+  _names="DNS:$_fqdn"
+  _wn=$(tmpl WEBSRV)
+  if has_part web && [ "$_wn" != "$_fqdn" ]; then
+    case "$_wn" in
+    '' | *[!A-Za-z0-9.-]*) ;;
+    *[!0-9.]*) _names="$_names, DNS:$_wn" ;;
+    *) _names="$_names, IP:$_wn" ;;
+    esac
+  fi
   cat >"$_cnf" <<CNF
 [req]
 prompt = no
@@ -1541,7 +1558,7 @@ x509_extensions = ext
 [dn]
 CN = $_fqdn
 [ext]
-subjectAltName = DNS:$_fqdn
+subjectAltName = $_names
 CNF
   (
     umask 077

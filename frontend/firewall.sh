@@ -16,7 +16,8 @@ fw_ports() {
   [ "$1" = 0 ] || echo "25|smtp|mail from other mail servers"
   if [ "$2" != 0 ]; then
     echo "80|http|the web interface"
-    echo "443|https|the web interface with HTTPS, once that is set up"
+    if [ "${web_scheme:-}" = https ]; then echo "443|https|the web interface with HTTPS"
+    else echo "443|https|the web interface with HTTPS, once that is set up"; fi
   fi
   if [ "$3" = 1 ]; then
     echo "587|smtp-submission|mail that mail programs send"

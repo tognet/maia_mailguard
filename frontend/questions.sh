@@ -428,7 +428,7 @@ summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more
 On this host: $(part_words)
 Database: $_dbline
 This host: $fqdn
-Web interface: $( [ "$has_web" = 1 ] || echo "on another host, " )http://$websrv/maia/$_maillines$_cronline$_saline$_lockline
+Web interface: $( if [ "$has_web" = 1 ]; then echo "https://$websrv/maia/, and http"; else echo "on another host, http://$websrv/maia/"; fi )$_maillines$_cronline$_saline$_lockline
 
 The install takes a while (packages, ClamAV's signatures, SpamAssassin's rules), and says what it is doing at each step.
 
