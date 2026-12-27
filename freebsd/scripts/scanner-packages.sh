@@ -28,6 +28,9 @@ install_scanner_packages() {
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
   sa_no_package || pkg install -y spamassassin
+  # gpg, with which sa-update checks the rules it fetches, and Encode::Detect:
+  # that package brings both, but Maia's SpamAssassin needs them without it
+  pkg install -y gnupg p5-Encode-Detect
 
   # needed for maiadbtool
   cpan_modules Net/LDAP/LDIF.pm

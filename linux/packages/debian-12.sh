@@ -44,6 +44,9 @@ install_scanner_packages() {
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
   sa_no_package || apt-get install -y spamassassin
+  # gpg, with which sa-update checks the rules it fetches: that package
+  # brings it, but Maia's SpamAssassin needs it without the package
+  apt-get install -y gnupg
   stage "Installing Perl modules from CPAN"
   #
   #

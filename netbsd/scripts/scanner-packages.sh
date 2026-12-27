@@ -35,8 +35,10 @@ install_scanner_packages() {
   # (not beside SpamAssassin's own release, where that is installed in the
   # package's place: frontend/sa-source.sh)
   if sa_no_package; then _sa=; fi
+  # (gnupg2: sa-update checks the rules it fetches with gpg. That package
+  # brings it, but Maia's SpamAssassin needs it without the package.)
   # shellcheck disable=SC2086
-  pkgin_all $_sa \
+  pkgin_all $_sa gnupg2 \
     p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-postgresql \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \
