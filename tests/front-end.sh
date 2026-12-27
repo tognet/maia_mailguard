@@ -501,9 +501,19 @@ got=$(TERM=xterm MAIA_COLOR=1 sh -c ". ./$os/scripts/installer-lib.sh; installer
 [ "$got" = "1//" ] && ok "an installer has them before it shows anything: unattended, and without colour" \
     || fail "installer_options --unattended --no-color gave: $got"
 got=$(sh -c '. ./frontend/options.sh
-    options_read --check --parts=scan,web --url=https://mail.example.com/maia/ && echo "$MAIA_CHECK_PARTS $MAIA_CHECK_URL"
-    for o in "--check --parts=scan,dog" "--check --url=mail.example.com" "--parts=scan" "--url=http://x/"; do options_read $o || echo "$?"; done' 2>&1 | grep -v '^usage')
-[ "$got" = "scan,web https://mail.example.com/maia/
+    options_read --check --parts=scan,web --url=https://mail.example.com/maia/ --mail=joe.x+y@mail.example.com && echo "$MAIA_CHECK_PARTS $MAIA_CHECK_URL $MAIA_CHECK_MAIL"
+    for o in "--mail=joe@example.com" "--check --mail=joe" "--check --mail=a@b@c.d" "--check --mail=a;b@c.d" "--check --mail=" \ "--check --parts=scan,dog" "--check --url=mail.example.com" "--parts=scan" "--url=http://x/"; do options_read $o || echo "$?"; done' 2>&1 | grep -v '^usage')
+[ "$got" = "scan,web https://mail.example.com/maia/ joe.x+y@mail.example.com
+--mail goes with --check
+2
+--mail takes one address, NAME@DOMAIN: not 'joe'
+2
+--mail takes one address, NAME@DOMAIN: not 'a@b@c.d'
+2
+--mail takes one address, NAME@DOMAIN: not 'a;b@c.d'
+2
+--mail takes one address, NAME@DOMAIN: not ''
+2
 --parts takes scan, web, cron and mx, with a comma between, or none: not 'dog'
 2
 --url takes the web interface's address, http://... or https://...: not 'mail.example.com'
@@ -511,7 +521,7 @@ got=$(sh -c '. ./frontend/options.sh
 --parts goes with --check
 2
 --url goes with --check
-2" ] && ok "--parts and --url go with --check, and what they cannot be is said" || fail "--parts and --url gave: $got"
+2" ] && ok "--parts, --url and --mail go with --check, and what they cannot be is said" || fail "--parts, --url and --mail gave: $got"
 if sh upgrade/maia-upgrade.sh --installed >/dev/null 2>&1; then
     echo "skip - ./install --show-roles on a host without Maia Mailguard: this one has it (tests/found-screen.sh)"
 else
@@ -593,6 +603,68 @@ PL
             && ck web "http://127.0.0.1:$closed/maia/login.php" | grep -q '^bad no web server answers at ' \
             && ok "check.pl: the login page and what configtest.php there says, a wrong address, a page that fails, and no web server" \
             || { fail "check.pl web:"; cat "$work/out"; }
+    fi
+    # the three messages: a mail server that takes them, and writes the log as
+    # Postfix and maiad do, as MODE says it goes
+    if perl -MNet::SMTP -MMIME::Base64 -e 1 2>/dev/null; then
+        cat >"$work/smtp.pl" <<'PL'
+use strict; use IO::Socket::INET; use MIME::Base64;
+my ($dir, $mode) = @ARGV;
+my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5, ReuseAddr => 1) or die "$!";
+open(my $f, '>', "$dir/smtp.new"); print $f $s->sockport, "\n"; close $f; rename("$dir/smtp.new", "$dir/smtp-port");
+alarm(60); my $n = 0;
+while (my $c = $s->accept) {
+    $c->autoflush(1); print $c "220 mx ESMTP\r\n";
+    while (my $l = <$c>) {
+        if ($l =~ /^RCPT/i && $mode eq 'refuse') { print $c "554 5.7.1 <x\@y.z>: Relay access denied\r\n" }
+        elsif ($l =~ /^DATA/i) {
+            print $c "354 go\r\n"; my $t = '';
+            while (my $d = <$c>) { last if $d =~ /^\.\r?$/; $t .= $d }
+            $n++; print $c "250 2.0.0 Ok: queued as AAA$n\r\n";
+            my ($id) = $t =~ /^Message-ID: <(.*?)>/m; my ($from) = $t =~ /^From: .*<(.*?)>/m;
+            my $b64 = $t =~ /base64.*?\r?\n\r?\n(.*?)\r?\n\r?\n/s ? decode_base64($1) : '';
+            my $is = $t =~ /^XJS\*C4JDBQADN1.*C\.34X\r?$/m ? 'spam' : length($b64) == 68 && $b64 =~ /EICAR/ ? 'virus' : 'clean';
+            open(my $log, '>>', "$dir/maillog"); my $at = 'Dec 27 08:00:01 mx';
+            if ($mode ne 'silent' || $is ne 'virus') {
+                my %say = (clean => 'Passed CLEAN', spam => 'Blocked SPAM', virus => 'Blocked INFECTED (Eicar-Test-Signature)');
+                %say = (%say, spam => 'Passed CLEAN') if $mode eq 'silent';
+                print $log "$at maiad[7]: (00007-0$n) $say{$is}, <> -> <joe\@example.com>, Queue-ID: AAA$n, Message-ID: <$id>, Hits: ", ($is eq 'spam' && $mode ne 'silent' ? '1000.1' : '0.2'), ", 2310 ms\n";
+                if ($is eq 'clean') {
+                    print $log "$at postfix/smtp[8]: AAA$n: to=<joe\@example.com>, relay=127.0.0.1[127.0.0.1]:10024, delay=2, dsn=2.6.0, status=sent (250 2.6.0 Ok, id=00007-0$n, from MTA([127.0.0.1]:10025): 250 2.0.0 Ok: queued as BBB$n)\n";
+                    print $log "$at postfix/local[9]: BBB$n: to=<joe\@example.com>, relay=local, delay=0.1, dsn=2.0.0, status=", ($mode eq 'silent' ? 'deferred (connect to mail.example.com[10.0.0.1]:25: Connection refused)' : 'sent (delivered to maildir)'), "\n";
+                }
+            }
+            close $log;
+        }
+        elsif ($l =~ /^QUIT/i) { print $c "221 bye\r\n"; last }
+        else { print $c "250 ok\r\n" }
+    }
+    close $c;
+}
+PL
+        # sample MODE SECONDS: check.pl's answer, with that server
+        sample() {
+            rm -f "$work/smtp-port"; : >"$work/maillog"
+            perl "$work/smtp.pl" "$work" "$1" 2>>"$work/perl-said" &
+            _sp=$!
+            _n=0; while [ ! -f "$work/smtp-port" ] && [ "$_n" -lt 10 ]; do sleep 1; _n=$((_n + 1)); done
+            ck mail joe@example.com "$(cat "$work/smtp-port")" "$2" '' "$work/maillog" >"$work/out"
+            kill "$_sp" 2>/dev/null; wait "$_sp" 2>/dev/null
+        }
+        sample fine 30
+        [ "$(sed 's/ .*//' "$work/out" | tr '\n' ' ')" = "ok ok ok " ] \
+            && grep -q '^ok the clean message was scanned in 2.3 seconds, with a score of 0.2, and delivered (local: delivered to maildir)' "$work/out" \
+            && grep -q '^ok the sample of spam (GTUBE) was found in 2.3 seconds, with a score of 1000.1, and is in the quarantine' "$work/out" \
+            && grep -q '^ok the sample of a virus (EICAR) was found in 2.3 seconds (Eicar-Test-Signature), and is in the quarantine' "$work/out" \
+            && ok "check.pl: the three messages, and what became of each, from the log" || { fail "check.pl mail:"; cat "$work/out"; cat "$work/maillog"; }
+        sample silent 4
+        grep -q '^warn the clean message was scanned .* is not delivered: deferred (connect to mail.example.com' "$work/out" \
+            && grep -q '^bad the sample of spam (GTUBE) was not found: it was taken for CLEAN, with a score of 0.2, and passed on' "$work/out" \
+            && grep -q '^bad the sample of a virus (EICAR): nothing came of it in ' "$work/out" \
+            && ok "check.pl: one that waits, spam that is not found, and one of which nothing is heard" || { fail "check.pl mail, where it goes wrong:"; cat "$work/out"; }
+        sample refuse 4
+        [ "$(grep -c '^bad' "$work/out")" = 1 ] && grep -q '^bad the clean message was not taken at port .*Relay access denied' "$work/out" && grep -q '^do this host has to take mail for that address' "$work/out" \
+            && ok "check.pl: an address that this host takes no mail for" || { fail "check.pl mail, refused:"; cat "$work/out"; }
     fi
     got=$(ck settings "$work/maiad.conf" "$work/maiad.conf"; printf '%s\n' '$sevenzip = 1;' '#$sa_timeout = 2;' '$new_one = 3;' >"$work/tmpl"; ck settings "$work/tmpl" "$work/maiad.conf")
     [ "$got" = '$new_one' ] && ok "check.pl: the settings that a configuration does not name, in a comment either" || fail "check.pl settings gave: $got"
