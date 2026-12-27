@@ -1,0 +1,104 @@
+name: trials
+
+# A person's ways through the installer, on fresh systems (tests/trials). For
+# the branch installer-trials alone: each push runs what tests/trials/jobs.json
+# lists.
+on:
+  push:
+    branches: [installer-trials]
+
+permissions:
+  contents: read
+
+env:
+  MAIA_NETBSD_MIRROR: https://ftp.NetBSD.org
+
+jobs:
+  pick:
+    runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.p.outputs.linux }}
+      bsd: ${{ steps.p.outputs.bsd }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        run: |
+          python3 - <<'PY' >>"$GITHUB_OUTPUT"
+          import json
+          j = json.load(open("tests/trials/jobs.json"))
+          images = {"debian-12": "debian:12", "debian-13": "debian:13", "ubuntu-24": "ubuntu:24.04", "almalinux-9": "almalinux:9", "almalinux-10": "almalinux:10",
+                    "rocky-9": "rockylinux/rockylinux:9", "rocky-10": "rockylinux/rockylinux:10", "centos-10": "quay.io/centos/centos:stream10",
+                    "fedora-44": "fedora:44", "fedora-45": "fedora:45", "arch": "archlinux:latest"}
+          l, b = [], []
+          for system, chains in j.items():
+              for c in chains.split():
+                  if system in images: l.append({"system": system, "image": images[system], "chain": c})
+                  else: b.append({"system": system, "os": system.split("-")[0], "release": system.split("-")[1], "chain": c})
+          print("linux=" + json.dumps(l)); print("bsd=" + json.dumps(b))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  linux:
+    needs: pick
+    if: ${{ needs.pick.outputs.linux != '[]' }}
+    name: ${{ matrix.system }} ${{ matrix.chain }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.linux) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: A fresh ${{ matrix.image }}, with systemd
+        run: bash tests/linux/start-system.sh "${{ matrix.image }}"
+      - name: The trial
+        run: docker exec -w /root/maia maia-test python3 tests/trials/trial.py ${{ matrix.chain }}
+
+  bsd:
+    needs: pick
+    if: ${{ needs.pick.outputs.bsd != '[]' }}
+    name: ${{ matrix.system }} ${{ matrix.chain }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.bsd) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then exit 0; fi
+            sleep 30
+          done
+          exit 1
+      - name: The trial, on FreeBSD
+        if: ${{ matrix.os == 'freebsd' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: pkg install -y python3
+          run: python3 tests/trials/trial.py ${{ matrix.chain }}
+      - name: The trial, on OpenBSD
+        if: ${{ matrix.os == 'openbsd' }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          prepare: pkg_add -I python%3
+          run: python3 tests/trials/trial.py ${{ matrix.chain }}
+      - name: The trial, on NetBSD
+        if: ${{ matrix.os == 'netbsd' }}
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          envs: 'MAIA_NETBSD_MIRROR'
+          prepare: |
+            PKG_PATH="$MAIA_NETBSD_MIRROR/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313
+          run: |
+            $(ls /usr/pkg/bin/python3.[0-9]* | grep -v config | head -n 1) tests/trials/trial.py ${{ matrix.chain }}

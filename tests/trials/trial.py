@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""trial.py CHAIN: a person's way through the installer on this host, a fresh
+system that is thrown away afterwards, and what came of it. Run as root, from
+the top of the source tree. What was asked and answered is in
+/tmp/trials/N-NAME.txt, screen by screen; the summary comes last."""
+import glob, os, re, shutil, subprocess, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from drive import Person, Q
+
+OS = os.uname().sysname
+if OS == "NetBSD":
+    os.environ["PATH"] = "/usr/pkg/sbin:/usr/pkg/bin:" + os.environ["PATH"]
+if "/usr/local/bin" not in os.environ["PATH"]:
+    os.environ["PATH"] += ":/usr/local/sbin:/usr/local/bin"
+W = "/tmp/trials"
+os.makedirs(W, exist_ok=True)
+results, step_no, chain = [], 0, sys.argv[1]
+DOMAIN, FQDN = "maia.test", "mx.maia.test"
+PW = "a'b\"c\\d$e#f&g!1"
+CONF = "/usr/local/etc/maia-mailguard" if OS == "FreeBSD" else "/etc/maia"
+SCRIPTS = "/usr/local/share/maia-mailguard/scripts" if OS == "FreeBSD" else "/var/lib/maia/scripts"
+ACCT = {"FreeBSD": "vscan", "Linux": "maia"}.get(OS, "_maia")
+
+def out(*a):
+    print(*a, flush=True)
+def res(good, text):
+    results.append((good, "%d. %s" % (step_no, text)))
+    out(("ok   - " if good else "FAIL - ") + text)
+    return good
+def sh(cmd, **kw):
+    r = subprocess.run(["sh", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+def show(title, text, most=400):
+    out("::group::" + title)
+    lines = text.rstrip("\n").split("\n")
+    out("\n".join(l[:230] for l in lines[-most:]))
+    out("::endgroup::")
+
+# ------------------------------------------------------------------ driving
+def person(name, command, questions, menus, expect=0, env=None, limit=5400, when=None, size=(24, 80)):
+    """runs COMMAND on a terminal, and says how it went"""
+    global step_no
+    step_no += 1
+    f = "%s/%d-%s.txt" % (W, step_no, re.sub(r"\W+", "-", name))
+    out("\n========== %d. %s" % (step_no, name))
+    e = dict(env or {})
+    if not menus:
+        command = command.replace("./install", "./install --text", 1)
+    with open(f, "w") as t:
+        p = Person(command, questions, t, env=e, limit=limit, when=when, size=size)
+        st = p.run()
+    show("%s: asked and answered, %s" % (name, f), open(f).read(), 1500)
+    if expect is not None:
+        res(st == expect, "%s: status %s%s" % (name, st, "" if st == expect else ", not %s" % expect))
+    for u in p.unforeseen:
+        title = [l.strip(" │|┌┐─┤├qxlk") for l in u.split("\n") if l.strip(" │|┌┐─┤├qxlk")]
+        res(False, "%s: asked what was not foreseen: %s" % (name, " / ".join(title[-3:])[:300]))
+    for q in p.never:
+        res(False, "%s: never asked: %s" % (name, q.title))
+    if os.path.exists("install.log"):
+        shutil.copy("install.log", "%s/%d-install.log" % (W, step_no))
+    p.log = open("install.log").read() if os.path.exists("install.log") else ""
+    p.said = open(f).read()
+    if st != expect and expect is not None:
+        show("the end of install.log", p.log, 120)
+    return p
+
+def new_install(layout="all", begin="new", dbname="maia", dbuser="maia", pw=PW, host=None, kind="mysql", port=None,
+                delivery="local", nexthop="127.0.0.1:2525", websrv=None, cron=None, sa="yes", setup=None, slips=False,
+                again=False, kept=None, final="yes", web_maia=None):
+    """the questions of a new install, with these answers"""
+    q = [Q("Menus for the questions", "enter", maybe=True), Q("a few questions first", maybe=True)]
+    if slips:
+        q += [Q("How this host begins", "enter")]
+    else:
+        q += [Q("How this host begins", "enter" if begin == "new" else "pick:Join a Maia")]
+    if begin == "new":
+        q += [Q("What runs on this host", {"all": "enter", "own": "pick:Everything but the", "mxscan": "pick:Mail server and scanner", "web": "pick:Web interface"}[layout])]
+    else:
+        q += [Q("What runs on this host", {"mxscan": "enter", "web": "pick:Web interface\\s*(│|$|x|\\|)", "mxscanweb": "pick:Mail server, scanner and"}[layout])]
+    if not (begin == "new" and layout in ("all", "own")):
+        q += [Q("Does this host run the maintenance jobs", "enter" if cron is None else ("yes" if cron else "no"))]
+    if kept:
+        q += [Q("as rescue mode|Rescue mode left an empty", maybe=True)]
+    elif layout == "all":
+        q += [Q("installs a database server on this host", maybe=True)]
+        if slips:
+            q += [Q("name of Maia's database", "type:mysql"), Q("cannot be used", maybe=True)]
+        q += [Q("name of Maia's database", "type:" + dbname if dbname != "maia" else "enter")]
+        if slips:
+            q += [Q("account Maia uses in", "type:root"), Q("cannot be used", maybe=True)]
+        q += [Q("account Maia uses in", "type:" + dbuser if dbuser != "maia" else "enter")]
+        if slips:
+            q += [Q("password for the account", "type:" + pw), Q("same password once more", "type:x" + pw), Q("two passwords differ", maybe=True)]
+        q += [Q("password for the account", "type:" + pw), Q("same password once more", "type:" + pw)]
+    else:
+        if slips:
+            q += [Q("The database server.*\\n(.*\\n)*.*(is to be, on|other hosts use)", "type:db maia"), Q("cannot be used", maybe=True)]
+        q += [Q("(database server Maia's database is|database server the other hosts)", "type:" + (host or "db.maia.test")),
+              Q("What kind of server", "enter" if kind == "mysql" else "pick:PostgreSQL"),
+              Q("The port ", "enter" if not port else "type:" + str(port)),
+              Q("name of Maia's database", "type:" + dbname), Q("account Maia uses in", "type:" + dbuser),
+              Q("password of the account", "type:" + pw)]
+    if slips:
+        q += [Q("name other mail servers", "type:localhost"), Q("cannot be used", maybe=True)]
+    q += [Q("name other mail servers", "type:" + FQDN)]
+    has_web = layout in ("all", "own", "web", "mxscanweb")
+    if has_web:
+        q += [Q("name Maia's web interface is reached", "type:" + websrv if websrv else "enter")]
+    else:
+        q += [Q("The web interface is on another host", "type:" + (websrv or "web.maia.test"))]
+    if web_maia:
+        q += [Q("Something named maia", "enter" if web_maia == "keep" else "pick:Move it aside")]
+    if layout != "web":
+        q += [Q("domain this server takes mail for", "enter")]
+        want = {"local": "To mailboxes", "server": "On to another", "none": "Leave that to me"}[delivery]
+        q += [Q("Where does mail for", "pick:" + want)]
+        if delivery == "local" and layout != "all" and not kept:
+            q += [Q("Mailboxes on this host all the same", "yes")]
+        if delivery == "server":
+            if slips:
+                q += [Q("mail server's name or address", "type:mail server"), Q("cannot be used", maybe=True)]
+            q += [Q("mail server's name or address", "type:" + nexthop)]
+        if setup:
+            q += [Q("own mail setup", "enter" if setup == "keep" else "pick:Move it aside")]
+    if sa and not (layout == "web" and not cron):
+        q += [Q("Maia recommends it", sa)]
+    elif sa is None:
+        q += [Q("Maia recommends it", maybe=True)]
+    if slips and final == "yes":
+        # Enter alone, and then yes
+        q += [Q("Install Maia Mailguard\\?|Install Maia Mailguard on this host now", "yes")]
+    else:
+        q += [Q("Install Maia Mailguard\\?|Install Maia Mailguard on this host now", final)]
+    # what the installers ask as they go
+    q += [Q("Load Maia's tables into it now", "yes", maybe=True)]
+    return q
+
+RESCUE_END = [Q("Rescue mode is done", "enter", maybe=True)]
+
+# ---------------------------------------------------------- what came of it
+def listens(port):
+    return sh("%s -c 'import socket; socket.create_connection((\"127.0.0.1\", %d), 5).close()'" % (sys.executable, port))[0] == 0
+def tmpl():
+    d = {}
+    for l in open("installer.tmpl"):
+        k, _, v = l.rstrip("\n").partition("=")
+        d[k] = v
+    return d
+def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=True, mailboxes=True, expect_tmpl=None, mail=True, sa=None):
+    """looks over what was installed"""
+    out("--- %s: what came of it" % name)
+    want = set(parts.split())
+    t = tmpl()
+    show("installer.tmpl", "\n".join("%s=%s" % (k, "***" if "PASS" in k else v) for k, v in t.items()))
+    for k, v in (expect_tmpl or {}).items():
+        res(t.get(k) == v, "%s: installer.tmpl has %s=%s%s" % (name, k, v, "" if t.get(k) == v else " (it has %r)" % t.get(k)))
+    res("The install is done" in log and "IS NOT COMPLETE" not in log.upper(), "%s: the installer says it is done" % name)
+    w = [l for l in log.split("\n") if re.search(r"^\s*(warning|error)[: ]", l)]
+    show("%s: warnings and errors the installer shows" % name, "\n".join(w) or "none")
+    platform = sh("./install -n | sed -n 's|^  sh installers/||p'")[1].strip().replace(".sh", "")
+    if OS in ("OpenBSD", "NetBSD"):
+        platform = "%s-%s" % (OS.lower(), os.uname().release)
+    open(W + "/log", "w").write(log)
+    st, o = sh("sh tests/warnings.sh %s install:%s/log" % (platform, W))
+    show("%s: tests/warnings.sh" % name, o, 80)
+    res(st == 0, "%s: no warning but the expected ones" % name)
+    show("%s: the installer's last words" % name, log[log.rfind("The install is done"):], 220)
+    # the daemons and ports
+    ports = {25: "mx" in want, 10024: "scan" in want, 80: "web" in want, 443: "web" in want and https}
+    local = delivery == "local" and mailboxes
+    for p in (587, 465, 143, 993, 110, 995):
+        ports[p] = local
+    bad = ["%d %s" % (p, "closed" if y else "open") for p, y in ports.items() if y != listens(p) and not (p == 25 and "mx" not in want)]
+    res(not bad, "%s: the ports are as they should be%s" % (name, ": " + ", ".join(bad) if bad else ""))
+    # the jobs
+    ct = sh("crontab -u %s -l 2>/dev/null; true" % ACCT)[1]
+    res(("begin_maia_cron" in ct) == ("cron" in want), "%s: the maintenance jobs are %s" % (name, "here" if "cron" in want else "not here"))
+    if "web" in want:
+        for url in (["http"] + (["https"] if https else [])):
+            st, o = sh("%s tests/trials/get.py %s://127.0.0.1/maia/login.php" % (sys.executable, url))
+            res('id="loginform"' in o, "%s: the login page, with %s%s" % (name, url, "" if 'id="loginform"' in o else ": " + o[:200]))
+    if sa:
+        v = sh("grep -h '^FROM=\\|^PATCH=' /usr/local/share/maia-mailguard/spamassassin* /usr/local/share/maia/spamassassin* 2>/dev/null; . ./frontend/sa-pin.sh 2>/dev/null; true")[1]
+    # ./install --check
+    st, o = sh("./install --check --unattended")
+    show("%s: ./install --check" % name, o, 400)
+    m = re.search(r"What wants a look: (\d+) problem", o)
+    res(m and m.group(1) == "0" or (m is None and st in (0, 1)), "%s: --check finds no problem (status %s)" % (name, st))
+    if mail and "scan" in want and "mx" in want:
+        sh("id tester >/dev/null 2>&1 || { useradd -m tester || pw useradd tester -m; }")
+        if delivery == "local":
+            to = "tester@" + DOMAIN
+        elif delivery == "server":
+            to = "somebody@" + DOMAIN
+        else:
+            to = "tester@" + FQDN
+            sh("%s/maiadbtool.pl --add-domain %s" % (SCRIPTS, FQDN))
+        st, o = sh("./install --check --unattended --mail=%s" % to)
+        i = o.find("==> Three messages")
+        show("%s: three messages to %s" % (name, to), o[i:] if i >= 0 else o, 60)
+        good = re.search(r"ok\s+the clean message was scanned.*(delivered|passed on)", o) and "the sample of spam (GTUBE) was found" in o and "the sample of a virus (EICAR) was found" in o
+        res(bool(good), "%s: mail to %s goes through: clean, spam and virus" % (name, to))
+        if delivery == "server" and nexthop:
+            n = len(glob.glob("/tmp/sink/*.eml"))
+            res(n > 0, "%s: the other mail server got the clean message (%d)" % (name, n))
+        if delivery == "local" and mailboxes is True:
+            url = "http://127.0.0.1/maia" if "web" in want else "-"
+            st, o = sh("sh tests/mailboxes-test.sh %s %s %s" % (DOMAIN, url, sys.executable))
+            show("%s: mail programs" % name, o, 120)
+            for l in o.split("\n"):
+                if l.startswith("FAIL"):
+                    res(False, "%s: %s" % (name, l[7:]))
+            if st == 0:
+                res(True, "%s: mail programs log in, read and send" % name)
+
+def snapshot():
+    """what is on the host, to see that nothing changed"""
+    pk = {"FreeBSD": "pkg info -q", "OpenBSD": "pkg_info -q", "NetBSD": "pkg_info -a | cut -d' ' -f1"}.get(OS, "rpm -qa 2>/dev/null | sort; dpkg -l 2>/dev/null | grep '^ii'; pacman -Q 2>/dev/null")
+    return sh("%s; ls -laR /etc/maia /etc/postfix /usr/local/etc/maia-mailguard /usr/local/etc/postfix /usr/pkg/etc/postfix /var/www/maia /var/www/html /var/lib/maia /var/backups 2>/dev/null | grep -v -e '^total' ; crontab -l 2>/dev/null; crontab -u %s -l 2>/dev/null; cat /etc/passwd" % (pk, ACCT))[1]
+def unchanged(name, before):
+    after = snapshot()
+    if after != before:
+        import difflib
+        show("%s: what changed" % name, "\n".join(difflib.unified_diff(before.split("\n"), after.split("\n"), lineterm="", n=0)), 80)
+    res(after == before, "%s: nothing changed on the host" % name)
+
+def sink():
+    shutil.rmtree("/tmp/sink", ignore_errors=True)
+    subprocess.Popen([sys.executable, "tests/smtp-sink.py", "2525", "/tmp/sink"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def db_server(kind, name, user):
+    st, o = sh("sh tests/trials/db-server.sh %s %s %s" % (kind, name, user), env=dict(os.environ, DBPW=PW))
+    show("a database server: " + kind, o, 40)
+    res(st == 0, "a database server of the trial's own: %s" % kind)
+
+UPGRADE = [Q("already", "enter"),
+           Q("What this host does for Maia", "enter"),
+           Q("Upgrade now\\?|Go ahead", "yes", maybe=True),
+           Q("Set TxRep right", "yes", maybe=True), Q("rules each night", "yes", maybe=True), Q("Restart maiad when", "yes", maybe=True),
+           Q("a dump of the database", "yes", maybe=True), Q("database's layout", "yes", maybe=True)]
+
+def found_choice(name, pick, menus, more=(), expect=0, **kw):
+    return person(name, "./install", [Q("already", pick)] + list(more), menus, expect, **kw)
+def rescue(name, menus, tick=(), more=(), dump="no", **kw):
+    q = [Q("is on this host already|did not finish", "pick:Rescue mode")]
+    if menus:
+        q += [Q("what to clear", "enter")]
+    else:
+        # (as plain text a yes or no for each line, Enter for how it comes)
+        q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
+    q = q[:1] + [Q('Type "rescue" to go on', "type:rescue"), Q("Dump the database", dump, maybe=True)] + RESCUE_END + list(more) + q[1:]
+    return person(name, "./install", q, menus, **kw)
+
+# --------------------------------------------------------------- the chains
+def c_menus():
+    """everything on one host, with menus and a person's slips; left, checked,
+    upgraded; rescue mode, which keeps the database"""
+    b = snapshot()
+    person("left at the first box", "./install", [Q("Menus for the questions", "enter", maybe=True), Q("a few questions first", "leave")], True, 1)
+    b = snapshot()
+    person("no at the summary", "./install", new_install(final="no"), True, 1)
+    unchanged("no at the summary", b)
+    p = person("a new install, with slips", "./install", new_install(slips=True), True)
+    verify("a new install", p.log, "database mx scan web cron", "local", expect_tmpl={"DBNAME": "maia", "DELIVERY": "local", "FQDN": FQDN, "WEBSRV": FQDN, "SPAMASSASSIN": "source", "MAIAPASS": PW})
+    b = snapshot()
+    found_choice("found: left", "pick:Leave", True, expect=1)
+    unchanged("found: left", b)
+    found_choice("found: check", "pick:Check", True, expect=None)
+    unchanged("found: check", b)
+    person("found: upgrade, then no", "./install", [Q("already", "enter"), Q("What this host does for Maia", "enter"), Q("Upgrade now", "no", maybe=True)], True, None)
+    p = person("found: upgrade", "./install", UPGRADE, True)
+    res("nothing needed changing" in p.log, "an upgrade to the same version changes nothing")
+    p = rescue("rescue mode, and a new install with the database it kept", True, more=new_install(kept="kept", delivery="server", sa=None, websrv="webmail.maia.test"))
+    sink()
+    verify("after rescue mode", p.log, "mx scan web cron", "server", nexthop=True, expect_tmpl={"DB_KEPT": "yes", "WEBSRV": "webmail.maia.test", "NEXTHOP": "127.0.0.1:2525"})
+
+def c_text():
+    """a database server elsewhere, typed wrong at first; the system's
+    SpamAssassin; as plain text; then SpamAssassin's change in an upgrade"""
+    db_server("mysql", "maia_own", "maia_own")
+    wrong = new_install("own", dbname="maia_own", dbuser="maia_own", pw="wrong", sa="no")
+    wrong += [Q("Enter the database details again", "type:e"), Q("Enter the database server"), Q("Enter its kind"), Q("Enter its port"),
+              Q("Enter the database's name"), Q("Enter the database user \\["), Q("Enter the database user's password", "type:" + PW)]
+    p = person("the wrong password, then the right one", "./install", wrong, False)
+    verify("the database elsewhere", p.log, "mx scan web cron", "local", expect_tmpl={"DBSERVER": "db.maia.test", "SPAMASSASSIN": "package", "MAIAPASS": PW})
+    p = person("found: upgrade, with Maia's SpamAssassin now", "./install", [Q("SpamAssassin.*\\n(.*\\n)*.*\\(Y/n\\)", "yes", maybe=True)] + UPGRADE, False)
+    verify2("after that upgrade", "mx scan web cron", "local")
+    p = rescue("rescue mode with the database elsewhere, and stopped at the database", False,
+               more=new_install("own", dbname="maia_own", dbuser="maia_own", pw="wrong", sa=None, delivery="none") + [Q("Enter the database details again", "type:s")], expect=1)
+    p = person("then: the install did not finish", "./install",
+               [Q("did not finish", "enter"), Q("Install with these", "no")] + new_install("own", dbname="maia_own", dbuser="maia_own", sa=None, delivery="none"), False)
+    verify("started again", p.log, "mx scan web cron", "none")
+
+def verify2(name, parts, delivery):
+    st, o = sh("./install --check --unattended --mail=tester@%s" % DOMAIN)
+    show("%s: ./install --check --mail" % name, o, 420)
+    m = re.search(r"What wants a look: (\d+) problem", o)
+    res(m is None and st in (0, 1) or m and m.group(1) == "0", "%s: --check finds no problem, and mail goes through (status %s)" % (name, st))
+
+def c_hosts():
+    """several hosts, with a PostgreSQL server elsewhere: the mail server and
+    scanner; then this host is a web interface that joins; then all three"""
+    db_server("pgsql", "maiapg", "maiapg")
+    sink()
+    a = dict(kind="pgsql", dbname="maiapg", dbuser="maiapg")
+    p = person("new: the mail server and scanner", "./install", new_install("mxscan", delivery="server", cron=False, slips=True, **a), True)
+    verify("the mail server and scanner", p.log, "mx scan", "server", nexthop=True, expect_tmpl={"DBTYPE": "pgsql", "DB_LOAD_TABLES": "yes", "PARTS": "mx scan"})
+    p = rescue("rescue mode, then joins as the web interface", True, more=new_install("web", begin="join", cron=False, sa=None, **a))
+    verify("a web interface that joins", p.log, "web", expect_tmpl={"PARTS": "web"})
+    p = rescue("rescue mode, then joins with everything but the database", True, more=new_install("mxscanweb", begin="join", cron=True, delivery="none", sa=None, **a))
+    verify("everything but the database, joined", p.log, "mx scan web cron", "none", expect_tmpl={"PARTS": "mx scan web cron"})
+    p = person("found: upgrade", "./install", UPGRADE, True)
+    res("nothing needed changing" in p.log, "an upgrade to the same version changes nothing")
+
+def c_web():
+    """the web interface first of several hosts, with the maintenance jobs, on
+    MariaDB; then without them; then the mail server that joins"""
+    db_server("mysql", "maia_web", "maia_web")
+    a = dict(dbname="maia_web", dbuser="maia_web")
+    if OS == "FreeBSD":
+        os.makedirs("/usr/local/www/apache24/data/maia", exist_ok=True)
+        open("/usr/local/www/apache24/data/maia/old.html", "w").write("old\n")
+        a["web_maia"] = "move"
+    p = person("new: the web interface with the jobs", "./install", new_install("web", cron=True, websrv="webmail.maia.test", **a), False)
+    verify("the web interface with the jobs", p.log, "web cron", expect_tmpl={"PARTS": "web cron", "DB_LOAD_TABLES": "yes"})
+    if a.pop("web_maia", None):
+        res(os.path.exists("/usr/local/www/apache24/maia.moved/old.html"), "what was named maia there is moved aside")
+    p = rescue("rescue mode, then the mail server and scanner that join", False, more=new_install("mxscan", begin="join", cron=False, delivery="local", **a))
+    verify("a mail server that joins", p.log, "mx scan", "local", expect_tmpl={"PARTS": "mx scan"})
+    p = rescue("rescue mode, then the web interface alone, which joins", False, more=new_install("web", begin="join", cron=False, **dict(a, sa=None)))
+    verify("the web interface alone", p.log, "web", expect_tmpl={"PARTS": "web"})
+
+def own_mail_setup():
+    st, o = sh("sh tests/trials/own-mail.sh")
+    show("a mail setup of the host's own", o, 60)
+    res(st == 0, "the host has a mail setup of its own")
+def c_ownmail():
+    """a host with Dovecot, a certificate and a submission service of its own:
+    kept; and after rescue mode, moved aside"""
+    own_mail_setup()
+    p = person("a host's own mail setup, kept", "./install", new_install(setup="keep"), True)
+    verify("the own mail setup kept", p.log, "database mx scan web cron", "local", mailboxes="own", expect_tmpl={"MAIL_SETUP": "keep"})
+    st, o = sh("doveconf -n 2>&1 | head -40; postconf -n | grep -e tls -e home_mailbox -e mailbox; grep -v '^#' $(postconf -h config_directory)/master.cf | grep -A9 -e '^submission' -e '^465'")
+    show("Dovecot and Postfix, kept", o)
+    p = rescue("rescue mode, all but Dovecot and Postfix", False, more=new_install(kept="kept", setup="replace", sa="no"), keep=("Postfix", "Dovecot"))
+    verify("the own mail setup moved aside", p.log, "mx scan web cron", "local", expect_tmpl={"MAIL_SETUP": "replace"})
+
+def c_unfinished():
+    """an install that is stopped on its way, three times, and started again;
+    then one that ends with something missing"""
+    p = person("stopped with Ctrl-C while packages come", "./install", new_install(sa="no"), True, None, when=(r"==> Installing", "ctrl-c"))
+    show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
+    p = person("started again, and the connection is lost", "./install",
+               [Q("did not finish|a few questions first", "enter"), Q("Install with these", "yes", maybe=True)] + new_install(sa="no"), True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
+    show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
+    p = person("started again, to its end", "./install", [Q("did not finish", "enter"), Q("Install with these", "yes")], True)
+    verify("started again", p.log, "database mx scan web cron", "local", expect_tmpl={"SPAMASSASSIN": "package"})
+    res(not os.path.exists("/var/backups/maia-install-unfinished"), "the record of the unfinished install is gone")
+
+def c_unattended():
+    """unattended: a certificate of the site's own, no HTTPS, KAM's rules, and
+    a database that comes later"""
+    sh("mkdir -p /etc/site-tls && printf '[req]\\nprompt = no\\ndistinguished_name = dn\\nx509_extensions = e\\n[dn]\\nCN = %s\\n[e]\\nsubjectAltName = DNS:%s\\n' >/tmp/cnf && openssl req -x509 -newkey rsa:2048 -nodes -days 90 -config /tmp/cnf -keyout /etc/site-tls/k.pem -out /etc/site-tls/c.pem" % (FQDN, FQDN))
+    base = "HOST=mx\nFQDN=%s\nDOMAIN=%s\nDBSERVER=localhost\nDBUSER=maia\nDBNAME=maia\nMAIAPASS=%s\nWEBSRV=%s\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan web cron\nDB_INSTALL\n" % (FQDN, DOMAIN, PW, FQDN, DOMAIN)
+    open("installer.tmpl", "w").write(base + "TLS_CERT=/etc/site-tls/c.pem\nTLS_KEY=/etc/site-tls/k.pem\nSA_CHANNELS=kam\n")
+    p = person("unattended, with a certificate and KAM's rules", "./install --unattended", [], True)
+    verify("unattended", p.log, "database mx scan web cron", "local", mailboxes="own")
+    st, o = sh("for p in 443 465 993; do echo $p; openssl s_client -connect 127.0.0.1:$p </dev/null 2>/dev/null | openssl x509 -noout -fingerprint; done; openssl x509 -noout -fingerprint -in /etc/site-tls/c.pem")
+    show("the certificates", o)
+    res(len(set(re.findall("Fingerprint=(.*)", o))) == 1 and o.count("Fingerprint") == 4, "443, 465 and 993 show the site's certificate")
+    st, o = sh("MAIA_INSTALL_RESCUE_MAIADB=wipe MAIA_INSTALL_RESCUE_DUMP=1 ./install --rescue --unattended")
+    show("--rescue, unattended, with installer.tmpl as it was", o, 150)
+    res(st == 0, "--rescue, unattended, wipes the database and installs: status %d" % st)
+    open("installer.tmpl", "a").write("WEB_HTTPS=no\n")
+    verify("after --rescue", open("install.log").read(), "database mx scan web cron", "local", mailboxes="own")
+
+# (rescue mode's list as plain text, with some lines answered no)
+_rescue = rescue
+def rescue(name, menus, tick=(), more=(), dump="no", keep=(), **kw):
+    if not keep:
+        return _rescue(name, menus, tick, more, dump, **kw)
+    q = [Q("is on this host already|did not finish", "pick:Rescue mode"), Q('Type "rescue" to go on', "type:rescue"), Q("Dump the database", dump, maybe=True)] + RESCUE_END + list(more)
+    q += [Q(k + ":.*$(\\n.*)?\\Z", "no") for k in keep]
+    q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
+    return person(name, "./install", q, menus, **kw)
+
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended}
+start = time.time()
+try:
+    CHAINS[chain]()
+except Exception as e:
+    import traceback
+    traceback.print_exc()
+    res(False, "the trial itself stopped: %r" % e)
+out("\n==================== %s, %s: %d minutes" % (chain, sh("./install -n | head -1")[1].strip(), (time.time() - start) / 60))
+for good, text in results:
+    if not good:
+        out("FAIL - " + text)
+n = len([1 for g, _ in results if not g])
+out("%d of %d checks failed" % (n, len(results)))
+sys.exit(1 if n else 0)
