@@ -11,12 +11,12 @@
 # cannot be missed, with how to open them.
 
 # fw_ports MX WEB MAILBOXES (1 or 0 each): the ports, a line for each:
-# PORT|SERVICE|WHAT, SERVICE as firewalld and /etc/services name it
+# PORT|SERVICE|WHAT, SERVICE as firewalld names it
 fw_ports() {
   [ "$1" = 0 ] || echo "25|smtp|mail from other mail servers"
   [ "$2" = 0 ] || echo "80|http|the web interface"
   if [ "$3" = 1 ]; then
-    echo "587|submission|mail that mail programs send"
+    echo "587|smtp-submission|mail that mail programs send"
     echo "143|imap|mail programs reading their mail, with IMAP"
     echo "993|imaps|the same, with TLS from the start"
     echo "110|pop3|mail programs reading their mail, with POP3"

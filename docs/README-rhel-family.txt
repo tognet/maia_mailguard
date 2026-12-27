@@ -157,8 +157,8 @@ The firewall
 
 Where firewalld runs already, the installer lets in what Maia needs, now and
 from the next boot on: the services smtp and http, and with mailboxes on
-this host (DELIVERY=local) submission, imap, imaps, pop3 and pop3s. It
-closes nothing.
+this host (DELIVERY=local) smtp-submission, imap, imaps, pop3 and pop3s.
+It closes nothing.
 
 Where firewalld does not run, the installer neither installs nor starts it,
 out of caution: it would close every port that it has no rule for, SSH's too
