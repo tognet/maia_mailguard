@@ -235,11 +235,11 @@ wt() {
 # show_text TEXT: for plain text questions, wrapped and set in a little
 show_text() { printf '%s\n' "$1" | fold -s -w 74 | sed -e 's/[[:space:]]*$//' -e 's/^/  /' >&2; }
 
-# ui_note TITLE TEXT
+# ui_note TITLE TEXT: status 1 when it was left (Esc)
 # shellcheck disable=SC2046
 ui_note() {
     case "$mode" in
-    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" "$(box_cols)" || true ;;
+    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" "$(box_cols)" || return 1 ;;
     *) say ""; say "$1"; show_text "$2" ;;
     esac
 }
