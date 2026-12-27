@@ -329,7 +329,7 @@ cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" 
 note "with questions: it says that the package is locked, and yes puts Maia's patched SpamAssassin in its place"
 rm -f installer.tmpl
 # (the roles, Enter; SpamAssassin, Enter, which is yes; and go ahead, y)
-printf '\n\ny\n' | sh "$installer" >/tmp/upgrade-ask.log 2>&1 \
+printf '\n\ny\n' | MAIA_INSTALLER=$(basename "$installer" .sh) sh upgrade/maia-upgrade.sh >/tmp/upgrade-ask.log 2>&1 \
     && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $?:"; tail -n 20 /tmp/upgrade-ask.log; }
 sed -n '/^==> SpamAssassin/,$p' /tmp/upgrade-ask.log
 grep -q "This host has the system's" /tmp/upgrade-ask.log && grep -q 'Install the patched SpamAssassin [0-9.]*? (Y/n)' /tmp/upgrade-ask.log \

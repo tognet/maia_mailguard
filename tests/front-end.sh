@@ -866,7 +866,18 @@ hold) echo "$2" >>locks ;;
 unhold) grep -v -x "$2" locks >locks.new; mv locks.new locks ;;
 esac
 STUB
-chmod +x stubs/pkg stubs/apt-mark
+# (dpkg's word for a package that is on hold is not "install")
+cat >stubs/dpkg-query <<'STUB'
+#!/bin/sh
+for p in "$@"; do :; done
+case "$p" in
+held) echo "hold ok installed" ;;
+here) echo "install ok installed" ;;
+gone) echo "deinstall ok config-files" ;;
+*) exit 1 ;;
+esac
+STUB
+chmod +x stubs/pkg stubs/apt-mark stubs/dpkg-query
 (
     . ./frontend/sa-pin.sh
     PATH=$PWD/stubs:$PATH
@@ -878,6 +889,7 @@ chmod +x stubs/pkg stubs/apt-mark
         sa_packages_lock on sa-compile && [ "$(sa_packages_locked)" = "spamassassin sa-compile" ] || exit 1
         sa_packages_lock off spamassassin sa-compile && [ -z "$(sa_packages_locked)" ] && [ "$(cat locks)" = other ] || exit 1
     done
+    sa_pm=apt; sa_pkg_here held && sa_pkg_here here && ! sa_pkg_here gone && ! sa_pkg_here never || exit 1
     sa_pm=dnf; [ -z "$(sa_packages_locked)" ]
 ) >out 2>&1 && ok "a package of SpamAssassin that is locked (pkg lock) or on hold (apt-mark hold) is found, unlocked and locked again" \
     || { fail "locked packages of SpamAssassin are not found, or not unlocked and locked:"; cat out; }

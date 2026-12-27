@@ -272,7 +272,7 @@ sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
-sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^install ok installed'; }
+sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^[a-z]* ok installed'; }
 sa_perl() { perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}' 2>/dev/null; }
 # sa_check WHAT [LOG]: which SpamAssassin is here (tests/sa-release-test.sh)
 sa_check() { sh tests/sa-release-test.sh "$@"; failures=$((failures + $?)); }

@@ -55,7 +55,7 @@ NetBSD)
 *)
     if command -v dpkg-query >/dev/null 2>&1; then
         site=/usr/local/share/perl/$(perl -e 'printf "%vd", $^V'); conf=/etc/spamassassin
-        here() { dpkg-query -W -f '${Status}\n' "$name" 2>/dev/null | grep -q '^install ok installed'; }
+        here() { dpkg-query -W -f '${Status}\n' "$name" 2>/dev/null | grep -q '^[a-z]* ok installed'; }
         unused() { apt-get -s autoremove 2>/dev/null | grep '^Remv ' | grep -i perl; }
     elif command -v rpm >/dev/null 2>&1; then
         site=$(perl -e 'print grep { m{^/usr/local/share/perl5} } @INC')
