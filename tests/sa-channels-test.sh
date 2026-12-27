@@ -125,6 +125,78 @@ status=$?
 [ "$status" = 0 ] && ok "root's crontab runs maia-sa-update in place of sa-update, and sa-update again after; a line of the site's own with options is left" \
     || { fail "root's crontab is not changed as it should be (step $status):"; cat "$t/crontab"; }
 
+# what updates the rules each night (frontend/sa-nightly.sh), looked for in a
+# folder that stands for /, with a systemctl of the test's
+mkdir -p "$t/root/etc/cron.d" "$t/root/etc/cron.daily" "$t/root/usr/bin" "$t/root/usr/local/etc/periodic/daily" "$t/root/usr/local/sbin"
+for f in usr/bin/sa-update usr/local/sbin/maia-sa-update; do echo '#!/bin/sh' >"$t/root/$f"; chmod 755 "$t/root/$f"; done
+cat >"$t/bin/systemctl" <<STUB
+#!/bin/sh
+case "\$*" in
+"list-unit-files --type=timer"*) cat "$t/timers" ;;
+"show -p Unit "*) echo "Unit=\${4%.timer}.service" ;;
+"cat "*) cat "$t/\$2" ;;
+esac
+STUB
+chmod 755 "$t/bin/systemctl"
+: >"$t/timers"; : >"$t/crontab"
+nightly() {
+    (
+        . "./$os/scripts/installer-lib.sh"
+        PATH=$t/bin:$PATH MAIA_NIGHTLY_ROOT=$t/root
+        . ./frontend/sa-nightly.sh
+        crontab() { cat "$t/crontab"; }
+        cron_path=$t/bin
+        sa_package_has() { [ "$1" = "${theirs:-}" ]; }
+        sa_nightly_by "$@"
+    )
+}
+by() { # by WHAT KIND WHERE...: that is what it has to say
+    _what=$1 _kind=$2
+    shift 2
+    _is=$(nightly "$_kind" ${leaving:-})
+    [ "$_is" = "$*" ] && ok "$_what: ${_is:-nothing}" || fail "$_what: '$_is', not '$*'"
+}
+by "nothing updates the rules" any
+echo '#3 3 * * * /usr/bin/sa-update' >"$t/crontab"
+by "a line that is commented out is none" any
+echo '3 3 * * * /usr/bin/sa-update --channel own.example' >"$t/crontab"
+by "a line in root's crontab" own "root's crontab"
+echo '3 3 * * * /usr/local/sbin/maia-sa-update > /dev/null' >"$t/crontab"
+by "Maia's own" maia "root's crontab"
+by "which is not sa-update by itself" own
+: >"$t/crontab"
+printf '# sa-update\n10 4 * * * root /usr/bin/sa-update\n' >"$t/root/etc/cron.d/rules"
+by "a file in /etc/cron.d" any "/etc/cron.d/rules"
+printf '10 4 * * * root /usr/share/spamassassin/sa-update.cron\n' >"$t/root/etc/cron.d/rules"
+by "one whose program is gone" any
+rm -f "$t/root/etc/cron.d/rules"
+printf '#!/bin/sh\nCRON=0\n[ -x /usr/bin/sa-update ] || exit 0\n' >"$t/root/etc/cron.daily/spamassassin"
+chmod 755 "$t/root/etc/cron.daily/spamassassin"
+by "Debian's daily script, which is off as it comes" any
+mkdir -p "$t/root/etc/default"; echo CRON=1 >"$t/root/etc/default/spamassassin"
+by "and with CRON=1" any "/etc/cron.daily/spamassassin"
+leaving=leaving theirs=/etc/cron.daily/spamassassin
+by "but not when it goes with its package" any
+leaving='' theirs=''
+rm -rf "$t/root/etc/cron.daily" "$t/root/etc/default"
+printf '#!/bin/sh\n# daily_sa_enable="YES"\ncase "$daily_sa_enable" in [Yy]*) sa-update ;; esac\n' >"$t/root/usr/local/etc/periodic/daily/sa-utils"
+chmod 755 "$t/root/usr/local/etc/periodic/daily/sa-utils"
+by "FreeBSD's sa-utils" any "/usr/local/etc/periodic/daily/sa-utils"
+echo 'daily_sa_enable="NO"' >"$t/root/etc/periodic.conf"
+by "and with daily_sa_enable=NO" any
+rm -f "$t/root/usr/local/etc/periodic/daily/sa-utils"
+printf 'rules.timer enabled enabled\nother.timer enabled enabled\nthird.timer disabled enabled\n' >"$t/timers"
+echo 'ExecStart=/usr/bin/sa-update' >"$t/third.service"
+echo 'ExecStart=/usr/bin/true' >"$t/other.service"
+echo 'ExecStart=-/usr/bin/sa-update -v' >"$t/rules.service"
+by "a systemd timer that is on" any "the timer rules.timer"
+printf '#!/bin/sh\nset -e\n/usr/local/sbin/maia-sa-update\n' >"$t/root/usr/bin/rules"
+echo 'ExecStart=/usr/bin/rules now' >"$t/rules.service"
+by "one that runs a script, which runs Maia's" maia "the timer rules.timer"
+echo 'ExecStart=/usr/sbin/spamassassin-maint' >"$t/rules.service"
+by "one whose program is gone" any
+rm -f "$t/bin/systemctl"
+
 case " $* " in *" real "*) ;; *) exit "$failures" ;; esac
 
 # ------------------------------------------------- KAM's own, on this host
@@ -174,6 +246,30 @@ if have_kam; then
     if spamassassin --lint >"$t/lint" 2>&1 && [ ! -s "$t/lint" ]; then ok "spamassassin --lint has nothing to say"
     else fail "spamassassin --lint:"; head -n 10 "$t/lint"; fi
     maiad_runs && ok "maiad runs with them" || fail "maiad does not answer"
+fi
+if have_kam; then
+    # a host whose root's crontab has no line for the rules, and with a KAM.cf
+    # of its own: added again, with no one to answer, and then with answers
+    crontab -u root -l 2>/dev/null | grep -v -e 'sa-update' >"$t/without"
+    crontab -u root "$t/without"
+    echo "# a KAM.cf of the test's, fetched by hand once" >"$sa_dir/KAM.cf"
+    printf 'n\n' | sh ./install --sa-add-channel=kam >"$t/again.log" 2>&1
+    sed 's/^/  /' "$t/again.log"
+    grep -q "Nothing on this host fetches new rules yet" "$t/again.log" && grep -q "Update SpamAssassin's rules each night" "$t/again.log" \
+        && ! crontab -u root -l 2>/dev/null | grep -q 'sa-update' \
+        && ok "without a line in root's crontab, it says so and asks; with no, none is added" \
+        || { fail "without a line in root's crontab, answered with no:"; crontab -u root -l; }
+    [ -f "$sa_dir/KAM.cf" ] && grep -q "KAM.cf is a file of this host's own" "$t/again.log" && ok "with no one to answer, the host's own KAM.cf stays, and is named" \
+        || fail "the host's own KAM.cf was moved unasked, or is not named"
+    printf '\n\n' | sh ./install --sa-add-channel=kam >"$t/again.log" 2>&1
+    sed 's/^/  /' "$t/again.log"
+    have_kam && ok "with Enter, which is yes, maia-sa-update has its line" || { fail "answered with Enter, there is no line:"; crontab -u root -l; }
+    [ ! -e "$sa_dir/KAM.cf" ] && grep -q "of the test's" /var/backups/KAM.cf-* 2>/dev/null \
+        && ok "and the host's own KAM.cf is moved to /var/backups" || fail "the host's own KAM.cf is not in /var/backups"
+    rm -f /var/backups/KAM.cf-* "$sa_dir/KAM.cf"
+    sh frontend/sa-nightly.sh >"$t/nightly.log" 2>&1 && grep -q "are updated already, by root's crontab" "$t/nightly.log" \
+        && ok "frontend/sa-nightly.sh finds that line, and changes nothing" || { fail "frontend/sa-nightly.sh:"; cat "$t/nightly.log"; }
+    maiad_runs && ok "maiad runs" || fail "maiad does not answer"
 fi
 sh ./install --sa-remove-channel=kam </dev/null >"$t/remove.log" 2>&1
 status=$?

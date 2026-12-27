@@ -597,6 +597,8 @@ quietly_fine="0 1" quietly "Rules of the test" sh -c 'echo fetching; sleep 2; ex
 echo "rules status \$?"
 quietly "A step that fails" sh -c 'echo its-first-line; echo its-last-line; sleep 2; exit 3' || echo "failing status \$?"
 echo "after: quietly_ok=\$quietly_ok quietly_fine=\$quietly_fine"
+behind "A quiet check of the test's" sh -c 'sleep 2; echo its-answer; exit 4' >"$work/answer"
+echo "quiet check status \$?, answer \$(cat "$work/answer")"
 STEPS
 # as they are: no terminal
 : >"$work/steps.log"
@@ -605,6 +607,7 @@ PATH=$work/steps:$PATH MAIA_INSTALL_TTY=1 MAIA_INSTALL_LOG=$work/steps.log MAIA_
 grep -q 'Successfully installed Good::One' "$work/out" && grep -q 'Installing Bad::One failed' "$work/out" \
     && grep -q '^rules status 1' "$work/out" && grep -q '^failing status 3' "$work/out" && grep -q 'its-last-line' "$work/out" \
     && ! grep -q 'what it said' "$work/out" "$work/steps.log" && ! grep -q ' of 3 ' "$work/out" \
+    && grep -q '^quiet check status 4, answer its-answer$' "$work/out" && ! grep -q "A quiet check of the test's" "$work/out" \
     && ok "with --verbose (MAIA_INSTALL_VERBOSE=1), the long steps say what they say, and nothing is added" \
     || { fail "the long steps, with MAIA_INSTALL_VERBOSE=1:"; cat "$work/out"; }
 PATH=$work/steps:$PATH MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_TTY=1 MAIA_INSTALL_LOG=$work/steps.log \
@@ -659,6 +662,9 @@ else
         && grep -q 'A step that fails: status 3' "$work/out" && grep -q '| its-last-line' "$work/out" && grep -q 'failing status 3' "$work/out" \
         && ok "a step that fails shows the last of what it said, and its status is the command's" \
         || { fail "a failing step:"; cat -v "$work/out"; }
+    grep -q "A quiet check of the test's  [-|/\\\\]  0:0" "$work/out" && grep -q 'quiet check status 4, answer its-answer' "$work/out" \
+        && ok "a check that says nothing shows the line too, and its answer and status are its caller's" \
+        || { fail "a quiet check:"; cat -v "$work/out"; }
     grep -q "ok:.* Rules of the test (0:0" "$work/out" && grep -q '^rules status 1' "$work/out" \
         && grep -q 'after: quietly_ok=1 quietly_fine=0' "$work/out" \
         && ok "a status that is no failure for a command (sa-update's 1) is said as ok, for that step alone" \

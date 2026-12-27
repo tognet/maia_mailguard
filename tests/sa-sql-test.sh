@@ -80,8 +80,8 @@ for f in $files; do
 done
 
 # The test's own names are gone again
-left=$(db "SELECT count(*) FROM bayes_vars WHERE username = 'maia-installer-test'")
-[ "$txrep" = 1 ] && left=$left$(db "SELECT count(*) FROM txrep WHERE username = 'maia-installer-test'")
+left=$(db "SELECT count(*) FROM bayes_vars WHERE username LIKE 'maia-installer-test%'")
+[ "$txrep" = 1 ] && left=$left$(db "SELECT count(*) FROM txrep WHERE username LIKE 'maia-installer-test%'")
 case "$left" in 0 | 00) ok "the installer's own tests left nothing in the database" ;; *) fail "the installer's tests left records in the database: $left" ;; esac
 
 if [ "$txrep" = 1 ]; then
@@ -96,6 +96,29 @@ if [ "$txrep" = 1 ]; then
     perl frontend/sa-sql.pl look --dir "$sa_dir" --account "$acct" >/tmp/sa-sql-look 2>&1
     grep -q '^counts=right$' /tmp/sa-sql-look && ok "as this host is set, TxRep counts right" \
         || { fail "TxRep does not count right as this host is set:"; cat /tmp/sa-sql-look; }
+    perl frontend/sa-sql.pl look --dir "$sa_dir" --account "$acct" --no-count >/tmp/sa-sql-look 2>&1
+    grep -q '^counts=not tried$' /tmp/sa-sql-look && grep -q '^rows=[0-9]' /tmp/sa-sql-look && grep -q '^wrong=0$' /tmp/sa-sql-look \
+        && ok "with --no-count its records are looked at, and no more" || { fail "with --no-count:"; cat /tmp/sa-sql-look; }
+    # (another session that holds the table: the test would wait for it)
+    perl -MDBI -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my $dbh = DBI->connect($dsn, $username, $password, {RaiseError => 1, PrintError => 0});
+        if ($dsn =~ /^dbi:pg:/i) { $dbh->begin_work; $dbh->do("LOCK TABLE txrep IN ACCESS EXCLUSIVE MODE") }
+        else { $dbh->do("LOCK TABLES txrep WRITE") }
+        open(my $f, ">", "/tmp/sa-sql-locked"); close($f); sleep 60' "$conf" >/tmp/sa-sql-holder 2>&1 &
+    holder=$!
+    n=0
+    until [ -f /tmp/sa-sql-locked ] || [ "$n" -ge 20 ]; do sleep 1; n=$((n + 1)); done
+    [ -f /tmp/sa-sql-locked ] || { fail "the table could not be locked for the test:"; head -n 3 /tmp/sa-sql-holder; }
+    began=$(date +%s)
+    perl frontend/sa-sql.pl look --dir "$sa_dir" --account "$acct" --limit 15 >/tmp/sa-sql-look 2>&1
+    took=$(($(date +%s) - began))
+    kill "$holder" 2>/dev/null
+    wait "$holder" 2>/dev/null
+    rm -f /tmp/sa-sql-locked
+    grep -q '^late=15$' /tmp/sa-sql-look && grep -q '^txrep=unknown$' /tmp/sa-sql-look && [ "$took" -le 25 ] \
+        && ok "with the table held by another session, it stops at its limit ($took seconds), and says so" \
+        || { fail "with the table held by another session ($took seconds):"; cat /tmp/sa-sql-look; }
 fi
 
 # Learning, as process-quarantine.pl and the administrator do it
