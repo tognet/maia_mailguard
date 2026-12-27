@@ -32,6 +32,10 @@ fi
 # anything is shown
 installer_options "$@"
 
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
+
 stage "Maia Mailguard: the installer for NetBSD"
 
 if [ "$(id -u)" != 0 ]; then
@@ -61,6 +65,9 @@ export PATH
 
 # the parameters, in installer.tmpl
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 tmpl() { sed -n "s/^$1=//p" installer.tmpl | head -n 1; }
 fqdn=$(tmpl FQDN)
 domain=$(tmpl DOMAIN)
@@ -115,6 +122,10 @@ process-changes.sh || exit 1
 if wants_scripts; then
 . ./netbsd/scripts/scanner-packages.sh
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 

@@ -17,6 +17,10 @@ fi
 # anything is shown
 installer_options "$@"
 
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
+
 DBG=0
 
 stage "Maia Mailguard: the installer for FreeBSD 14"
@@ -41,6 +45,9 @@ export PATH
 
 # get the info, write params to a file
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 
 # The web interface is at http://HOST/maia/, as on the other platforms: an
 # Alias in Apache's Includes/maia.conf, for Maia's directory. Something named
@@ -104,6 +111,10 @@ if wants_scripts; then
 # the Perl modules, SpamAssassin, maiad's helper programs and ClamAV
 . "./${OS}/scripts/scanner-packages.sh"
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 fi

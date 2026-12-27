@@ -166,6 +166,18 @@ and http services, permanently. HTTPS is not opened, and not set up:
 that is yours to add.
 
 
+SpamAssassin
+------------
+
+The installer installs SpamAssassin's own release, from Apache's download and
+with SpamAssassin's own fixes since, in place of Fedora's package: the
+install with questions asks, with yes as the answer offered, and an
+unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
+system's updates do not cover it: newer releases come with a newer Maia
+Mailguard. What that does and what it changes for the host is in
+spamassassin-source.txt.
+
+
 The services
 ------------
 

@@ -27,7 +27,7 @@ is there and before maiad starts (frontend/sa-sql.sh, frontend/sa-sql.pl):
 
     10_maia_bayes.cf   Bayes in Maia's database
     10_maia_txrep.cf   TxRep in Maia's database
-    maia.pre           loads TxRep's plugin
+    zz_maia.pre        loads TxRep's plugin
 
   The first two have the database's password: they are root's, readable by
   Maia's account. SpamAssassin reads them before local.cf, so a line of your
@@ -75,6 +75,12 @@ SpamAssassin 4.0.3 as Maia's installer builds it, from its own release
 (spamassassin-source.txt), has SpamAssassin's own fix for the first of these,
 and counts right with any settings. The settings are the same on every host
 all the same: hosts that share the table have to agree on them.
+
+The file that loads TxRep is named zz_maia.pre so that it is read last:
+SpamAssassin reads the *.pre files by name, and up to 4.0.3 a TxRep that is
+loaded before Bayes counts a message three times when it is learned as spam
+and then corrected. (Maia's own install of 4.0.3 has SpamAssassin's fix for
+that too; a host that keeps the system's package does not.)
 
 
 Old data

@@ -163,12 +163,12 @@ that is yours to add.
 SpamAssassin
 ------------
 
-The package of SpamAssassin is behind SpamAssassin's releases, on the 9
-releases (the distribution's own) and on the 10 releases (EPEL's). The
-install with questions offers to install the current release itself, from
-Apache's own download, under /usr/local, in place of the package; an
-unattended install does so with SPAMASSASSIN=source in installer.tmpl, and
-keeps the package without it. What that does and what it changes for the host is in
+The installer installs SpamAssassin's own release, from Apache's download and
+with SpamAssassin's own fixes since, in place of the package: the
+install with questions asks, with yes as the answer offered, and an
+unattended one does so unless installer.tmpl has SPAMASSASSIN=package. The
+system's updates do not cover it: newer releases come with a newer Maia
+Mailguard. What that does and what it changes for the host is in
 spamassassin-source.txt.
 
 

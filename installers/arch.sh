@@ -20,6 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/arch.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/arch.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for Arch Linux"
 
@@ -38,6 +41,9 @@ export PATH
 
 # get the info, write parames to a file
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 
 echo "If there are no errors, this script will run to completion."
 echo
@@ -73,6 +79,10 @@ process-changes.sh
 # The Perl modules and SpamAssassin
 if wants_scripts; then
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 fi
@@ -286,7 +296,9 @@ systemctl start maiad
 cp files/*.cf /etc/mail/spamassassin/
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
-systemctl disable --now spamassassin
+# (the system's package of SpamAssassin has spamd; its own release, where
+# that is installed in its place, has no service)
+sa_source_here || systemctl disable --now spamassassin
 fi
 
 # For a host with the web interface (has_part):

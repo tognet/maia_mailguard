@@ -16,10 +16,17 @@
 # p5-ldap.
 
 . ./openbsd/scripts/packages-lib.sh
+# (sa_source_here)
+. ./frontend/sa-pin.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
-  pkg_add_all p5-Mail-SpamAssassin razor-agents \
+  _sa=p5-Mail-SpamAssassin
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place: frontend/sa-source.sh)
+  if sa_source_here; then _sa=; fi
+  # shellcheck disable=SC2086
+  pkg_add_all $_sa razor-agents \
     p5-Archive-Zip p5-Convert-TNEF p5-Convert-UUlib \
     p5-Crypt-Blowfish p5-Crypt-OpenSSL-RSA p5-DBI p5-DBD-mysql p5-DBD-Pg \
     p5-Data-Dumper-Concise p5-Data-UUID p5-DateTime p5-Digest-SHA1 \

@@ -10,6 +10,9 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
+# (sa_source_here)
+. ./frontend/sa-pin.sh
+
 install_scanner_packages() {
   stage "Installing packages"
   apt-get install -y make gcc patch
@@ -39,9 +42,8 @@ install_scanner_packages() {
   apt-get install -y razor
   apt-get install -y libmail-spf-perl
   # (not beside SpamAssassin's own release, where that is installed in the
-  # package's place, under /usr/local: linux/scripts/spamassassin-source.sh)
-  perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null \
-    || apt-get install -y spamassassin
+  # package's place: frontend/sa-source.sh)
+  sa_source_here || apt-get install -y spamassassin
   apt-get install -y liblwp-protocol-https-perl
   stage "Installing Perl modules from CPAN"
   #

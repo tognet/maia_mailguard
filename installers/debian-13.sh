@@ -20,9 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/debian-13.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-13.sh"
-# SpamAssassin from its own release, in place of the system's package, on
-# a host that asks for it (SPAMASSASSIN=source in installer.tmpl)
-. "./${OS}/scripts/spamassassin-source.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for Debian 13"
 
@@ -40,7 +40,7 @@ export PATH
 # get the info, write parames to a file
 get-info.sh || exit 1
 # installer.tmpl's SPAMASSASSIN line is one that can be used here
-# (spamassassin-source.sh)
+# (frontend/sa-source.sh)
 sa_tmpl_check || exit 1
 
 # MySQL's or Percona's server here, which apt-get would remove to install
@@ -91,11 +91,9 @@ process-changes.sh
 if wants_scripts; then
 install_scanner_packages
 # SpamAssassin's release that files/spamassassin.pin names, in place of the
-# system's package, where installer.tmpl asks for it; if it cannot be
-# installed, the system's package stays (spamassassin-source.sh)
-if sa_source_wanted; then
-sa_source_install || needs_attention
-fi
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else
@@ -298,7 +296,7 @@ cp files/*.cf /etc/mail/spamassassin/
 # maiad does not use spamd, it replaces spamd
 # (the system's package of SpamAssassin has spamd; its own release, where
 # that is installed in its place, has no service)
-sa_source_wanted || systemctl disable --now spamd
+sa_source_here || systemctl disable --now spamd
 fi
 
 # For a host with the web interface (has_part):
