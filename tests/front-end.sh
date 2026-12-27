@@ -106,9 +106,17 @@ answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
 [ "$status" = 0 ] && has 'DB_KEPT=yes' && has 'DB_LOAD_TABLES=yes' && ! has DB_INSTALL && shown "Rescue mode left an empty database" \
     && ok "one that it left empty gets Maia's tables" || { fail "an empty database of rescue mode's (status $status):"; tail -n 5 err; }
 kept kept another
+# (without Perl it cannot be tried, and is taken as rescue mode left it: a
+# FreeBSD host before its first install has none)
+if ! command -v perl >/dev/null 2>&1; then
+    answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+    [ "$status" = 0 ] && has 'DB_KEPT=yes' && ! grep -q 'perl' err \
+        && ok "without Perl, its login is not tried: the install finds out" || { fail "a kept database without Perl (status $status):"; tail -n 5 err; }
+else
 answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n' "$with_kept"
 [ "$status" = 0 ] && has DB_INSTALL && has 'DBNAME=maia' && ! has 'DB_KEPT=yes' \
     && ok "one whose login does not work any more is not used: the questions are asked" || { fail "a kept database whose login fails (status $status):"; tail -n 5 err; }
+fi
 
 # 4. A new Maia Mailguard on a database server there is already:
 #    PostgreSQL, on a port of its own, mail on to another server
