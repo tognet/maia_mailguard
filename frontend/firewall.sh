@@ -14,9 +14,13 @@
 # PORT|SERVICE|WHAT, SERVICE as firewalld names it
 fw_ports() {
   [ "$1" = 0 ] || echo "25|smtp|mail from other mail servers"
-  [ "$2" = 0 ] || echo "80|http|the web interface"
+  if [ "$2" != 0 ]; then
+    echo "80|http|the web interface"
+    echo "443|https|the web interface with HTTPS, once that is set up"
+  fi
   if [ "$3" = 1 ]; then
     echo "587|smtp-submission|mail that mail programs send"
+    echo "465|smtps|the same, with TLS from the start"
     echo "143|imap|mail programs reading their mail, with IMAP"
     echo "993|imaps|the same, with TLS from the start"
     echo "110|pop3|mail programs reading their mail, with POP3"
@@ -27,6 +31,11 @@ fw_ports() {
 # fw_list FIELD SEPARATOR: that field (1 the port, 2 the service) of each line
 # read, with SEPARATOR between them
 fw_list() { cut -d '|' -f "$1" | awk -v s="$2" '{ l = l (NR == 1 ? "" : s) $0 } END { print l }'; }
+
+# fw_answers PORT: something listens there on this host
+fw_answers() {
+  perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $ARGV[0], Timeout => 5) ? 0 : 1)' "$1" 2>/dev/null
+}
 
 # fw_what: the firewall of this host that this knows of:
 #   firewalld      runs
@@ -181,7 +190,9 @@ firewall_summary() {
     esac
     if [ "$_fw" != none ]; then
       echo
-      fw_how "$_fw" "$_fp.out" | sed 's/^/  /'
+      # (a long command goes on in the next line, as a shell takes it)
+      fw_how "$_fw" "$_fp.out" | fold -s -w 66 | awk 'NR > 1 { print l } { l = $0; if (sub(/ $/, " \\", l)) n = 1 } END { print l }' \
+        | awk '{ print (c ? "      " : "  ") $0; c = /\\$/ }'
     fi
     case "$_fw" in
     firewalld-* | ufw-off)

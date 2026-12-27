@@ -918,7 +918,19 @@ fi
 # --------------------------------------------------------- the firewall
 
 . ./frontend/firewall.sh
-fw_ports "$role_mx" "$ck_web" "$( [ "$role_mx$_imap" = 11 ] && echo 1 || echo 0 )" >"$tmp/ck-ports"
+fw_ports "$role_mx" "$ck_web" "$( [ "$role_mx$_imap" = 11 ] && echo 1 || echo 0 )" >"$tmp/ck-ports0"
+# (but for ports 25 and 80, those that something here answers on: the web
+# interface may have no HTTPS, or nothing else)
+: >"$tmp/ck-ports"
+fw_answers 443 && _tls=1 || _tls=0
+while IFS='|' read -r _p _s _w <&4; do
+    case "$_p" in
+    25) ;;
+    80) [ "$_tls" = 0 ] || fw_answers 80 || continue ;;
+    *) fw_answers "$_p" || continue ;;
+    esac
+    echo "$_p|$_s|${_w%, once that is set up}" >>"$tmp/ck-ports"
+done 4<"$tmp/ck-ports0"
 if [ -s "$tmp/ck-ports" ]; then
     ck_head Firewall "The firewall"
     _fw=$(fw_what)
@@ -926,8 +938,8 @@ if [ -s "$tmp/ck-ports" ]; then
     case "$_fw" in
     firewalld | firewalld-boot | ufw)
         while IFS='|' read -r _p _s _w <&4; do
-            # (the web interface with TLS alone is as good)
-            if fw_lets "$_fw" "$_p" "$_s" || { [ "$_p" = 80 ] && fw_lets "$_fw" 443 https; }; then
+            # (the web interface with HTTPS alone is as good)
+            if fw_lets "$_fw" "$_p" "$_s" || { [ "$_p$_tls" = 801 ] && fw_lets "$_fw" 443 https; }; then
                 echo "$_p|$_s|$_w" >>"$tmp/ck-in"
             else
                 echo "$_p|$_s|$_w" >>"$tmp/ck-out"
