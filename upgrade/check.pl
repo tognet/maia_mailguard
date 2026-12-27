@@ -344,7 +344,8 @@ sub clamd {
             my $answer = <$s>;
             $answer = '' if !defined $answer;
             $answer =~ s/\s+$//;
-            print $w $answer =~ /clam/i ? "is $answer\n" : "fail it answers \"$answer\"\n";
+            # (Ubuntu's does not say its version: that is an answer, too)
+            print $w $answer =~ /clam/i ? "is $answer\n" : $answer =~ /UNAVAILABLE/ ? "is ClamAV\n" : "fail it answers \"$answer\"\n";
         }
         close($w);
         require POSIX;
@@ -363,6 +364,17 @@ sub clamd {
         return 0;
     }
     my ($version, $number, $date) = split(m{/}, substr($got, 3), 3);
+    # where it does not say, the file of its signatures does, in its first line:
+    # "ClamAV-VDB:26 Dec 2026 09-47 +0000:27866:..."
+    if (!defined $date) {
+        for my $f (map { glob("$_/daily.c?d") } qw(/var/lib/clamav /var/db/clamav /var/clamav)) {
+            open(my $fh, '<', $f) or next;
+            read($fh, my $head, 200);
+            if ($head =~ /^ClamAV-VDB:(\d+) ([A-Z][a-z]{2}) (\d{4}) (\d+)-(\d+)[^:]*:(\d+):/) {
+                ($number, $date) = ($6, "$2 $1 $4:$5:00 $3");
+            }
+        }
+    }
     if (!defined $date) {
         line('warn', "clamd ($version, at $at) answers maiad's account, and says nothing of its signatures");
         return 0;
