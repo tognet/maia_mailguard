@@ -37,7 +37,7 @@ submission inet n       -       n       -       -       smtpd
   -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
 OWN
 # (its socket for logins goes in a folder that Postfix makes as it starts)
-"$($pc -h command_directory)/postfix" start >/dev/null 2>&1
+if [ "$lib" = linux ]; then systemctl start postfix; else "$($pc -h command_directory)/postfix" start; fi >/dev/null 2>&1
 dovecot_start
 rm -f installer.tmpl
 echo "found, as the installer looks for it:"

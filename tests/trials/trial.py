@@ -225,6 +225,8 @@ def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=Tr
                     res(False, "%s: %s" % (name, l[7:]))
             if st == 0:
                 res(True, "%s: mail programs log in, read and send" % name)
+            else:
+                show("what the log has of the logins", sh("journalctl --no-pager -q -n 400 2>/dev/null | grep -i -e dovecot -e pam -e auth | tail -n 40; grep '^tester' /etc/passwd /etc/shadow; ls -l /run/nologin /etc/nologin /etc/shadow; cat /etc/pam.d/dovecot /etc/pam.d/password-auth")[1])
 
 def snapshot():
     """what is on the host, to see that nothing changed"""
@@ -482,6 +484,7 @@ def c_clear():
     """rescue mode's other choices: the database wiped, after a dump; then the
     whole database server, with another database in it, and the web server"""
     unattended("an install to start from", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan web cron\nDB_INSTALL\n" % DOMAIN)
+    found_choice("found: left", "pick:Leave", True, expect=1)
     b = snapshot()
     person("rescue mode, another word", "./install", [Q("is on this host already", "pick:Rescue mode"), Q("what to clear", "enter"), Q('Type "rescue" to go on', "type:yes")], True, 1)
     unchanged("rescue mode, another word", b)
