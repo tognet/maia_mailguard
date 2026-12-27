@@ -22,26 +22,33 @@ sa_pin() {
 
 # What the installer, the upgrade and --rescue call it, so that no one takes
 # it for the release as Apache has it, which the system's package can be too:
-#   sa_patched         4.0.3, patched             (after "SpamAssassin")
-#   sa_patched_fixes   4.0.3, patched (11 fixes)  (with "," as its argument,
-#                      one after it, for the middle of a sentence)
-#   sa_ours            Maia's patched SpamAssassin 4.0.3
+#   sa_full            4.0.3-maia20261227: its version, as it gives it itself:
+#                      the release's, and the tag of the pin's fixes
+#   sa_patched         4.0.3-maia20261227, patched    (after "SpamAssassin")
+#   sa_patched_fixes   4.0.3-maia20261227, patched (11 fixes)    (with "," as
+#                      its argument, one after it, for the middle of a sentence)
+#   sa_ours            Maia's patched SpamAssassin 4.0.3-maia20261227
 #   sa_ours_here       the same of the one that is installed, by its record
 #   sa_theirs VERSION  the system's unpatched VERSION, or package
 # With a pin that adds no fixes: 4.0.3, Maia's SpamAssassin 4.0.3, and the
 # system's VERSION.
+sa_full() {
+  _tag=
+  [ -z "$(sa_pin PATCH)" ] || _tag=$(sa_pin PATCH_TAG)
+  echo "$(sa_pin VERSION)${_tag:+-$_tag}"
+}
 sa_fixes() {
   _n=$(sa_pin PATCH_FIXES)
   if [ "$_n" = 1 ]; then echo "1 fix"; else echo "${_n:+$_n }fixes"; fi
 }
 sa_patched() {
-  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_pin VERSION), patched"; else sa_pin VERSION; fi
+  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_full), patched"; else sa_pin VERSION; fi
 }
 sa_patched_fixes() {
-  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_pin VERSION), patched ($(sa_fixes))${1:-}"; else sa_pin VERSION; fi
+  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_full), patched ($(sa_fixes))${1:-}"; else sa_pin VERSION; fi
 }
 sa_ours() {
-  if [ -n "$(sa_pin PATCH)" ]; then echo "Maia's patched SpamAssassin $(sa_pin VERSION)"; else echo "Maia's SpamAssassin $(sa_pin VERSION)"; fi
+  if [ -n "$(sa_pin PATCH)" ]; then echo "Maia's patched SpamAssassin $(sa_full)"; else echo "Maia's SpamAssassin $(sa_pin VERSION)"; fi
 }
 sa_theirs() {
   if [ -z "$(sa_pin PATCH)" ] || sa_package_ahead "$1"; then echo "the system's ${1:-package}"; else echo "the system's unpatched ${1:-package}"; fi
@@ -71,7 +78,7 @@ sa_offer() {
 }
 # sa_offer_ask: the question itself, without its answers
 sa_offer_ask() {
-  if [ -n "$(sa_pin PATCH)" ]; then echo "Install the patched SpamAssassin $(sa_pin VERSION)?"; else echo "Install Maia's SpamAssassin $(sa_pin VERSION)?"; fi
+  if [ -n "$(sa_pin PATCH)" ]; then echo "Install the patched SpamAssassin $(sa_full)?"; else echo "Install Maia's SpamAssassin $(sa_pin VERSION)?"; fi
 }
 
 # sa_source_offered: the installer installs the pinned release on this
@@ -119,17 +126,32 @@ sa_no_package() {
   [ "${sa_lock_stays:-0}" = 1 ] || sa_source_here
 }
 
-# sa_source_current: the release the installer installed here is the one the
-# pin names, with the pin's fixes added (its record says which it has), or a
-# newer one: there is nothing to install. Not so where the pin has fixes
-# that the release here was built without, though its number is the same.
-sa_source_current() {
+# sa_source_behind: what the SpamAssassin that the installer installed here
+# lacks of what the pin names:
+#   release   it is an older release
+#   fixes     it is that release, built without the pin's fixes, or with an
+#             earlier set of them (its tag's date, or its record, say which)
+#   tag       it has the fixes, and was built before its version said so
+# Nothing where it is what the pin names, or newer.
+sa_source_behind() {
   _h=$(sa_perl_version | cut -d ' ' -f 1)
   _w=$(sa_pin VERSION)
-  sa_older "$_h" "$_w" && return 1
-  [ "$_h" = "$_w" ] || return 0
+  if sa_older "${_h%%-*}" "$_w"; then echo release; return 0; fi
   _fix=$(sa_pin PATCH)
-  [ -z "$_fix" ] || [ "$(sed -n 's/^PATCH=//p' "$sa_marker" 2>/dev/null | head -n 1)" = "$_fix" ]
+  _tag=$(sa_pin PATCH_TAG)
+  [ "${_h%%-*}" = "$_w" ] && [ -n "$_fix" ] || return 0
+  if [ "${_h#*-maia}" != "$_h" ]; then
+    [ -n "$_tag" ] && [ "${_h#*-maia}" -lt "${_tag#maia}" ] 2>/dev/null && echo fixes
+  elif [ "$(sed -n 's/^PATCH=//p' "$sa_marker" 2>/dev/null | head -n 1)" != "$_fix" ]; then
+    echo fixes
+  elif [ -n "$_tag" ]; then
+    echo tag
+  fi
+  return 0
+}
+# sa_source_current: there is nothing of it to install
+sa_source_current() {
+  [ -z "$(sa_source_behind)" ]
 }
 
 # sa_older HAVE THAN: release HAVE is older than release THAN (also when

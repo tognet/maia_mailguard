@@ -160,7 +160,7 @@ grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/u
     && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
     || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
 
-grep -q "SpamAssassin [0-9.]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
     && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
     || fail "it did not say what it would do with SpamAssassin"
 

@@ -1189,7 +1189,7 @@ rescue_sa=; rescue_sa_has=; rescue_sa_to=; rescue_sa_why=
 if [ -f "$sa_marker" ]; then
     # (its work folder goes with this script's own, however it ends)
     sa_tmp=$tmp
-    rescue_sa_to=$(sa_pin VERSION)
+    rescue_sa_to=$(sa_full)
     if sa_source_here; then
         rescue_sa_has=$(sa_perl_version | cut -d ' ' -f 1)
         rescue_sa=release
@@ -1248,7 +1248,11 @@ for _it in $rescue_items; do
     elif [ "$_it" = spamassassin ] && [ -n "$rescue_sa" ]; then
         if [ -n "$rescue_sa_has" ]; then
             _fl="installed, $rescue_sa_has"
-            grep -q '^PATCH=.' "$sa_marker" 2>/dev/null && _fl="$_fl, patched"
+            # (one from before its version said so)
+            case "$rescue_sa_has" in
+            *-maia*) ;;
+            *) grep -q '^PATCH=.' "$sa_marker" 2>/dev/null && _fl="$_fl, patched" ;;
+            esac
         else
             _fl="removed by a rescue that stopped"
         fi

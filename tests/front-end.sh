@@ -902,6 +902,13 @@ case "$(sed -n 's/^SHA256=//p' "$tree/files/spamassassin.pin"):$(sed -n 's/^RULE
 *) fail "files/spamassassin.pin does not have two SHA-256 checksums" ;;
 esac
 cp_pin
+# (the tag of its fixes: the pin's, and the one that the patch gives the version)
+_tag=$(sed -n 's/^PATCH_TAG=//p' "$tree/files/spamassassin.pin")
+_patch=$(sed -n 's/^PATCH=//p' "$tree/files/spamassassin.pin")
+if [ -n "$_patch" ]; then
+    grep -q "^+our @EXTRA_VERSION = qw($_tag);\$" "$tree/files/$_patch" && echo "$_tag" | grep -q '^maia20[0-9]\{6\}$' \
+        && ok "the patch gives SpamAssassin's version the pin's tag: $pinned-$_tag" || fail "the pin's PATCH_TAG, $_tag, is not what files/$_patch sets"
+fi
 # (which of two releases is the older one)
 ( . ./frontend/sa-pin.sh
   sa_older 4.0.1 4.0.3 && sa_older 3.4.6 4.0.3 && sa_older 4.0.3 4.0.10 && sa_older "" 4.0.3 \
@@ -919,7 +926,15 @@ cp_pin
     current 4.0.3 one.patch && ! current 4.0.3 "" && ! current 4.0.3 other.patch \
         && ! current 4.0.2 one.patch && current 4.0.4 "" || exit 1
     sed -i.bak '/^PATCH=/d' files/spamassassin.pin
-    current 4.0.3 "" && current 4.0.3 one.patch && ! current 4.0.2 ""
+    current 4.0.3 "" && current 4.0.3 one.patch && ! current 4.0.2 "" || exit 2
+    # (with a tag for the fixes, which the version has: 4.0.3-maia20261227)
+    printf 'VERSION=4.0.3\nPATCH=one.patch\nPATCH_TAG=maia20261227\nREASON=x\n' >files/spamassassin.pin
+    behind() { current "$1" "$2"; [ "$(sa_source_behind)" = "$3" ]; }
+    behind 4.0.3-maia20261227 one.patch "" && behind 4.0.3-maia20270101 two.patch "" && behind 4.0.3-maia20261130 one.patch fixes \
+        && behind 4.0.3 one.patch tag && behind 4.0.3 other.patch fixes && behind 4.0.3 "" fixes && behind 4.0.2 one.patch release \
+        && behind 4.0.4 "" "" && behind 4.0.2-maia20261130 one.patch release && behind 4.0.10-maia20270301 x "" || exit 3
+    [ "$(sa_full):$(sa_patched)" = "4.0.3-maia20261227:4.0.3-maia20261227, patched" ] || exit 4
+    ! sa_older 4.0.3-maia20261227 4.0.3 && sa_older 4.0.1 4.0.3-maia20261227 && sa_older 4.0.3-maia20261227 4.0.4
 ) && ok "a release that is here is installed again when it is older than the pin's, or the same without the pin's fix" \
     || fail "sa_source_current does not tell when a release is to be installed again"
 rm -f "$work/sa-marker" files/spamassassin.pin.bak
@@ -1060,8 +1075,8 @@ elif ( . ./frontend/sa-pin.sh; sa_package_ahead "$(sa_package_version)" ); then
 else
     # (yes as it comes)
     answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
-    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned?" \
-        && shown "SpamAssassin: $pinned, patched ($fixes fixes); it replaces the system's" && shown "no longer cover SpamAssassin" \
+    [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned-$_tag?" \
+        && shown "SpamAssassin: $pinned-$_tag, patched ($fixes fixes); it replaces the" && shown "no longer cover SpamAssassin" \
         && shown "Maia recommends it" \
         && ok "the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
         || { fail "the question about SpamAssassin, answered with Enter (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
