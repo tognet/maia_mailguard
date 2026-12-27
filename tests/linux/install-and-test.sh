@@ -35,6 +35,9 @@
 # tester@maia.test, into ~tester/Maildir, and tests/mailboxes-test.sh checks
 # the certificate, Postfix's submission port, Dovecot, and the web
 # interface's logins, which Dovecot checks.
+#
+# With MAIA_TEST_FIREWALLD=1 (the RHEL family) a firewalld runs on this host
+# before the installer, which then opens the ports in it (tests/host-state.sh).
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
@@ -266,6 +269,9 @@ TMPL
     [ "$sa_mode" = package ] && echo "SPAMASSASSIN=package" >>installer.tmpl
     # (KAM's rules from the start, on one of the systems)
     [ "$db_mode" = pgsql ] && echo "SA_CHANNELS=kam" >>installer.tmpl
+    # what is this host's own, before (tests/host-state.sh)
+    sh tests/host-state.sh before
+    failures=$((failures + $?))
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
@@ -280,6 +286,9 @@ TMPL
     grep -v -E -e '^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up|Processing triggers|Reading|Building|Downloading|Installing|Verifying|Running scriptlet|Complete!|Dependencies resolved|Transaction|Upgrading|Cleanup|  Installing|  Verifying|  Running|  Preparing|  Cleanup)' \
         -e '^\(Reading database' -e '^$' -e '^-->' -e '^\[' /tmp/install.log | cut -c1-240 | tail -n 150
     echo "--- end of the installer's output"
+    note "what is this host's own, the ports and the services"
+    sh tests/host-state.sh after /tmp/install.log
+    failures=$((failures + $?))
 fi
 
 note "what the installer left behind"
@@ -1047,7 +1056,7 @@ if [ "$no_web" != 1 ]; then
     if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
         # (the installers before 1.0.6 did not bring cron, which a container
         # image has not)
-        CHECK_PROBLEM='^Jobs: cron does not run' sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
+        CHECK_PROBLEM='^Jobs: cron does not run' sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Services: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
         failures=$((failures + $?))
     else
         sh tests/check-and-test.sh whole "$@"

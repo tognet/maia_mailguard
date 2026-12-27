@@ -65,6 +65,7 @@ on:
       - 'linux/packages/**'
       - 'tests/linux/**'
       - 'tests/parts-and-test.sh'
+      - 'tests/host-state.sh'
       - 'frontend/**'
       - 'files/spamassassin.pin'
       - 'files/spamassassin-*.patch'
@@ -171,7 +172,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(frontend/|files/maia-sa-update$|files/sa-channels/|tests/sa-|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/parts-and-test\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(frontend/|files/maia-sa-update$|files/sa-channels/|tests/sa-|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/(parts-and-test|host-state)\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
@@ -280,7 +281,9 @@ jobs:
             debian-12) delivery=none ;;
             *) delivery=local ;;
           esac
-          echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa"
+          # Rocky Linux 9: a firewalld that runs already
+          case "${{ matrix.installer }}" in rocky-9) firewalld=1 ;; *) firewalld=0 ;; esac
+          echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa, firewalld: $firewalld"
           case "${{ matrix.installer }}" in
             # some of Maia's parts: tests/parts-and-test.sh
             *-web|*-web-cron|*-mx-scan)
@@ -290,7 +293,7 @@ jobs:
               case "$installer" in fedora-*) installer=fedora ;; esac
               docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"
               ;;
-            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -e MAIA_TEST_FIREWALLD=$firewalld -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

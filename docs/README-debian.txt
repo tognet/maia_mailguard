@@ -108,9 +108,27 @@ packages.sury.org on Debian 13, and phpseclib's mcrypt_compat in
 /usr/share/php on Debian 11.
 
 The installer removes Exim (apt-get remove --purge exim4 and its
-packages), as Postfix takes its place, and replaces /etc/locale.gen with
-one that has en_US.UTF-8 alone, then runs locale-gen. Add your own locales
-back to it if you need them.
+packages), as Postfix takes its place. It adds en_US.UTF-8 to
+/etc/locale.gen where the host does not have it, and runs locale-gen; the
+languages that the host has stay.
+
+
+The firewall
+------------
+
+The installer turns no firewall on, out of caution: a mistake there can lock
+you out of the host. It ends with the ports that have to be open, for you to
+open, with ufw's commands where that is installed. (Where firewalld runs, the
+installer opens them in it.)
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too. ./install --check looks at the rules of ufw
+and firewalld, later on (check.txt).
 
 
 SpamAssassin

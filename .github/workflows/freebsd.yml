@@ -51,6 +51,7 @@ on:
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
+      - 'tests/host-state.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'

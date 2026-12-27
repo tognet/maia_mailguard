@@ -134,9 +134,9 @@ host is the whole mail server:
   ($auth_method "imap" in config.php): the mailbox's address and password.
   The first login makes the account in Maia. The first administrator
   registers at login.php?super=register.
-- Where firewalld runs (the RHEL family), the installer lets the mail
-  programs' ports through: submission, imap, imaps, pop3 and pop3s. Other
-  firewalls are yours to open.
+- The mail programs' ports, 587, 143, 993, 110 and 995, have to be open.
+  Where firewalld runs (the RHEL family), the installer opens them in it.
+  Any other firewall is yours to open: the installer ends with the ports.
 
 The TLS certificate
 -------------------

@@ -155,9 +155,25 @@ nothing is left. It needs sealert, from the setroubleshoot-server package.
 The firewall
 ------------
 
-The installer installs and enables firewalld, and opens the smtp, smtps
-and http services, permanently. HTTPS is not opened, and not set up:
-that is yours to add.
+Where firewalld runs already, the installer lets in what Maia needs, now and
+from the next boot on: the services smtp and http, and with mailboxes on
+this host (DELIVERY=local) smtp-submission, imap, imaps, pop3 and pop3s.
+It closes nothing.
+
+Where firewalld does not run, the installer neither installs nor starts it,
+out of caution: it would close every port that it has no rule for, SSH's too
+when that is not 22, and lock you out of the host. The installer ends with
+the ports that have to be open, and the command that opens them in
+firewalld, for when you turn it on:
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too. HTTPS is not opened, and not set up: that is
+yours to add. ./install --check looks at firewalld, later on (check.txt).
 
 
 SpamAssassin
@@ -182,7 +198,6 @@ The services
   httpd              the web interface
   php-fpm            runs its PHP pages; systemd starts it with httpd
   mariadb            when the database was installed here
-  firewalld
 
 All are enabled at boot.
 

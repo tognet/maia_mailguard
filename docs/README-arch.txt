@@ -129,9 +129,26 @@ rpmextract, unrar and 7-Zip (7zip), which unpacks LHA archives too.
 configtest.pl lists the unpackers it does not find; maiad does without
 them.
 
-The installer replaces /etc/locale.gen with one that has en_US.UTF-8
-alone, then runs locale-gen. Add your own locales back to it if you need
-them.
+The installer needs en_US.UTF-8, which the glibc-locales package has, with
+every other language. /etc/locale.gen is left as it is.
+
+
+The firewall
+------------
+
+The installer turns no firewall on, out of caution: a mistake there can lock
+you out of the host. It ends with the ports that have to be open, for you to
+open, with ufw's commands where that is installed. (Where firewalld runs, the
+installer opens them in it.)
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too. ./install --check looks at the rules of ufw
+and firewalld, later on (check.txt).
 
 
 SpamAssassin

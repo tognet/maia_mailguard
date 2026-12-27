@@ -89,18 +89,6 @@ systemctl restart postfix
 # apply changes to config files
 process-changes.sh
 
-# set up conditions for maia to operate
-yum install -y firewalld
-systemctl enable firewalld
-if has_part scan; then
-firewall-cmd --permanent --add-service smtp
-firewall-cmd --permanent --add-service smtps
-fi
-if has_part web; then
-firewall-cmd --permanent --add-service http
-fi
-firewall-cmd --reload
-
 # For a host with Maia's scripts: one with the scanner, or with the
 # maintenance jobs (wants_scripts, installer-lib.sh):
 # The Perl modules and SpamAssassin
@@ -224,7 +212,6 @@ fi
 if has_part scan; then
 systemctl enable maiad.service
 systemctl enable clamd@scan.service
-systemctl enable clamav-freshclam.service
 fi
 
 # install mysql client to begin with - 
@@ -264,18 +251,18 @@ fi
 # has_part, installer-lib.sh):
 # maiad, ClamAV and the SpamAssassin rules
 if has_part scan; then
-# start maiad 
-systemctl start maiad.service
-# run freshclam
-echo "running freshclam..."
-quietly "ClamAV's signatures (freshclam)" freshclam
 stage "Starting ClamAV and maiad"
-# start clamd
+# ClamAV's signatures first, as clamd does not start without them, and then
+# freshclam's service, which keeps them up to date from now on. (An install that
+# runs again: the service would hold freshclam's log.)
+systemctl stop clamav-freshclam.service 2>/dev/null
+quietly "ClamAV's signatures (freshclam)" freshclam
+systemctl enable --now clamav-freshclam.service
 systemctl start clamd@scan.service
 
-# load the spamassassin rulesets -
-#
+# Maia's own rules for SpamAssassin, before maiad starts, which reads them then
 cp files/*.cf /etc/mail/spamassassin/
+systemctl start maiad.service || fail "maiad did not start: journalctl -u maiad may say why"
 fi
 # /var/lib/maia/scripts/load-sa-rules.pl
 
@@ -320,7 +307,11 @@ postfix-setup.sh --web-only
 fi
 systemctl restart postfix
 
-host=$(tmpl HOST)
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name): the short name is seldom one a browser elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
 
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
@@ -347,10 +338,6 @@ echo
 echo 	"at this point, a good sanity check would be to run"
 echo	" su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl" 
 echo 
-echo	"You may now need to edit firewall to allow http access"
-echo	"and set selinux to permissive to allow maia to operate"
-echo	"Until appropriate selinux policies can be developed"
-echo
 echo	"If configtest.pl passes, check the web configuration at"
 echo	" http://$host/maia/admin/configtest.php"
 echo
@@ -373,12 +360,13 @@ fi
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
-echo
-echo    "Note that if selinux is enabled, you may need to remediate a"
-echo    "number of selinux violations preventing maia components from running."
-echo    "The script "fix-selinux-errors.pl" can be run repeatedly until"
-echo    "all violations have been remediated."
 else
 next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
 fi
+
+# last, so that they are not missed: what is left to do about SELinux, and the
+# ports that have to be open (frontend/firewall.sh)
+. ./frontend/firewall.sh
+selinux_summary
+firewall_summary
 

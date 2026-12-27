@@ -1417,8 +1417,6 @@ next_steps_subset() {
     echo
     echo "A good check now:"
     echo "  $1"
-    echo
-    echo "You may need to open the firewall for mail (port 25)."
   else
     echo "This host has the web interface alone. The mail servers and their scanners"
     echo "are other hosts, which use the same database."
@@ -1427,7 +1425,7 @@ next_steps_subset() {
     echo "  http://$_web/maia/admin/configtest.php"
     echo
     echo "Postfix here only sends the web interface's mail, and listens on this host"
-    echo "alone. You may need to open the firewall for http."
+    echo "alone."
     echo
     echo "In a database that has no Maia user yet, make the first one at"
     echo "  http://$_web/maia/internal-init.php"
@@ -1985,14 +1983,6 @@ mailboxes_setup() {
       echo "$_own_dl" | sed 's/^/  /'
     fi
   fi
-  # firewalld, where it runs (the RHEL family): the mail programs' ports
-  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-    for _s in submission imap imaps pop3 pop3s; do
-      firewall-cmd --permanent --add-service "$_s" >/dev/null
-    done
-    firewall-cmd --reload >/dev/null
-    ok "firewalld lets the mail programs' ports through (submission, imap, imaps, pop3, pop3s)"
-  fi
 }
 
 # db_reachable: an install whose database is on another server (no
@@ -2222,6 +2212,16 @@ upgrade_if_installed() {
     exit $?
   fi
   release_check install
+}
+
+# locale_en_us: en_US.UTF-8 is among this host's languages, beside those it has
+# (Debian, Ubuntu, Arch): programs say what they say in English to the
+# installer, and in UTF-8
+locale_en_us() {
+  locale -a 2>/dev/null | grep -q -i -x 'en_US\.utf-\{0,1\}8' && return 0
+  grep -q '^en_US\.UTF-8 UTF-8' /etc/locale.gen 2>/dev/null || echo "en_US.UTF-8 UTF-8" >>/etc/locale.gen
+  # (locale-gen by itself removes what /etc/locale.gen does not name)
+  PATH=$PATH:/usr/sbin locale-gen --keep-existing || PATH=$PATH:/usr/sbin locale-gen
 }
 
 # slow: said under a stage that takes a while, so that a quiet terminal is

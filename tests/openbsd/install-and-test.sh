@@ -102,6 +102,9 @@ fi
 echo "--- the installer's output"
 grep -v -e '^$' -e ': ok$' /tmp/install.log | cut -c1-240 | tail -n 300
 echo "--- end of the installer's output"
+note "the ports and the services"
+sh tests/host-state.sh after /tmp/install.log
+failures=$((failures + $?))
 fi
 
 note "what the installer left behind"
@@ -556,7 +559,7 @@ if [ "$no_web" != 1 ]; then
     note "./install --check"
     set --
     if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
-        sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
+        sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Services: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
         failures=$((failures + $?))
     else
         sh tests/check-and-test.sh whole "$@"
