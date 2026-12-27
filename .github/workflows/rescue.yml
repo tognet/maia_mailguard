@@ -1,7 +1,7 @@
 name: rescue
 
-# Tests the installers' --rescue (upgrade/rescue.sh, "Starting over" in
-# docs/upgrade.txt): starting over on a host where Maia is installed, with
+# Tests the installers' --rescue (upgrade/rescue.sh, "Rescue mode" in
+# docs/upgrade.txt), on a host where Maia is installed, with
 # the database server usable and with one root cannot log in to, which has
 # to be cleared; each system makes the new server's empty data folder in its
 # own way. tests/rescue-and-test.sh on Debian 12, Rocky Linux 9, Arch,
@@ -22,7 +22,7 @@ on:
   pull_request:
     branches: [maiad-hardening]
     paths:
-      - 'upgrade/rescue.sh'
+      - 'upgrade/rescue*.sh'
       - 'frontend/sa-*.sh'
       - '*/scripts/installer-lib.sh'
       - 'tests/rescue-and-test.sh'
@@ -69,7 +69,7 @@ jobs:
       - name: A fresh ${{ matrix.image }}, with systemd
         run: bash tests/linux/start-system.sh "${{ matrix.image }}"
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         run: |
           if [ -n "${{ matrix.from }}" ]; then
             docker exec -w /root/maia maia-test sh tests/rescue-and-test.sh --from-mysql "${{ matrix.installer }}"
@@ -98,7 +98,7 @@ jobs:
           done
           exit 1
 
-      - name: Start from MariaDB, then start over with --rescue, and test each install
+      - name: Start from MariaDB, then --rescue, and test each install
         uses: vmactions/freebsd-vm@v1
         with:
           release: '15'
@@ -127,7 +127,7 @@ jobs:
           done
           exit 1
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         uses: vmactions/openbsd-vm@v1
         with:
           release: '8.0'
@@ -156,7 +156,7 @@ jobs:
           done
           exit 1
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         uses: vmactions/netbsd-vm@v1
         with:
           release: '11.1'
