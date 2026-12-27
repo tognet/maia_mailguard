@@ -45,6 +45,9 @@ def person(name, command, questions, menus, expect=0, env=None, limit=5400, when
     f = "%s/%d-%s.txt" % (W, step_no, re.sub(r"\W+", "-", name))
     out("\n========== %d. %s" % (step_no, name))
     e = dict(env or {})
+    questions = list(questions)
+    if not any(q.title == "Menus for the questions" for q in questions):
+        questions.insert(0, Q("Menus for the questions", "enter", maybe=True))
     if not menus:
         command = command.replace("./install", "./install --text", 1)
     out("::group::%s: asked and answered" % name)
@@ -202,7 +205,8 @@ def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=Tr
         st, o = sh("./install --check --unattended --mail=%s" % to)
         i = o.find("==> Three messages")
         show("%s: three messages to %s" % (name, to), o[i:] if i >= 0 else o, 60)
-        good = re.search(r"ok\s+the clean message was scanned.*(delivered|passed on)", o) and "the sample of spam (GTUBE) was found" in o and "the sample of a virus (EICAR) was found" in o
+        o = re.sub(r"\s+", " ", o)
+        good = re.search(r"ok the clean message was scanned.{0,60}(delivered|passed on)", o) and "the sample of spam (GTUBE) was found" in o and "the sample of a virus (EICAR) was found" in o
         res(bool(good), "%s: mail to %s goes through: clean, spam and virus" % (name, to))
         if delivery == "server" and nexthop:
             n = len(glob.glob("/tmp/sink/*.eml"))
@@ -237,14 +241,14 @@ def db_server(kind, name, user):
     show("a database server: " + kind, o, 40)
     res(st == 0, "a database server of the trial's own: %s" % kind)
 
-UPGRADE = [Q("already", "enter"),
+UPGRADE = [Q("is on this host already", "enter"),
            Q("What this host does for Maia", "enter"),
            Q("Upgrade now\\?|Go ahead", "yes", maybe=True),
            Q("Set TxRep right", "yes", maybe=True), Q("rules each night", "yes", maybe=True), Q("Restart maiad when", "yes", maybe=True),
            Q("a dump of the database", "yes", maybe=True), Q("database's layout", "yes", maybe=True)]
 
 def found_choice(name, pick, menus, more=(), expect=0, **kw):
-    return person(name, "./install", [Q("already", pick)] + list(more), menus, expect, **kw)
+    return person(name, "./install", [Q("is on this host already", pick)] + list(more), menus, expect, **kw)
 def rescue(name, menus, tick=(), more=(), dump="no", **kw):
     q = [Q("is on this host already|did not finish", "pick:Rescue mode")]
     if menus:
@@ -271,7 +275,7 @@ def c_menus():
     unchanged("found: left", b)
     found_choice("found: check", "pick:Check", True, expect=None)
     unchanged("found: check", b)
-    person("found: upgrade, then no", "./install", [Q("already", "enter"), Q("What this host does for Maia", "enter"), Q("Upgrade now", "no", maybe=True)], True, None)
+    person("found: upgrade, then no", "./install", [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter"), Q("Upgrade now", "no", maybe=True)], True, None)
     p = person("found: upgrade", "./install", UPGRADE, True)
     res("nothing needed changing" in p.log, "an upgrade to the same version changes nothing")
     p = rescue("rescue mode, and a new install with the database it kept", True, more=new_install(kept="kept", delivery="server", sa=None, websrv="webmail.maia.test"))
@@ -292,7 +296,7 @@ def c_text():
     p = rescue("rescue mode with the database elsewhere, and stopped at the database", False,
                more=new_install("own", dbname="maia_own", dbuser="maia_own", pw="wrong", sa=None, delivery="none") + [Q("Enter the database details again", "type:s")], expect=1)
     p = person("then: the install did not finish", "./install",
-               [Q("did not finish", "enter"), Q("Install with these", "no")] + new_install("own", dbname="maia_own", dbuser="maia_own", sa=None, delivery="none"), False)
+               [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "no")] + new_install("own", dbname="maia_own", dbuser="maia_own", sa=None, delivery="none"), False)
     verify("started again", p.log, "mx scan web cron", "none")
 
 def filters_on():
@@ -363,9 +367,9 @@ def c_unfinished():
     p = person("stopped with Ctrl-C while packages come", "./install", new_install(sa="no"), True, None, when=(r"==> Installing", "ctrl-c"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
     p = person("started again, and the connection is lost", "./install",
-               [Q("did not finish|a few questions first", "enter"), Q("Install with these", "yes", maybe=True)] + new_install(sa="no"), True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
+               [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
-    p = person("started again, to its end", "./install", [Q("did not finish", "enter"), Q("Install with these", "yes")], True)
+    p = person("started again, to its end", "./install", [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "yes")], True)
     verify("started again", p.log, "database mx scan web cron", "local", expect_tmpl={"SPAMASSASSIN": "package"})
     res(not os.path.exists("/var/backups/maia-install-unfinished"), "the record of the unfinished install is gone")
 
@@ -410,9 +414,10 @@ def c_older():
         show("locked", sh(lock)[1])
         tpl = "/usr/local/share/maia-mailguard/templates" if OS == "FreeBSD" else "/var/lib/maia/templates"
         sh("echo '<!-- this site -->' >>%s/digest.tpl; echo '# this site' >>%s/maia.conf; echo '# an earlier one' >>/usr/local/sbin/maiad" % (tpl, CONF))
-    no = [Q("already", "enter"), Q("What this host does for Maia", "enter")]
+    no = [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter")]
     q = lambda a: [Q("SpamAssassin(?! 's|'s).*\\n(.*\\n)*.*(recommends|nstall|eplace|uild it again)", a, maybe=True), Q("Set TxRep right", a, maybe=True), Q("rules each night|root's crontab", a, maybe=True),
                    Q("database's layout", a, maybe=True), Q("dump of the database", a, maybe=True), Q("Install the web interface's packages", a, maybe=True)]
+    found_choice("found: left", "pick:Leave", True, expect=1)
     b = snapshot()
     p = person("an upgrade, no to everything", "./install", no + q("no") + [Q("What the upgrade does|Upgrade now", "no")], True, None)
     unchanged("an upgrade, no to everything", b)
@@ -427,7 +432,7 @@ def c_older():
     else:
         verify2("after the upgrade", "", "local")
     p = person("an upgrade again, as plain text, a role taken off and put back", "./install",
-               [Q("already", "enter"), Q("type this host's roles", "type:scan cron"), Q("This host's roles:", "enter", maybe=True)] + q("no") + [Q("What the upgrade does|Upgrade now", "no", maybe=True)], False, None)
+               [Q("is on this host already", "enter"), Q("type this host's roles", "type:scan cron"), Q("This host's roles:", "enter", maybe=True)] + q("no") + [Q("What the upgrade does|Upgrade now", "no", maybe=True)], False, None)
     p = person("an upgrade again", "./install", no + q("yes") + [Q("What the upgrade does|Upgrade now", "yes", maybe=True)], True)
     res("nothing needed changing" in p.log, "an upgrade once more changes nothing")
     bk = sorted(glob.glob("/var/backups/maia-upgrade-*/rollback.sh"))
@@ -449,7 +454,7 @@ def c_options():
     for o in ("--show-roles", "--cron", "--sa-add-channel=kam", "--sa-remove-channel=kam", "--sa-remove-channel=kam", "--check --parts=scan --url=http://localhost/maia/"):
         p = person("./install %s" % o, "./install %s" % o, [Q("(Y/n)|(y/N)", "enter", maybe=True, times=0)], False, None)
     b = snapshot()
-    person("a narrow terminal", "./install", [Q("already", "pick:Leave", maybe=True)], True, 1, size=(18, 60))
+    person("a narrow terminal", "./install", [Q("is on this host already", "pick:Leave", maybe=True)], True, 1, size=(18, 60))
     unchanged("a narrow terminal", b)
     st, t = sh("crontab -u %s -l | sed '/begin_maia_cron/,/end_maia_cron/d' | crontab -u %s -; ./install --cron --unattended" % (ACCT, ACCT))
     show("--cron, unattended, with the jobs taken out", t, 60)

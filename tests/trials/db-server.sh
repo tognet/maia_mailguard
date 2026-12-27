@@ -29,7 +29,7 @@ if [ "$kind" = mysql ]; then
     q=$(printf '%s' "$pw" | sed "s/\\\\/\\\\\\\\/g; s/'/''/g")
     { echo "CREATE DATABASE IF NOT EXISTS $name CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
       for h in localhost 127.0.0.1 db.maia.test; do
-        echo "CREATE USER IF NOT EXISTS '$user'@'$h' IDENTIFIED BY '$q';"
+        printf "CREATE USER IF NOT EXISTS '%s'@'%s' IDENTIFIED BY '%s';\n" "$user" "$h" "$q"
         echo "GRANT CREATE, DROP, ALTER, INDEX, SELECT, INSERT, UPDATE, DELETE ON $name.* TO '$user'@'$h';"
       done
       echo "SET GLOBAL max_allowed_packet = 67108864;"; } | "$c" -u root || exit 1

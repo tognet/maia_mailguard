@@ -24,6 +24,8 @@ class Person:
         self.command, self.questions, self.t = command, questions, transcript
         self.env, self.limit, self.size, self.when, self.cwd = env or {}, limit, size, when, cwd
         self.unforeseen, self.asked, self.text = [], [], ""
+        for q in questions:
+            q.used = 0
 
     def write(self, *lines):
         for l in lines:
@@ -145,6 +147,7 @@ class Person:
             elif do.startswith("type:"):
                 self.send(do[5:] + "\r")
             elif do.startswith("pick:"):
+                n = "?"
                 for m in re.finditer(r"^\s*(\d+)\) (.*)$", text, re.M):
                     if re.search(do[5:], m.group(2)):
                         n = m.group(1)
@@ -163,7 +166,8 @@ class Person:
                     self.write(">>>> the button for %s could not be lit" % do)
                     self.unforeseen.append("a button that cannot be reached: " + do)
             elif do.startswith("type:"):
-                self.send("\x15"); self.read(0.3, 2)
+                self.send("\x05"); self.read(0.2, 1)
+                self.send("\x7f" * 40); self.read(0.4, 3)
                 self.send(do[5:]); self.read(0.4, 3)
             elif do.startswith("pick:"):
                 for key in ["\x1b[A"] * 8 + ["\x1b[B"] * 12:
@@ -180,9 +184,16 @@ class Person:
             self.send("\r")
         # (the box goes away, or the next one comes)
         if kind == "box":
-            for _ in range(40):
+            for i in range(40):
                 if not self.read(0.3, 1) or self.rows() != before:
                     break
+                if i == 4 and do == "enter":
+                    # (whiptail, with a text that scrolls: Enter is the text's
+                    # until Tab goes on to the buttons)
+                    self.write(">>>> Enter does nothing here: Tab, and Enter")
+                    self.send("\t"); self.read(0.4, 2)
+                    before = self.rows()
+                    self.send("\r")
         else:
             self.text = ""
     def appkeys(self):
@@ -248,6 +259,8 @@ class Person:
         except ChildProcessError:
             self.status = -1
         os.close(self.fd)
+        last = [l.rstrip() for l in self.plain().split("\n")]
+        self.write("", "-" * 78, *last[-90:])
         self.write("", "the end: status %s, after %d seconds" % (self.status, time.time() - start))
         self.never = [q for q in self.questions if not q.used and not q.maybe]
         return self.status
