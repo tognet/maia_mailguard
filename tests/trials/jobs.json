@@ -1,1 +1,6 @@
-{"debian-13": "menus text hosts web ownmail unfinished unattended older options", "debian-12": "earlier", "freebsd-15": "menus", "openbsd-8.0": "menus", "netbsd-11.1": "text"}
+{"debian-13": "menus text ownmail unfinished older clear oldweb later options unattended web",
+ "debian-12": "earlier legacy", "ubuntu-24": "menus later",
+ "almalinux-9": "text", "almalinux-10": "hosts", "rocky-9": "menus", "rocky-10": "ownmail older", "centos-10": "web",
+ "fedora-44": "unfinished", "fedora-45": "clear", "arch": "menus web",
+ "freebsd-15": "menus clear legacy ownmail", "openbsd-7.9": "hosts", "openbsd-8.0": "menus web ownmail",
+ "netbsd-10.2": "menus", "netbsd-11.1": "text clear older"}

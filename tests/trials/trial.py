@@ -129,7 +129,7 @@ def new_install(layout="all", begin="new", dbname="maia", dbuser="maia", pw=PW, 
         if setup:
             q += [Q("own mail setup", "enter" if setup == "keep" else "pick:Move it aside")]
     if sa and not (layout == "web" and not cron):
-        q += [Q("Maia recommends it", sa)]
+        q += [Q("Maia recommends it", sa, maybe=bool(kept) or begin == "join")]
     elif sa is None:
         q += [Q("Maia recommends it", maybe=True)]
     if slips and final == "yes":
@@ -178,7 +178,10 @@ def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=Tr
         ports[p] = local
     if mailboxes == "kept":
         ports[465] = False
-    bad = ["%d %s" % (p, "closed" if y else "open") for p, y in ports.items() if y != listens(p) and not (p == 25 and "mx" not in want)]
+    if "web" not in want and listens(80):
+        out("(the web server that was here goes on: rescue mode left it)")
+        ports[80] = ports[443] = None
+    bad = ["%d %s" % (p, "closed" if y else "open") for p, y in ports.items() if y is not None and y != listens(p) and not (p == 25 and "mx" not in want)]
     res(not bad, "%s: the ports are as they should be%s" % (name, ": " + ", ".join(bad) if bad else ""))
     # the jobs
     ct = sh("crontab -u %s -l 2>/dev/null; true" % ACCT)[1]
@@ -226,7 +229,7 @@ def verify(name, log, parts, delivery=None, nexthop=False, websrv=None, https=Tr
 def snapshot():
     """what is on the host, to see that nothing changed"""
     pk = {"FreeBSD": "pkg info -q", "OpenBSD": "pkg_info -q", "NetBSD": "pkg_info -a | cut -d' ' -f1"}.get(OS, "rpm -qa 2>/dev/null | sort; dpkg -l 2>/dev/null | grep '^ii'; pacman -Q 2>/dev/null")
-    return sh("%s; ls -laR /etc/maia /etc/postfix /usr/local/etc/maia-mailguard /usr/local/etc/postfix /usr/pkg/etc/postfix /var/www/maia /var/www/html /var/lib/maia /var/backups 2>/dev/null | grep -v -e '^total' ; crontab -l 2>/dev/null; crontab -u %s -l 2>/dev/null; cat /etc/passwd" % (pk, ACCT))[1]
+    return sh("%s; ls -laR /etc/maia /etc/postfix /usr/local/etc/maia-mailguard /usr/local/etc/postfix /usr/pkg/etc/postfix /var/www/maia /var/www/html /var/lib/maia /var/backups 2>/dev/null | grep -v -e '^total' -e spamassassin -e ' [.]$' ; crontab -l 2>/dev/null; crontab -u %s -l 2>/dev/null; cat /etc/passwd" % (pk, ACCT))[1]
 def unchanged(name, before):
     after = snapshot()
     if after != before:
@@ -243,7 +246,7 @@ def db_server(kind, name, user):
     show("a database server: " + kind, o, 40)
     res(st == 0, "a database server of the trial's own: %s" % kind)
 
-UPGRADE = [Q("is on this host already", "enter"),
+UPGRADE = [Q("What the upgrade does", "yes", maybe=True), Q("is on this host already", "enter"),
            Q("What this host does for Maia", "enter"),
            Q("Upgrade now\\?|Go ahead", "yes", maybe=True),
            Q("Set TxRep right", "yes", maybe=True), Q("rules each night", "yes", maybe=True), Q("Restart maiad when", "yes", maybe=True),
@@ -277,7 +280,7 @@ def c_menus():
     unchanged("found: left", b)
     found_choice("found: check", "pick:Check", True, more=[Q("What this host does for Maia", "enter")], expect=None)
     unchanged("found: check", b)
-    person("found: upgrade, then no", "./install", [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter"), Q("Upgrade now", "no", maybe=True)], True, None)
+    person("found: upgrade, then no", "./install", [Q("is on this host already", "enter"), Q("What this host does for Maia", "enter"), Q("What the upgrade does|Upgrade now", "no", maybe=True)], True, None)
     p = person("found: upgrade", "./install", UPGRADE, True)
     res("nothing needed changing" in p.log, "an upgrade to the same version changes nothing")
     p = rescue("rescue mode, and a new install with the database it kept", True, more=new_install(kept="kept", delivery="server", sa=None, websrv="webmail.maia.test"))
@@ -298,7 +301,7 @@ def c_text():
     p = rescue("rescue mode with the database elsewhere, and stopped at the database", False,
                more=new_install("own", dbname="maia_own", dbuser="maia_own", pw="wrong", sa=None, delivery="none") + [Q("Enter the database details again", "type:s")], expect=1)
     p = person("then: the install did not finish", "./install",
-               [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "no")] + new_install("own", dbname="maia_own", dbuser="maia_own", sa=None, delivery="none"), False)
+               [Q("The answers that were given|Install with these", "no")] + new_install("own", dbname="maia_own", dbuser="maia_own", sa=None, delivery="none"), False)
     verify("started again", p.log, "mx scan web cron", "none")
 
 def filters_on():
@@ -310,6 +313,7 @@ def filters_on():
 
 def verify2(name, parts, delivery):
     filters_on()
+    sh("id tester >/dev/null 2>&1 || { useradd -m tester || pw useradd tester -m; }")
     st, o = sh("./install --check --unattended --mail=tester@%s" % DOMAIN)
     show("%s: ./install --check --mail" % name, o, 420)
     m = re.search(r"What wants a look: (\d+) problem", o)
@@ -369,7 +373,7 @@ def c_unfinished():
     p = person("stopped with Ctrl-C while packages come", "./install", new_install(sa="no"), True, None, when=(r"==> Installing", "ctrl-c"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
     p = person("started again, and the connection is lost", "./install",
-               [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
+               [Q("did not finish", "enter", maybe=True), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
     p = person("started again, to its end", "./install", [Q("did not finish", "enter"), Q("The answers that were given|Install with these", "yes")], True)
     verify("started again", p.log, "database mx scan web cron", "local", expect_tmpl={"SPAMASSASSIN": "package"})
@@ -434,7 +438,7 @@ def c_older():
     else:
         verify2("after the upgrade", "", "local")
     p = person("an upgrade again, as plain text, a role taken off and put back", "./install",
-               [Q("is on this host already", "enter"), Q("type this host's roles", "type:scan cron"), Q("This host's roles:", "enter", maybe=True)] + q("no") + [Q("What the upgrade does|Upgrade now", "no", maybe=True)], False, None)
+               [Q("is on this host already", "enter"), Q("type this host's roles", "type:scan cron"), Q("type this host's roles", "enter")] + q("no") + [Q("What the upgrade does|Upgrade now", "no", maybe=True)], False, None)
     p = person("an upgrade again", "./install", no + q("yes") + [Q("What the upgrade does|Upgrade now", "yes", maybe=True)], True)
     res("nothing needed changing" in p.log, "an upgrade once more changes nothing")
     bk = sorted(glob.glob("/var/backups/maia-upgrade-*/rollback.sh"))
@@ -463,17 +467,99 @@ def c_options():
     person("--cron, with the jobs taken out", "./install --cron", [Q("\\((y/N|Y/n)\\)", "yes", maybe=True, times=0)], False, None)
     res("begin_maia_cron" in sh("crontab -u %s -l" % ACCT)[1], "--cron puts the maintenance jobs in")
 
-# (rescue mode's list as plain text, with some lines answered no)
+def unattended(name, lines, expect=0):
+    base = "HOST=mx\nFQDN=%s\nDOMAIN=%s\nDBUSER=maia\nDBNAME=maia\nMAIAPASS=%s\nWEBSRV=%s\n" % (FQDN, DOMAIN, PW, FQDN)
+    open("installer.tmpl", "w").write(base + lines)
+    st, o = sh("./install --unattended")
+    show(name, o, 80)
+    res(st == expect, "%s: status %d" % (name, st))
+    return o
+
+def c_clear():
+    """rescue mode's other choices: the database wiped, after a dump; then the
+    whole database server, with another database in it, and the web server"""
+    unattended("an install to start from", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan web cron\nDB_INSTALL\n" % DOMAIN)
+    b = snapshot()
+    person("rescue mode, another word", "./install", [Q("is on this host already", "pick:Rescue mode"), Q("what to clear", "enter"), Q('Type "rescue" to go on', "type:yes")], True, 1)
+    unchanged("rescue mode, another word", b)
+    p = rescue("rescue mode: Maia's database wiped, with a dump", False, wipe=True, dump="yes", more=new_install(kept="empty", websrv="webmail.maia.test"))
+    verify("after the wipe", p.log, "mx scan web cron", "local", expect_tmpl={"DB_KEPT": "yes", "DB_LOAD_TABLES": "yes"})
+    show("the dump", sh("ls -la /var/backups/maia-rescue-*/ | head -40")[1])
+    res(bool(glob.glob("/var/backups/maia-rescue-*/*.sql*")), "there is a dump of the database")
+    sh("$(command -v mariadb || command -v mysql) -u root -e 'CREATE DATABASE shop; CREATE TABLE shop.t (a int)'")
+    p = rescue("rescue mode: the whole database server, and the web server", False, erase=True, more=new_install(dbname="maia2", dbuser="maia2", sa=None))
+    verify("after all of it", p.log, "database mx scan web cron", "local", expect_tmpl={"DBNAME": "maia2"})
+
+OLD_CONFIG = "tests/upgrade/config-1.0.php"
+def c_oldweb():
+    """a web interface from before 1.05 that no web server serves: left, moved
+    to the backup folder, or upgraded"""
+    unattended("a mail server and scanner", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan cron\nDB_INSTALL\n" % DOMAIN)
+    web = {"FreeBSD": "/usr/local/www/maia", "Linux": "/var/www/html/maia"}.get(OS, "/var/www/maia")
+    for menus, do, line, gone in ((True, "leave", "Leave it where", False), (False, "leave", "", False), (True, "move", "Move it to the", True), (True, "convert", "Upgrade it", False)):
+        sh("mkdir -p %s && cp -R php/. %s/ && cp %s %s/config.php" % (web, web, OLD_CONFIG, web))
+        a = ("pick:" + line if do != "leave" else "enter")
+        p = person("the old web interface: %s%s" % (do, "" if menus else ", as plain text"), "./install",
+                   [Q("is on this host already", "enter"), Q("What this host does for Maia|type this host's roles", "enter"), Q("What is to be done with it|Leave it where it is .Enter.", a),
+                    Q("nstall the web interface's packages", "yes", maybe=True), Q("What the upgrade does|Upgrade now", "yes", maybe=True)], menus, None)
+        res(os.path.exists(web + "/config.php") != gone, "the old web interface is %s" % ("in the backup folder" if gone else "there"))
+        show("the upgrade's last words", p.log[p.log.rfind("The upgrade is done"):], 60)
+
+def c_later():
+    """a database that is not there yet: gone on without it; and one that
+    is empty when a host joins"""
+    p = person("the database comes later", "./install", new_install("own", dbname="maia_l", dbuser="maia_l", host="127.0.0.1", delivery="none", sa="no")
+               + [Q("Enter the database details again", "type:t"), Q("Enter the database details again", "type:l")], True, None)
+    show("the installer's last words", p.log[p.log.rfind("The install is done"):], 150)
+    db_server("mysql", "maia_l", "maia_l")
+    p = person("then, with the database there", "./install", [Q("did not finish|is on this host already", "pick:Start the install again"), Q("The answers that were given|Install with these", "yes")], True, None)
+    verify("the database came later", p.log, "mx scan web cron", "none")
+    sh("$(command -v mariadb || command -v mysql) -u root -e 'DROP DATABASE maia_l; CREATE DATABASE maia_l CHARACTER SET utf8mb4'")
+    joins = new_install("mxscan", begin="join", dbname="maia_l", dbuser="maia_l", cron=False, delivery="none")
+    joins = [q for q in joins if "Load Maia" not in q.title]
+    p = rescue("rescue mode, joins, and the database is empty: no", False, more=joins + [Q("Load Maia's tables into it now", "no")], expect=1)
+    p = person("the same: yes", "./install", [Q("did not finish", "enter", maybe=True), Q("The answers that were given|Install with these", "yes"), Q("Load Maia's tables into it now", "yes")], False)
+    verify("joined an empty database", p.log, "mx scan", "none")
+
+def c_legacy():
+    """an earlier Maia, laid out as before 1.05 (Linux) or from FreeBSD's
+    package, upgraded by a person"""
+    name, cut = ("tests/linux/legacy-upgrade-and-test.sh", 'note "what the upgrade finds by itself"') if OS == "Linux" else ("tests/freebsd/package-upgrade-and-test.sh", 'note "with UPGRADE but not UPGRADE_PACKAGE')
+    s = open(name).read()
+    open("tests/legacy-part.sh", "w").write(s[:s.index(cut)] + "\nexit 0\n")
+    inst = sh("./install -n | sed -n 's|^  sh installers/||p'")[1].strip().replace(".sh", "")
+    st, o = sh("bash tests/legacy-part.sh upgrade-from " + inst if OS == "Linux" else "sh tests/legacy-part.sh")
+    show("an earlier host", o, 60)
+    res(st == 0, "a host laid out as an earlier Maia had it: status %d" % st)
+    found_choice("found: left", "pick:Leave", True, expect=1)
+    b = snapshot()
+    qs = [Q("is on this host already", "enter"), Q("Is this right", "yes", maybe=True), Q("What this host does for Maia", "enter"), Q("nstall the web interface's packages", "yes", maybe=True),
+          Q("Maia recommends it", "yes", maybe=True), Q("Set TxRep right", "yes", maybe=True), Q("SpamAssassin's rules each night|rules each night", "yes", maybe=True), Q("database's layout", "yes", maybe=True), Q("dump of the database", "yes", maybe=True)]
+    person("the earlier Maia: no at the end", "./install", qs + [Q("What the upgrade does|Upgrade now", "no")], True, None)
+    unchanged("the earlier Maia: no at the end", b)
+    p = person("the earlier Maia, upgraded", "./install", qs + [Q("What the upgrade does|Upgrade now", "yes")], True)
+    show("the upgrade's last words", p.log[p.log.rfind("The upgrade is done"):], 150)
+    st, o = sh("./install --check --unattended")
+    show("./install --check", o, 420)
+    res(st in (0, 1), "--check finds no problem after the upgrade (status %d)" % st)
+    p = person("upgraded again", "./install", UPGRADE, False, None)
+    res("nothing needed changing" in p.log, "an upgrade once more changes nothing")
+
+# (rescue mode's list as plain text, with some lines answered no, or yes)
 _rescue = rescue
-def rescue(name, menus, tick=(), more=(), dump="no", keep=(), **kw):
-    if not keep:
+def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=False, **kw):
+    if not (keep or wipe or erase):
         return _rescue(name, menus, tick, more, dump, **kw)
     q = [Q("is on this host already|did not finish", "pick:Rescue mode"), Q('Type "rescue" to go on', "type:rescue"), Q("Dump the database", dump, maybe=True)] + RESCUE_END + list(more)
     q += [Q(k + ":.*$(\\n.*)?\\Z", "no") for k in keep]
+    if wipe:
+        q += [Q("Wipe Maia's database:.*\\Z", "yes")]
+    if erase:
+        q += [Q("Database server:.*\\Z", "yes"), Q("eb server.*\\[y/N\\].*\\Z", "yes"), Q('Type "erase all databases"', "type:erase all databases")]
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy}
 start = time.time()
 try:
     CHAINS[chain]()

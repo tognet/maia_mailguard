@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: An earlier version's source tree
-        if: ${{ matrix.chain == 'earlier' }}
+        if: ${{ matrix.chain == 'earlier' || matrix.chain == 'legacy' }}
         run: |
           git fetch -q --depth 1 origin 6225f220227f03b3731d11ce04546a3ff15efe5b
           mkdir upgrade-from && git archive FETCH_HEAD | tar -x -C upgrade-from
