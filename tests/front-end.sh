@@ -57,6 +57,13 @@ shown "Install Maia Mailguard on this host now?" && shown "the maintenance jobs"
     && ok "the summary names the parts, and the password is shown nowhere" \
     || fail "the summary is not as expected, or the password is shown"
 
+# 1b. The database server's own database and account are not Maia's: asked
+#     again, where the installer makes them
+answers '\n\nmysql\nmaia_mail\nroot\nmaia_app\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+[ "$status" = 0 ] && has 'DBNAME=maia_mail' && has 'DBUSER=maia_app' && shown "is the database server's own" \
+    && ok "the server's own names, mysql and root, are asked for again" \
+    || { fail "a database named mysql, or the account root (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+
 # 2. "no" at the summary: nothing is written
 answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nno\n'
 [ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "nothing was installed, and nothing changed" \

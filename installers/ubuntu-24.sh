@@ -231,7 +231,7 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
+  stage "Creating Maia's database"
   # suppress dialog boxes during mysql install -
   apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" mariadb-server
   # a data folder made new by --rescue (upgrade/rescue.sh): its system tables,
@@ -244,20 +244,10 @@ if [ $DB_INST -eq 1 ]; then
   # rows as large as the messages maiad keeps (installer-lib.sh)
   db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf
   systemctl restart mysql
-  db_admin create maia
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - db needs attention"
-    needs_attention
-  fi
-  db_client maia < files/maia-mysql-linux.sql
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - db needs attention"
-    needs_attention
-  fi
-  db_packet_check db_client
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"

@@ -8,7 +8,7 @@
 #      administrator's login at all. MySQL, MariaDB and PostgreSQL.
 #   2. The database server's root, on this host, as the installers log in:
 #      without a password (the Unix socket, or root's ~/.my.cnf), or with
-#      installer.tmpl's ROOTPASS, which the OpenBSD and NetBSD installers use.
+#      installer.tmpl's ROOTPASS.
 #   3. Where neither works, and someone is there to ask, an administrator's
 #      account and password (frontend/ask-login.sh).
 #

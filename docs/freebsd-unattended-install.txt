@@ -33,12 +33,17 @@ How
    DBSERVER  the database server; localhost with DB_INSTALL
    DBUSER    the database account Maia uses
    DBNAME    the database
-   MAIAPASS  that account's password
+   MAIAPASS  that account's password: any characters but spaces, written as
+             they are, with no quotes around them
    WEBSRV    the name the web interface is reached at
 
    DB_INSTALL, a line by itself, installs a database server on this
-   machine and creates the database. Leave the line out when the
-   database is on another server.
+   machine and creates the database: DBNAME, with the account DBUSER and
+   Maia's tables. A database or an account of that name that is there
+   already stays as it is, and is used where it fits. Leave the line out
+   when the database is on another server.
+   ROOTPASS, where a MySQL server is here already whose root has a
+   password, gives it. (Or it is in root's own ~/.my.cnf.)
 
    PARTS, which the installer's questions write, names the parts on this
    host: database, mx, scan, web, cron. PARTS=mx scan installs the mail

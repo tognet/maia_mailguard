@@ -70,8 +70,6 @@ sa_tmpl_check || exit 1
 tmpl() { sed -n "s/^$1=//p" installer.tmpl | head -n 1; }
 fqdn=$(tmpl FQDN)
 domain=$(tmpl DOMAIN)
-dbname=$(tmpl DBNAME)
-dbuser=$(tmpl DBUSER)
 relay=$(tmpl RELAY)
 db_install=0
 grep -q -x DB_INSTALL installer.tmpl && db_install=1
@@ -179,16 +177,6 @@ ok "Maia's scripts and templates are in /var/lib/maia"
 fi
 fi
 
-# mysql: the MariaDB client, as root
-mysql_root() {
-  _root=$(tmpl ROOTPASS)
-  if [ -n "$_root" ]; then
-    mariadb -u root -p"$_root" "$@"
-  else
-    mariadb -u root "$@"
-  fi
-}
-
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
   slow
@@ -200,35 +188,10 @@ if [ "$db_install" = 1 ]; then
   db_packet_conf /etc/my.cnf
   rcctl enable mysqld
   rcctl start mysqld
-  _n=0
-  until mariadb-admin ping >/dev/null 2>&1 || [ "$_n" -ge 60 ]; do
-    sleep 1
-    _n=$((_n + 1))
-  done
-  # the account's password with each ' doubled, for SQL
-  _pass=$(tmpl MAIAPASS | sed "s/'/''/g")
-  if mysql_root <<SQL
-CREATE DATABASE IF NOT EXISTS \`$dbname\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS '$dbuser'@'localhost' IDENTIFIED BY '$_pass';
-CREATE USER IF NOT EXISTS '$dbuser'@'%' IDENTIFIED BY '$_pass';
-GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON \`$dbname\`.* TO '$dbuser'@'localhost';
-GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON \`$dbname\`.* TO '$dbuser'@'%';
-SQL
-  then
-    ok "the database $dbname is there, with the account $dbuser"
-  else
-    fail "the database or its account could not be created"
-    needs_attention
-  fi
-  if [ "$(echo 'SHOW TABLES;' | mysql_root -N "$dbname" | wc -l)" -gt 0 ]; then
-    ok "the database has its tables already"
-  elif mysql_root "$dbname" <files/maia-mysql-linux.sql; then
-    ok "the tables are created"
-  else
-    fail "the tables could not be created"
-    needs_attention
-  fi
-  db_packet_check mysql_root
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 # For a host with Maia's scripts: one with the scanner, or with the

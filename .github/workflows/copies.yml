@@ -27,6 +27,9 @@ on:
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
       - 'tests/db-reachable.sh'
+      - 'tests/db-make.sh'
+      - '*/scripts/process-changes.sh'
+      - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
@@ -48,6 +51,9 @@ on:
       - 'netbsd/cfg_tpl/config.php.tmpl'
       - 'tests/check-copies.sh'
       - 'tests/db-reachable.sh'
+      - 'tests/db-make.sh'
+      - '*/scripts/process-changes.sh'
+      - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
@@ -77,6 +83,12 @@ jobs:
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
           sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
           sh tests/db-reachable.sh
+      # and the database it makes itself, on the MySQL server the runner has:
+      # names and passwords with every kind of character
+      - name: The installer's own database
+        run: |
+          sudo systemctl start mysql
+          sudo MAIA_DB_TEST=1 MAIA_TEST_ROOTPASS=root sh tests/db-make.sh
       # the installers' questions (frontend/, through each platform's
       # get-info.sh), asked as plain text with the answers on standard input:
       # what installer.tmpl gets, and that nothing is written before the yes

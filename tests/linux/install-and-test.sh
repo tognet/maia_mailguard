@@ -69,9 +69,9 @@ wait_until() {
 # sql: SQL from standard input, run in Maia's database; its rows, tab-separated
 sql() {
     if [ "$db_mode" = pgsql ]; then
-        PGPASSWORD=$password psql -h 127.0.0.1 -U maia -d maia -q -A -t -F "$(printf '\t')"
+        PGPASSWORD=$password psql -h 127.0.0.1 -U "$dbuser" -d "$dbname" -q -A -t -F "$(printf '\t')"
     else
-        $(command -v mariadb || echo mysql) --batch --skip-column-names maia
+        $(command -v mariadb || echo mysql) --batch --skip-column-names "$dbname"
     fi
 }
 # delivery_lines: where filtered mail goes, added to installer.tmpl
@@ -82,8 +82,8 @@ delivery_lines() {
     esac
 }
 # pg_server: PostgreSQL's server set up on this host, standing for one on
-# another server: an account maia with the test's password, and an empty
-# database maia that it owns, reached over TCP
+# another server: an account with the test's password, and an empty
+# database that it owns, reached over TCP
 pg_server() {
     note "a PostgreSQL server, with an empty database"
     case "$family" in
@@ -94,13 +94,13 @@ pg_server() {
     systemctl start postgresql >/dev/null 2>&1
     if wait_until 60 su postgres -c "psql -q -c 'SELECT 1'"; then ok "it runs"; else fail "it does not run"; fi
     su postgres -c "psql -q -v ON_ERROR_STOP=1" <<SQL || fail "the account and the database could not be made"
-CREATE ROLE maia LOGIN PASSWORD '$password';
-CREATE DATABASE maia OWNER maia ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+CREATE ROLE $dbuser LOGIN PASSWORD '$(printf '%s' "$password" | sed "s/'/''/g")';
+CREATE DATABASE $dbname OWNER $dbuser ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
 SQL
     if [ "$(echo "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public';" | sql | tr -d '[:space:]')" = 0 ]; then
-        ok "the account maia reaches its database over TCP, which has no tables"
+        ok "the account $dbuser reaches its database over TCP, which has no tables"
     else
-        fail "the account maia cannot reach an empty database over TCP"
+        fail "the account $dbuser cannot reach an empty database over TCP"
     fi
 }
 
@@ -193,12 +193,20 @@ esac
 host=mx
 domain=maia.test
 fqdn=$host.$domain
-password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+# (names of its own, and a password with every character that means something
+# to a shell, to SQL, or to Perl's, PHP's and Postfix's files)
+dbname=maia_mail
+dbuser=maia_app
+password="te'st\"=\\\$#&%-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 
 if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
     # tests/linux/upgrade-and-test.sh: the install is there already, upgraded
     note "$(. /etc/os-release; echo "$PRETTY_NAME"): the install that is here"
-    password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /etc/maia/maia.conf)
+    # (the database and its login, as this host's maia.conf has them)
+    eval "$(perl -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my @v = (dbname => $dsn =~ /^DBI:\w+:(?:.*?(?:database|dbname)=)?([^:;]+)/i ? $1 : "", dbuser => $username, password => $password);
+        while (my ($n, $v) = splice(@v, 0, 2)) { $v =~ s/\x27/\x27\\\x27\x27/g; print "$n=\x27$v\x27\n" }' /etc/maia/maia.conf)"
 else
     note "$(. /etc/os-release; echo "$PRETTY_NAME"): installers/$installer.sh, unattended"
     if [ "$db_mode" = pgsql ]; then
@@ -208,8 +216,8 @@ HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
 DBSERVER=127.0.0.1
-DBUSER=maia
-DBNAME=maia
+DBUSER=$dbuser
+DBNAME=$dbname
 MAIAPASS=$password
 WEBSRV=$fqdn
 DBTYPE=pgsql
@@ -247,8 +255,8 @@ HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
 DBSERVER=localhost
-DBUSER=maia
-DBNAME=maia
+DBUSER=$dbuser
+DBNAME=$dbname
 MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
@@ -315,9 +323,9 @@ if [ "$db_mode" = pgsql ]; then
     # sql logs in as maia, with its password, over TCP
     tables=$(echo "SELECT tablename FROM pg_tables WHERE schemaname = 'public';" | sql 2>&1 | wc -l)
     if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-    if grep -q "^\$dsn = 'DBI:Pg:dbname=maia;host=127.0.0.1;port=5432';" /etc/maia/maia.conf \
-        && grep -q "DBI:Pg:dbname=maia;host=127.0.0.1;port=5432" /etc/maia/maiad.conf \
-        && { [ "$no_web" = 1 ] || grep -q "'pgsql:host=127.0.0.1;port=5432;dbname=maia'" "$web_config"; }; then
+    if grep -q "^\$dsn = 'DBI:Pg:dbname=$dbname;host=127.0.0.1;port=5432';" /etc/maia/maia.conf \
+        && grep -q "DBI:Pg:dbname=$dbname;host=127.0.0.1;port=5432" /etc/maia/maiad.conf \
+        && { [ "$no_web" = 1 ] || grep -q "'pgsql:host=127.0.0.1;port=5432;dbname=$dbname'" "$web_config"; }; then
         ok "maia.conf, maiad.conf and config.php connect to PostgreSQL"
     else
         fail "the configuration does not connect to PostgreSQL: $(grep -h -E '^\$dsn|^@lookup_sql_dsn|^ *\$maia_sql_dsn' /etc/maia/maia.conf /etc/maia/maiad.conf $web_config 2>&1 | tr '\n' ' ')"
@@ -337,10 +345,10 @@ if [ "$db_mode" = pgsql ]; then
 else
     tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l)
     if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-    if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
-        ok "the maia account can log in to the database with its password"
+    if echo "SELECT 1;" | mysql --batch --skip-column-names -u "$dbuser" -p"$password" "$dbname" >/dev/null 2>&1; then
+        ok "the account $dbuser can log in to the database $dbname with its password"
     else
-        fail "the maia account cannot log in to the database"
+        fail "the account $dbuser cannot log in to the database $dbname"
     fi
 fi
 

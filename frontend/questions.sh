@@ -177,8 +177,9 @@ else
     dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$_port") || leave
     [ "$dbport" = "$_port" ] && dbport=
 fi
-dbname=$(ask_checked ok_word "The database's name" "The name of Maia's database." maia) || leave
-dbuser=$(ask_checked ok_word "The database account" "The account Maia uses in that database." maia) || leave
+if [ "$db_local" = 1 ]; then _okn=ok_dbname _oku=ok_dbuser; else _okn=ok_word _oku=ok_word; fi
+dbname=$(ask_checked "$_okn" "The database's name" "The name of Maia's database." maia) || leave
+dbuser=$(ask_checked "$_oku" "The database account" "The account Maia uses in that database." maia) || leave
 while :; do
     if [ "$db_local" = 1 ]; then
         _pwtext="A password for the account $dbuser, which the installer makes. It is shown as stars as you type."
@@ -447,8 +448,7 @@ ui_screen_off
 ) && mv installer.tmpl.new installer.tmpl || { fail "installer.tmpl could not be written"; exit 1; }
 
 stage "The install's parameters (installer.tmpl)"
-grep -v '^MAIAPASS=' installer.tmpl
-echo "MAIAPASS=(not shown)"
+tmpl_show
 echo
 # its values, as the installer checks an unattended install's
 tmpl_check || exit 1

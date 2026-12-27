@@ -233,34 +233,23 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
+  stage "Creating Maia's database"
   # suppress dialog boxes during mysql install -
-  # max_allowed_packet: rows as large as the messages maiad keeps
-  # (installer-lib.sh). A data folder made new by --rescue (upgrade/rescue.sh)
-  # gets its system tables, which the package makes only when installed.
-  apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"  \
-  mariadb-server && \
-  { [ -d /var/lib/mysql/mysql ] || mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/maia-install-db.log 2>&1 \
-    || { cat /tmp/maia-install-db.log; false; }; } && \
-  sleep 1 && \
-  db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf && \
-  systemctl restart mysql && \
-  sleep 1 && \
-  db_admin create maia && \
-  sleep 1 && \
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - you will need to set up the DB"
-    needs_attention
+  apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" mariadb-server
+  # a data folder made new by --rescue (upgrade/rescue.sh): its system tables,
+  # which the package makes only when it is installed (what it says is shown
+  # only if it fails: it warns of settings Debian's my.cnf has for later)
+  if [ ! -d /var/lib/mysql/mysql ]; then
+    mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/maia-install-db.log 2>&1 \
+      || { cat /tmp/maia-install-db.log; fail "mariadb-install-db failed - db needs attention"; needs_attention; }
   fi
-  db_client maia < files/maia-mysql-linux.sql
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - you will need to set up the DB"
-    needs_attention
-  fi
-  db_packet_check db_client
+  # rows as large as the messages maiad keeps (installer-lib.sh)
+  db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf
+  systemctl restart mysql
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"

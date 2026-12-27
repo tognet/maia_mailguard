@@ -235,26 +235,16 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for - 
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
+  stage "Creating Maia's database"
   yum install -y mariadb-server
   systemctl enable mariadb.service
   # rows as large as the messages maiad keeps (installer-lib.sh)
   db_packet_conf /etc/my.cnf.d/maia.cnf
   systemctl start mariadb.service
-  db_admin create maia
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - db needs attention"
-    needs_attention
-  fi
-  db_client maia < files/maia-mysql-linux.sql 
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - db needs attention"
-    needs_attention
-  fi
-  db_packet_check db_client
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"

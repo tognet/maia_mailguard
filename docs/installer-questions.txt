@@ -78,7 +78,7 @@ On a host that has no Maia Mailguard
    password; this host's full name, and the name the web interface is
    reached at; the mail domain, and where filtered mail goes (see
    mail-routing.txt). An answer that cannot be used is said, and asked
-   again.
+   again. The password can have any characters but spaces.
 
 5. SpamAssassin, for a host that gets it: whether the installer installs
    Maia's patched one, Apache's release with fixes that no release has yet,

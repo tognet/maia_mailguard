@@ -508,6 +508,24 @@ ok_word() {
     *[!A-Za-z0-9_.-]*) problem="Use letters, digits, '_', '-' and '.' only."; return 1 ;;
     esac
 }
+# ok_dbname, ok_dbuser: for a database and an account that the installer makes:
+# not the database server's own, and no longer than each server takes
+ok_dbname() {
+    ok_word "$1" || return 1
+    case "$1" in
+    mysql | sys | information_schema | performance_schema)
+        problem="'$1' is the database server's own database: Maia gets one of its own."; return 1 ;;
+    esac
+    [ "${#1}" -le 64 ] || { problem="It can have 64 characters at most."; return 1; }
+}
+ok_dbuser() {
+    ok_word "$1" || return 1
+    case "$1" in
+    root | mysql | mysql.* | mariadb.sys)
+        problem="'$1' is the database server's own account: Maia gets one of its own."; return 1 ;;
+    esac
+    [ "${#1}" -le 32 ] || { problem="It can have 32 characters at most."; return 1; }
+}
 ok_host() {
     case "$1" in
     "") problem="It cannot be empty."; return 1 ;;
