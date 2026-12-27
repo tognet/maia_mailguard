@@ -169,6 +169,13 @@ for l in DBNAME=mysql DBUSER=root 'DBNAME=a`b' "DBUSER=o'k"; do
     if tmpl_check >out 2>&1; then bad "installer.tmpl with $l was taken"; else pass "installer.tmpl with $l is refused"; fi
 done
 
+# (and no password is shown with the rest of installer.tmpl)
+tmpl_write maiatest maiatest 'hidden=1'
+tmpl_set ROOTPASS 'hidden=2'
+MAIA_INSTALL_UNATTENDED=1 sh "./$os/scripts/get-info.sh" >out 2>&1
+[ "$?" = 0 ] && ! grep -q hidden out && [ "$(grep -c 'PASS=(not shown)' out)" = 2 ] && grep -q '^FQDN=mx.example.com' out \
+    && pass "an unattended install shows its parameters, and neither password" || { bad "an unattended install's parameters:"; cat out; }
+
 # 4. a root's password that is wrong is said, not asked for
 tmpl_write maiatest maiatest x
 tmpl_set ROOTPASS "not-the-password'\"\\"

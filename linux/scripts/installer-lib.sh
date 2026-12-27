@@ -317,6 +317,11 @@ tmpl() {
   sed -n "s/^$1=//p" installer.tmpl 2>/dev/null | head -n 1
 }
 
+# tmpl_show: installer.tmpl, without the passwords in it
+tmpl_show() {
+  sed -e 's/^MAIAPASS=.*/MAIAPASS=(not shown)/' -e 's/^ROOTPASS=.*/ROOTPASS=(not shown)/' installer.tmpl
+}
+
 # db_type: the database's type, from DBTYPE in installer.tmpl: mysql (MySQL
 # or MariaDB; also when there is no DBTYPE) or pgsql (PostgreSQL)
 db_type() {
