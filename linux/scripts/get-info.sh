@@ -23,8 +23,7 @@ if [ "$UNATTENDED" = "1" ]; then
   # DBTYPE, DBPORT, DB_LOAD_TABLES: values they can have (installer-lib.sh)
   tmpl_check || exit 1
   stage "Unattended install, with these parameters:"
-  grep -v '^MAIAPASS=' installer.tmpl
-  echo "MAIAPASS=(not shown)"
+  tmpl_show
   echo
   exit 0
 fi

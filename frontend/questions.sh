@@ -448,8 +448,7 @@ ui_screen_off
 ) && mv installer.tmpl.new installer.tmpl || { fail "installer.tmpl could not be written"; exit 1; }
 
 stage "The install's parameters (installer.tmpl)"
-grep -v '^MAIAPASS=' installer.tmpl
-echo "MAIAPASS=(not shown)"
+tmpl_show
 echo
 # its values, as the installer checks an unattended install's
 tmpl_check || exit 1
