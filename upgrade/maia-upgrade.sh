@@ -16,7 +16,7 @@
 #                                           the installer's first screen)
 #   sh upgrade/maia-upgrade.sh --find       only show where the files of a Linux
 #                                           install from before 1.05 seem to be
-#   sh upgrade/maia-upgrade.sh --rescue      start over instead, for an installer
+#   sh upgrade/maia-upgrade.sh --rescue      rescue mode instead, for an installer
 #                                           run with --rescue (upgrade/rescue.sh)
 #   sh upgrade/maia-upgrade.sh --cron       only set Maia's maintenance jobs up,
 #                                           as the installers do, on the one
@@ -856,7 +856,7 @@ if [ "${1:-}" = --find ]; then
     exit 0
 fi
 
-# --rescue: starting over, for an installer run with --rescue: what Maia has
+# --rescue: rescue mode, for an installer run with --rescue: what Maia has
 # here is moved aside and its database cleared, once confirmed, and the
 # installer goes on as on a new host (upgrade/rescue.sh)
 if [ "${1:-}" = --rescue ]; then

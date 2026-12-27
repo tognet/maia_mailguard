@@ -6,7 +6,7 @@
 #
 #   upgrade   upgrade what is here (upgrade/maia-upgrade.sh, which shows it
 #             again in detail and lets each part be corrected)
-#   rescue    start over: what is here is moved aside, and Maia installed
+#   rescue    rescue mode: what is here is moved aside, and Maia installed
 #             as on a new host (the installer's --rescue)
 #
 # and leaves, with status 1, for the third answer: nothing changes.
@@ -23,9 +23,9 @@ do=$(ui_menu "Maia Mailguard is on this host already" "This is what was found he
 
 $found
 
-Is that right? An upgrade keeps these parts and this host's configuration as they are. It shows this again, with its reasons, before it changes anything, and each part can be corrected there." upgrade \
-    upgrade "Upgrade what is here" \
-    rescue "Start over: move it aside, and install as on a new host" \
+An upgrade keeps these parts and this host's configuration as they are. If a part is wrong, choose Upgrade: its next screen lets you correct each part before anything changes." upgrade \
+    upgrade "Upgrade what is here (each part can be corrected first)" \
+    rescue "Rescue mode: move files and config aside, install as if new" \
     quit "Leave: change nothing") || leave
 [ "$do" = quit ] && leave
 if [ "$mode" = menus ]; then

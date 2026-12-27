@@ -346,7 +346,7 @@ has_part() {
   mx|scan|web) return 0 ;;
   # (the maintenance jobs: where everything is on this host, the database
   # too; one that shares a database server may be one of several)
-  database|cron) grep -q -x DB_INSTALL installer.tmpl 2>/dev/null ;;
+  database|cron) grep -q -x -e DB_INSTALL -e 'DB_KEPT=yes' installer.tmpl 2>/dev/null ;;
   *) return 1 ;;
   esac
 }
@@ -430,6 +430,17 @@ tmpl_check() {
       fail "elsewhere; the one installed here listens on 3306."
       _bad=1
     fi
+  fi
+  # DB_KEPT: the database is on this host, and rescue mode kept it, or left it
+  # empty, for this install (upgrade/rescue-db.sh)
+  _l=$(tmpl DB_KEPT)
+  case "$_l" in
+  ""|yes) ;;
+  *) fail "installer.tmpl: DB_KEPT=$_l, where it can only be yes"; _bad=1 ;;
+  esac
+  if [ "$_l" = yes ] && grep -q -x DB_INSTALL installer.tmpl; then
+    fail "installer.tmpl: DB_INSTALL with DB_KEPT: the database is there already"
+    _bad=1
   fi
   _l=$(tmpl DB_LOAD_TABLES)
   case "$_l" in
@@ -528,6 +539,10 @@ db_load_tables() {
         next if $line =~ /^\s*--/ || ($stmt eq "" && $line =~ /^\s*$/);
         $stmt .= "$line\n";
         next unless $line =~ /;\s*$/;
+        # (CREATE INDEX takes a right of its own, which the account that the
+        # installers make for Maia does not have; adding the same index with
+        # ALTER TABLE does not)
+        $stmt =~ s/^\s*CREATE\s+(UNIQUE\s+)?INDEX\s+(\S+)\s+ON\s+(\w+)\s*(\(.*)$/"ALTER TABLE $3 ADD " . ($1 || "") . "INDEX $2 $4"/ise;
         $dbh->do($stmt) or do {
           print $dbh->errstr, "\n";
           print "in: ", substr($stmt, 0, 300), "\n";
@@ -808,7 +823,7 @@ maia_domain_route() {
   local) _tr=local: ;;
   *) _tr=$(next_hop_transport) ;;
   esac
-  if [ "$_dl" = local ] && ! grep -q -x DB_INSTALL installer.tmpl; then
+  if [ "$_dl" = local ] && ! grep -q -x -e DB_INSTALL -e 'DB_KEPT=yes' installer.tmpl; then
     warn "Maia's database is on another server, and the domain's transport, local:,"
     warn "is kept there: every Maia host that uses this database delivers $_dom to"
     warn "mailboxes of its own."
@@ -1840,6 +1855,8 @@ db_reachable() {
     if _err=$(db_try maia.conf); then
       ok "the database details reach the database"
       db_tables_ready
+      # (what rescue mode left for this install, with the password: used now)
+      rm -f /var/backups/maia-rescue-database
       return 0
     fi
     db_why maia.conf "$_err"
@@ -1895,7 +1912,7 @@ db_details_again() {
   echo
   if [ -n "$_new" ]; then
     grep -v '^MAIAPASS=' installer.tmpl >installer.tmpl.new
-    echo "MAIAPASS=$_new" >>installer.tmpl.new
+    printf 'MAIAPASS=%s\n' "$_new" >>installer.tmpl.new
     cat installer.tmpl.new >installer.tmpl
   fi
   rm -f installer.tmpl.new
@@ -1964,7 +1981,7 @@ release_check() {
 # docs/upgrade.txt), and the installer ends there. The upgrade installs what
 # is missing with this installer's package lines (MAIA_INSTALLER).
 #
-# With --rescue (or MAIA_INSTALL_RESCUE=1), it starts over instead: what is
+# With --rescue (or MAIA_INSTALL_RESCUE=1), it is rescue mode instead: what is
 # ticked of --rescue's list is moved aside, Maia's own folders and its
 # database first among it, once that is confirmed (maia-upgrade.sh --rescue,
 # upgrade/rescue.sh), and the installer goes on as on a new host. The options are read by installer_options, which
@@ -2000,11 +2017,11 @@ upgrade_if_installed() {
   if sh ./upgrade/maia-upgrade.sh --installed; then
     release_check upgrade
     if [ "$UNATTENDED" = 1 ]; then
-      echo "(To start over instead, as on a new host, run this installer with --rescue:"
-      echo "see \"Starting over\" in docs/upgrade.txt.)"
+      echo "(Rescue mode moves it all aside and installs as if new instead:"
+      echo "run this installer with --rescue, see \"Rescue mode\" in docs/upgrade.txt.)"
     else
       # what was found here, and what the installer is here for: upgrade it,
-      # start over, or leave (frontend/found.sh)
+      # rescue mode, or leave (frontend/found.sh)
       _do=$(sh ./frontend/found.sh) || exit 1
       if [ "$_do" = rescue ]; then
         release_check install
