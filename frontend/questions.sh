@@ -42,6 +42,7 @@ one_db="There is one database, wherever it is, and one host only runs the mainte
 # (MAIA_INSTALL_NOTE: what an installer has to say before anything is
 # answered, such as what it does to SELinux)
 if [ "$mode" = menus ]; then _out="Cancel or Esc"; else _out="Ctrl-C"; fi
+ui_screen_on
 ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on this host: this is a new install. It sets up Postfix on this host. Have the system's packages up to date first.${MAIA_INSTALL_NOTE:+
 
 $MAIA_INSTALL_NOTE}
@@ -410,9 +411,7 @@ case $? in
 0) ;;
 *) leave ;;
 esac
-if [ "$mode" = menus ]; then
-    clear >/dev/tty 2>/dev/null || true
-fi
+ui_screen_off
 
 # installer.tmpl, which the installer reads; it holds the password
 (

@@ -198,13 +198,17 @@ sa_reads_unread() {
   cron_lines root | grep -q '^[^#]*/\.maia-read' || sa_nightly_by unread "${1:-}"
 }
 
-# sa_reads_ask WHAT: the question, with yes as its answer as it comes
-sa_reads_ask() {
+# sa_reads_say WHAT: what that means; sa_reads_ask WHAT: it, and the question,
+# with yes as its answer as it comes
+sa_reads_say() {
   echo "New rules for SpamAssassin are fetched here by $1."
   echo "maiad is not restarted then, and it reads rules only when it starts: until it"
   echo "is restarted for another reason, it goes on with the old ones. A line in root's"
   echo "crontab can look each hour whether new ones came, and restart maiad then. What"
   echo "fetches them stays as it is."
+}
+sa_reads_ask() {
+  sa_reads_say "$1"
   ask "Restart maiad when there are new rules, from root's crontab? (Y/n)"
   read -r answer || answer=
   [ -t 0 ] || echo

@@ -12,6 +12,7 @@
 release_here
 [ -n "$rel_state" ] || exit 0
 
+ui_screen_on
 if [ "$1" = upgrade ]; then
     ui_note "This system: $rel_name" "$(release_text upgrade)"
 else
@@ -21,7 +22,7 @@ Install Maia Mailguard on it all the same?" no || leave
 fi
 # (menus leave nothing in install.log)
 if [ "$mode" = menus ]; then
-    clear >/dev/tty 2>/dev/null || true
+    ui_screen_off
     warn "$rel_name has reached the end of its support${rel_ended:+ ($rel_ended)}. For Maia Mailguard: $rel_go"
 fi
 exit 0

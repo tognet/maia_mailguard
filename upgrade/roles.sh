@@ -372,6 +372,10 @@ roles_confirm() {
         fi
         return 0
     fi
+    if [ "$up_menus" = 1 ]; then
+        roles_tick
+        return 0
+    fi
     while :; do
         ask "Press Enter if this is right, or type this host's roles (scan web cron, or none):"
         read -r answer || answer=
@@ -385,4 +389,48 @@ roles_confirm() {
         fi
     done
     return 0
+}
+
+# roles_tick: the same, with menus: the parts that are here as a list to tick,
+# as they were found, each with why; and the rest above it
+roles_tick() {
+    while :; do
+        {
+            echo "The parts of Maia that are on this host. Those that were found in use are ticked: correct them if that is wrong. A part that is not ticked is dormant: it is upgraded, but not started."
+            echo
+            for _p in scan web cron mx; do
+                eval "_h=\${here_$_p:-0}; _y=\$why_$_p"
+                [ "$_h" = 1 ] || printf '  %-5s %s\n' "$_p" "$_y"
+            done
+            if [ -n "$db_file" ] && _db=$(db_describe "$db_file"); then
+                printf '  %-5s %s\n' db "$_db, as $db_file says"
+            fi
+            echo
+            echo "The upgrade never installs, upgrades or removes a database server, and never changes Postfix."
+        } >"$tmp/roles-box"
+        set --
+        for _p in scan web cron; do
+            eval "_h=\$here_$_p; _r=\$role_$_p; _y=\$why_$_p"
+            [ "$_h" = 1 ] || continue
+            if [ "$_r" = 1 ]; then _on=on; else _on=off; fi
+            set -- "$@" "$_p" "$(printf '%-5s %s' "$_p" "$_y")" "$_on"
+        done
+        [ "$#" -gt 0 ] || return 0
+        _ticked=$(sh ./frontend/ask.sh parts "What this host does for Maia" "$tmp/roles-box" "$@") || up_left
+        # shellcheck disable=SC2086
+        _ticked=$(echo $_ticked)
+        roles_set "${_ticked:-none}" || { warn "$roles_error"; continue; }
+        if roles_changed; then
+            roles_by="you said"
+            echo
+            roles_show
+        fi
+        if [ "$mx_local" = 1 ] && [ "$role_scan" != 1 ]; then
+            echo "Postfix hands mail to maiad on this host, which will not run: mail waits in Postfix's queue." >"$tmp/finding"
+            question no "What this host does for Maia" "Go on without the scanner all the same?" || continue
+        fi
+        ask "This host's roles:"
+        echo "${_ticked:-none}"
+        return 0
+    done
 }

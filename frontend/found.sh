@@ -19,6 +19,7 @@
 found=$(sh ./upgrade/maia-upgrade.sh --show-roles 2>/dev/null)
 [ -n "$found" ] || found="  (what it has could not be listed: the upgrade shows it)"
 
+ui_screen_on
 do=$(ui_menu "Maia Mailguard is on this host already" "This is what was found here:
 
 $found
@@ -28,7 +29,5 @@ An upgrade keeps these parts and this host's configuration as they are. If a par
     rescue "Rescue mode: move files and config aside, install as if new" \
     quit "Leave: change nothing") || leave
 [ "$do" = quit ] && leave
-if [ "$mode" = menus ]; then
-    clear >/dev/tty 2>/dev/null || true
-fi
+ui_screen_off
 printf '%s\n' "$do"

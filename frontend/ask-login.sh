@@ -13,13 +13,9 @@
 # Run from the top of the source tree.
 . ./frontend/ui.sh
 
-done_asking() {
-    if [ "$mode" = menus ]; then
-        clear >/dev/tty 2>/dev/null || true
-    fi
-}
+ui_screen_on
 account=$(ui_input "$1" "$2" "") || account=
-if [ -z "$account" ]; then done_asking; exit 1; fi
-password=$(ui_input "$1" "The password of $account. It is shown as stars as you type." "" secret) || { done_asking; exit 1; }
-done_asking
+if [ -z "$account" ]; then exit 1; fi
+password=$(ui_input "$1" "The password of $account. It is shown as stars as you type." "" secret) || exit 1
+ui_screen_off
 printf '%s\n%s\n' "$account" "$password"
