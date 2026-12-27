@@ -804,6 +804,72 @@ if [ -n "$python" ]; then
     [ "$?" = 1 ] && [ ! -s "$work/out" ] && ok "Enter alone gives none" || fail "Enter alone at the administrator's account is taken for one"
 fi
 
+# 16aa. The upgrade's questions (frontend/ask.sh, upgrade/ask.sh): text whose
+#      lines are broken for 80 columns is put together again for the box; a
+#      yes or no, one of several, and parts to tick; and on a terminal with a
+#      second screen, what was there before the box is not cleared
+cat >"$work/finding" <<'TEXT'
+This is a sentence that goes on for as long as it takes to be broken at the
+end of a line of the text, and then ends.
+
+- one thing, which is said in a line that has to be broken as well, as it is
+  long, and goes on for a few words more than that
+  - and another
+        kept as it is
+TEXT
+if [ -n "$python" ]; then
+    cd "$tree" || exit 2
+    for prog in bsddialog whiptail dialog cui; do
+        case "$os:$prog" in
+        linux:bsddialog) continue ;;
+        *:cui) [ -n "$cui_perl" ] || continue ;;
+        *) command -v "$prog" >/dev/null 2>&1 || continue ;;
+        esac
+        boxed() { # KEYS ARGS...: ask.sh with them; its status, and answer
+            _k=$1
+            shift
+            rm -f "$work/asked"
+            ON_TERMINAL_SIZE=${size:-24x80} "$python" tests/on-terminal.py "keys:$_k" "echo before-it; MAIA_INSTALL_MENUS=$prog sh frontend/ask.sh $* >'$work/asked'" >"$work/out" 2>&1
+            status=$?
+        }
+        got=
+        boxed '\r' "menus"; got="$got$status"
+        boxed '\r' "yesno Sure $work/finding 'Is it so?' yes"; got="$got$status"
+        boxed '\r' "yesno Sure $work/finding 'Is it so?' no"; got="$got$status"
+        boxed '\t|\r' "yesno Sure $work/finding 'Is it so?' no 'Go ahead' Leave"; got="$got$status"
+        _named=$(tr -d '\033' <"$work/out" | grep -c 'o ahead')
+        boxed '\e' "yesno Sure $work/finding 'Is it so?' yes"; got="$got$status"
+        [ "$got" = 00102 ] && [ "$_named" -ge 1 ] && ok "$prog: a yes or no under a text: Enter takes the answer as it comes, the buttons have their names, and Esc leaves" \
+            || { fail "$prog: a yes or no gave $got, not 00102:"; cat -v "$work/out" | tail -c 1200; }
+        boxed '\eOB|\r' "menu Which $work/finding 'What now?' one one 'The first' two 'The second'"
+        [ "$status:$(cat "$work/asked" 2>/dev/null)" = 0:two ] && ok "$prog: one of several" || { fail "$prog: one of several (status $status):"; cat -v "$work/out" | tail -c 1200; }
+        boxed ' |\r' "parts Which $work/finding scan 'scan  a reason that is much longer than there is room for in a box on a terminal of 80 columns' on web 'web' on"
+        [ "$status:$(cat "$work/asked" 2>/dev/null)" = 0:web ] && grep -q '\.\.\.' "$work/out" && ok "$prog: parts to tick, a reason too long for the box cut" \
+            || { fail "$prog: parts to tick (status $status):"; cat -v "$work/out" | tail -c 1200; }
+        # (the second screen entered and left, and the first not cleared after)
+        _last=$(tr '\r\n' '  ' <"$work/out" | sed "s/.*$(printf '\033')\[?1049l//" | cat -v)
+        grep -q "$(printf '\033')\[?1049h" "$work/out" && case "$_last" in *'[2J'* | *'[3J'*) false ;; esac \
+            && ok "$prog: the box is on the terminal's second screen, and what was on the first is there after it" \
+            || { fail "$prog: the first screen is cleared, or the second not used: $_last"; cat -v "$work/out" | tail -c 600; }
+    done
+    # (as the box has it, on a terminal of 100 columns)
+    got=$(ON_TERMINAL_SIZE=30x100 "$python" tests/on-terminal.py "" "sed -n '/^fit()/,/^}/p' frontend/ask.sh >'$work/fit.sh'; . ./frontend/ui.sh; . '$work/fit.sh'; fit '$work/finding' >'$work/fitted'" 2>&1)
+    [ "$(sed -n 1p "$work/fitted" 2>/dev/null)" = "This is a sentence that goes on for as long as it takes to be broken at the end of a" ] \
+        && [ "$(sed -n 5p "$work/fitted")" = "  goes on for a few words more than that" ] && grep -q -x '  - and another' "$work/fitted" && grep -q -x '        kept as it is' "$work/fitted" \
+        && ok "a text broken for 80 columns is broken again for the box, a list's lines set in" \
+        || { fail "the text for the box is not as expected: $got"; cat "$work/fitted"; }
+fi
+cd "$work" || exit 2
+printf 'a finding\n' >finding
+( tmp=$work UNATTENDED=0 up_menus=0 nothing=
+  . "$tree/upgrade/ask.sh"
+  ask() { printf '%s ' "$*"; }
+  q() { echo "a finding" >"$tmp/finding"; printf '%b' "$1" | question "$2" T "So?" >>"$work/said"; echo "$?"; }
+  : >"$work/said"
+  got=$(q '\n' yes)$(q 'n\n' yes)$(q '\n' no)$(q 'y\n' no)$(q '' yes)
+  [ "$got" = 01100 ] && [ "$(sed -n 1,2p "$work/said" | tr '\n' '|')" = "a finding|So? (Y/n) a finding|" ] ) \
+    && ok "as plain text, the upgrade's questions are asked as they were" || { fail "the upgrade's questions as plain text:"; cat "$work/said"; }
+
 # 16b. --sa-add-channel and --sa-remove-channel (frontend/options.sh)
 (
     cd "$tree" || exit 9

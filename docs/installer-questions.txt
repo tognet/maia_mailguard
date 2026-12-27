@@ -165,7 +165,15 @@ A password is shown as a star for each character as it is typed, with
 menus and as plain text.
 
 The boxes are as wide as the terminal allows: 74 columns on one of 80, up to
-110 on a wider one.
+110 on a wider one. On a terminal with a second screen for programs like
+this one (xterm and its relatives, tmux, screen), they are drawn there, and
+what was said before them is still there after them. Elsewhere, on a
+system's own console, the screen is cleared after them.
+
+The upgrade asks in the same way (upgrade.txt): which parts this host has, as
+a list to tick; its questions; and what it is going to do, with "Go ahead" and
+"Leave". What was asked, and the answers, are printed as well. While it works,
+and at its end, it prints plain text.
 
 Without one, on a terminal, the installer says so first, between lines of
 stars (and in colour, unless NO_COLOR is set), names the package that

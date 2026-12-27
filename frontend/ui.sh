@@ -131,11 +131,37 @@ else
     esac
 fi
 
-# leave: Cancel, Esc, "no" at the summary, or the end of the answers
-leave() {
-    if [ "$mode" = menus ]; then
+# The boxes are drawn on the terminal's second screen, where it has one, as
+# editors are: what was said before them is there again after them, and
+# above, for whoever scrolls back. Elsewhere (a system's own console), the
+# screen is cleared after them.
+#
+# ui_screen_on: before a script's first box; ui_screen_off: after its last
+# one, and whenever the script ends. ui_second: this terminal has two.
+ui_on=0 ui_second=0
+case "${TERM:-}" in
+xterm* | screen* | tmux* | rxvt* | konsole* | vte* | gnome* | alacritty* | foot* | *kitty* | st | st-*) ui_second=1 ;;
+esac
+ui_screen_on() {
+    [ "$mode" = menus ] && [ "$ui_on" = 0 ] || return 0
+    ui_on=1
+    trap ui_screen_off EXIT
+    trap 'ui_screen_off; exit 130' INT TERM HUP
+    if [ "$ui_second" = 1 ]; then printf '\033[?1049h\033[H\033[2J' >/dev/tty; fi
+}
+ui_screen_off() {
+    [ "$ui_on" = 1 ] || return 0
+    ui_on=0
+    if [ "$ui_second" = 1 ]; then
+        printf '\033[?1049l' >/dev/tty
+    else
         clear >/dev/tty 2>/dev/null || true
     fi
+}
+
+# leave: Cancel, Esc, "no" at the summary, or the end of the answers
+leave() {
+    ui_screen_off
     say ""
     if [ -n "${MAIA_INSTALL_MENUS_ADDED:-}" ]; then
         say "The installer was left: nothing of Maia was installed, and nothing changed."
@@ -192,10 +218,17 @@ scroll_if_tall() {
 # standard error for what Perl may have to say.
 # shellcheck disable=SC2086
 wt() {
+    # (these go back to the first screen after each box: to the second again.
+    # dialog draws on the first one, unless told to leave that to the terminal)
+    _tite=
+    if [ "$ui_on$ui_second" = 11 ]; then
+        case "$menu_prog" in cui | bsddialog | dialog) printf '\033[?1049h' >/dev/tty ;; esac
+        [ "$menu_prog" = dialog ] && _tite=--keep-tite
+    fi
     if [ "$menu_prog" = cui ]; then
         "$menu_perl" ./frontend/cui.pl --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty </dev/tty
     else
-        "$menu_prog" $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty
+        "$menu_prog" $_tite $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty
     fi
 }
 
@@ -416,13 +449,21 @@ ui_checklist() {
 
 # ui_yesno TITLE TEXT DEFAULT(yes|no|none): as plain text, "none" takes no
 # Enter for an answer: yes or no has to be typed. Status 0 for yes, 1 for
-# no, 2 when the answers ran out.
+# no, 2 when the answers ran out. yes_label, no_label: other names for the
+# two buttons.
+yes_label= no_label=
 # shellcheck disable=SC2086
 ui_yesno() {
     case "$mode" in
     menus)
         _opts=$(scroll_if_tall "$2" 7)
         [ "$3" = yes ] || _opts="$_opts $default_no"
+        if [ -n "$yes_label" ]; then
+            _yl=--yes-label _nl=--no-label
+            [ "$menu_prog" = whiptail ] && _yl=--yes-button _nl=--no-button
+            wt --title "$1" $_opts "$_yl" "$yes_label" "$_nl" "$no_label" --yesno "$2" "$(box_height "$2" 7)" "$(box_cols)"
+            return
+        fi
         wt --title "$1" $_opts --yesno "$2" "$(box_height "$2" 7)" "$(box_cols)"
         ;;
     *)

@@ -278,9 +278,12 @@ pkg_verdict() {
     if [ -n "$_locked" ] && [ "$pkg_unlock_ok" = 0 ]; then
         warn "These packages are locked (pkg lock), and pkg install would not go on with them locked:"
         echo "$_locked" | sed 's/^/  /'
-        echo "pkg install would refuse the whole package line (it asks for them, or would"
-        echo "have to change them). The upgrade can unlock them for the install and lock"
-        echo "them again right after, at the versions they have then."
+        {
+            echo "pkg install would refuse the whole package line (it asks for them, or would"
+            echo "have to change them). The upgrade can unlock them for the install and lock"
+            echo "them again right after, at the versions they have then."
+        } >"$tmp/finding"
+        [ "$UNATTENDED" != 1 ] && [ "$up_menus" = 1 ] || cat "$tmp/finding"
         if [ "$UNATTENDED" = 1 ]; then
             if in_tmpl UPGRADE_UNLOCK; then
                 pkg_unlock_ok=1
@@ -290,6 +293,12 @@ pkg_verdict() {
                 fail "locked again (see docs/upgrade.txt), or unlock them yourself"
                 exit 1
             fi
+        elif [ "$up_menus" = 1 ]; then
+            { echo "These packages are locked (pkg lock), and pkg install would not go on with them locked:"
+              echo "$_locked" | sed 's/^/  /'; echo; } >"$tmp/finding-above"
+            question yes "Locked packages" "Unlock them for the install, and lock them again afterwards?" "Unlock" "Stop here" \
+                || { fail "stopped: $1."; exit 1; }
+            pkg_unlock_ok=1
         else
             ask "Unlock them for the install and lock them again afterwards (Enter), or stop here (s)?"
             read -r answer || answer=

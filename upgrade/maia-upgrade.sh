@@ -260,6 +260,7 @@ sha256_of() {
     fi
 }
 # confirm QUESTION: ask, and succeed on an answer starting with y or Y.
+# (--rescue's; the upgrade's own questions: question, in upgrade/ask.sh)
 confirm() {
     ask "$1"
     read -r answer || answer=
@@ -937,6 +938,7 @@ if [ -z "$daemon_user" ] && [ "$has_scripts" = 1 ]; then
 fi
 
 # What this host does for Maia: upgrade/roles.sh
+. ./upgrade/ask.sh
 . ./upgrade/roles.sh
 if [ "$from_package" = 1 ]; then
     scan_conf=$pkg_old_conf/maiad.conf; scripts_here=$pkg_old_share/scripts
@@ -979,6 +981,7 @@ if [ "$show_roles" = 1 ]; then
     [ "$from_legacy" = 1 ] && echo "  Its files are laid out as before 1.05."
     exit 0
 fi
+up_menus_find
 roles_confirm
 
 if [ "$UNATTENDED" = 1 ] && ! in_tmpl UPGRADE; then
@@ -1015,13 +1018,24 @@ if [ -n "$web_left" ]; then
     else
         echo
         warn "The web interface in $web_left has a config.php from before 1.05, and no web server here serves it."
-        echo "It is old code, with the database password in its config.php, in a folder a"
-        echo "web server could serve. It can be left where it is, moved to the backup"
-        echo "folder (rollback.sh would put it back), or upgraded to this version all the"
-        echo "same, with its config.php converted."
+        {
+            echo "It is old code, with the database password in its config.php, in a folder a"
+            echo "web server could serve. It can be left where it is, moved to the backup"
+            echo "folder (rollback.sh would put it back), or upgraded to this version all the"
+            echo "same, with its config.php converted."
+        } >"$tmp/finding"
+        cat "$tmp/finding"
         if [ "$UNATTENDED" = 1 ]; then
             in_tmpl OLD_WEB=move && old_web=move
             in_tmpl OLD_WEB=upgrade && old_web=convert
+        elif [ "$up_menus" = 1 ]; then
+            { echo "The web interface in $web_left has a config.php from before 1.05, and no web server here serves it."
+              cat "$tmp/finding"; } >"$tmp/finding-box"
+            old_web=$(sh ./frontend/ask.sh menu "A web interface from before 1.05" "$tmp/finding-box" "What is to be done with it?" leave \
+                leave "Leave it where it is" \
+                move "Move it to the backup folder" \
+                convert "Upgrade it") || up_left
+            echo "(answered: $old_web)"
         else
             ask "Leave it where it is (Enter), move it to the backup folder (m), or upgrade it (u)?"
             read -r answer || answer=
@@ -1125,15 +1139,15 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((role_scan + role_cron)) -gt 
         # release's rules along
         if sa_package_installed && [ "$UNATTENDED" != 1 ] && [ -z "$(sa_package_needed_by)" ]; then
             stage "SpamAssassin"
-            echo "SpamAssassin is installed twice on this host: $(sa_ours_here),"
-            echo "which maiad uses, with its programs in /usr/local/bin; and the system's"
-            echo "package, $(sa_package_version), whose programs in $sa_pkg_bin use the package's."
-            echo "Nothing here needs the package."
             sa_locked=$(sa_packages_locked)
-            [ -n "$sa_locked" ] && echo "It is $(sa_lock_called): with yes, it is unlocked, to be removed."
-            ask "Remove the system's package, and keep SpamAssassin's settings and rules? (Y/n)"
-            read -r answer || answer=
-            case "$answer" in [nN]*) ;; *) sa_second=1 ;; esac
+            {
+                echo "SpamAssassin is installed twice on this host: $(sa_ours_here),"
+                echo "which maiad uses, with its programs in /usr/local/bin; and the system's"
+                echo "package, $(sa_package_version), whose programs in $sa_pkg_bin use the package's."
+                echo "Nothing here needs the package."
+                [ -z "$sa_locked" ] || echo "It is $(sa_lock_called): with yes, it is unlocked, to be removed."
+            } >"$tmp/finding"
+            question yes "SpamAssassin" "Remove the system's package, and keep SpamAssassin's settings and rules?" && sa_second=1
         fi
     elif sa_package_installed; then
         sa_to=$(sa_pin VERSION)
@@ -1152,20 +1166,20 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((role_scan + role_cron)) -gt 
             sa_do=switch
         else
             stage "SpamAssassin"
-            { sa_offer "This host has the system's SpamAssassin" "$sa_from"; echo; } | fold -s -w 78 | sed 's/ *$//'
-            echo
-            echo "Maia recommends it:"
-            echo "  - it is downloaded from Apache, patched and built on this host, and uses the"
-            echo "    Perl modules of the system's packages, and the settings SpamAssassin has here"
-            echo "  - it takes the place of the system's package of SpamAssassin, which is"
-            echo "    removed: the system's updates no longer cover SpamAssassin"
-            [ -n "$sa_locked" ] && echo "  - that package is $(sa_lock_called): with yes, the upgrade unlocks" \
-                && echo "    it, to remove it"
-            echo "  - a newer one comes with a newer Maia Mailguard: its upgrade installs it"
-            echo "With no, the system's package stays, and the system updates it."
-            ask "$(sa_offer_ask) (Y/n)"
-            read -r answer || answer=
-            case "$answer" in [nN]*) ;; *) sa_do=switch ;; esac
+            {
+                { sa_offer "This host has the system's SpamAssassin" "$sa_from"; echo; } | fold -s -w 78 | sed 's/ *$//'
+                echo
+                echo "Maia recommends it:"
+                echo "  - it is downloaded from Apache, patched and built on this host, and uses the"
+                echo "    Perl modules of the system's packages, and the settings SpamAssassin has here"
+                echo "  - it takes the place of the system's package of SpamAssassin, which is"
+                echo "    removed: the system's updates no longer cover SpamAssassin"
+                [ -n "$sa_locked" ] && echo "  - that package is $(sa_lock_called): with yes, the upgrade unlocks" \
+                    && echo "    it, to remove it"
+                echo "  - a newer one comes with a newer Maia Mailguard: its upgrade installs it"
+                echo "With no, the system's package stays, and the system updates it."
+            } >"$tmp/finding"
+            question yes "SpamAssassin" "$(sa_offer_ask)" && sa_do=switch
         fi
     elif [ -f "$sa_marker" ] && [ -z "$(sa_perl_version)" ]; then
         sa_to=$(sa_pin VERSION)
@@ -1234,22 +1248,22 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
         esac
     elif [ -n "$txr_offer" ]; then
         stage "TxRep, SpamAssassin's record of senders"
-        echo "TxRep scores mail by what SpamAssassin has seen of its sender before. This host keeps it in SQL. $txr_say" \
-            | fold -s -w 78 | sed 's/ *$//'
-        echo
-        echo "The upgrade can set it right:"
-        if [ "$txr_offer" = lines ]; then
-            echo "  - the settings with which SpamAssassin counts right are added, in"
-            echo "    $sa_dir/10_maia_txrep_counts.cf:"
-            echo "    a sender is then known by address and network, not by who signed a message"
-        fi
-        echo "  - TxRep starts over, and knows its senders again as their mail comes in. A"
-        echo "    copy of its records stays in the database. Senders that were listed by"
-        echo "    hand (spamassassin --add-addr-to-welcomelist) have to be listed again"
-        echo "Every host that shares this database needs it: upgrade each of them."
-        ask "Set TxRep right? (Y/n)"
-        read -r answer || answer=
-        case "$answer" in [nN]*) ;; *) txr_do=$txr_offer ;; esac
+        {
+            echo "TxRep scores mail by what SpamAssassin has seen of its sender before. This host keeps it in SQL. $txr_say" \
+                | fold -s -w 78 | sed 's/ *$//'
+            echo
+            echo "The upgrade can set it right:"
+            if [ "$txr_offer" = lines ]; then
+                echo "  - the settings with which SpamAssassin counts right are added, in"
+                echo "    $sa_dir/10_maia_txrep_counts.cf:"
+                echo "    a sender is then known by address and network, not by who signed a message"
+            fi
+            echo "  - TxRep starts over, and knows its senders again as their mail comes in. A"
+            echo "    copy of its records stays in the database. Senders that were listed by"
+            echo "    hand (spamassassin --add-addr-to-welcomelist) have to be listed again"
+            echo "Every host that shares this database needs it: upgrade each of them."
+        } >"$tmp/finding"
+        question yes "TxRep, SpamAssassin's record of senders" "Set TxRep right?" && txr_do=$txr_offer
     fi
 fi
 
@@ -1274,17 +1288,19 @@ if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
             stage "SpamAssassin's rules"
             _by=
             [ -n "$_leaves" ] && _by=$(sa_nightly_by any)
-            if [ -n "$_by" ]; then
-                echo "New rules come out on most days. They are fetched here by $_by, which"
-                echo "goes with the system's package of SpamAssassin."
-            else
-                echo "New rules come out on most days, and nothing on this host fetches them: no"
-                echo "job that does it is on, in root's crontab or cron's other files, among the"
-                echo "daily scripts, or as a timer."
-            fi
-            echo "Each host that scans mail needs its own: this is not one of the maintenance"
-            echo "jobs, which one host only runs. maiad is restarted when there are new rules."
-            sa_nightly_ask && rules_do=1
+            {
+                if [ -n "$_by" ]; then
+                    echo "New rules come out on most days. They are fetched here by $_by, which"
+                    echo "goes with the system's package of SpamAssassin."
+                else
+                    echo "New rules come out on most days, and nothing on this host fetches them: no"
+                    echo "job that does it is on, in root's crontab or cron's other files, among the"
+                    echo "daily scripts, or as a timer."
+                fi
+                echo "Each host that scans mail needs its own: this is not one of the maintenance"
+                echo "jobs, which one host only runs. maiad is restarted when there are new rules."
+            } >"$tmp/finding"
+            question yes "SpamAssassin's rules" "Update SpamAssassin's rules each night, from root's crontab?" && rules_do=1
         fi
     else
         rules_by=$(sa_reads_unread $_leaves)
@@ -1294,7 +1310,8 @@ if [ "$has_scanner" = 1 ] && [ "$role_scan" = 1 ] && [ -d "$sa_dir" ]; then
             rules_say=2
         else
             stage "SpamAssassin's rules"
-            sa_reads_ask "$rules_by" && rules_do=2
+            sa_reads_say "$rules_by" >"$tmp/finding"
+            question yes "SpamAssassin's rules" "Restart maiad when there are new rules, from root's crontab?" && rules_do=2
         fi
     fi
 fi
@@ -1330,12 +1347,13 @@ if [ "$web_check" = 1 ]; then
             warn "the web interface needs$( [ -n "$conv_from" ] && echo ', and to convert its config.php')."
             install_it=1
             if [ "$UNATTENDED" != 1 ]; then
-                echo "The web interface's packages bring it. If they are not installed now, the web"
-                echo "interface is left as it is: run the upgrade again once PHP's command line is"
-                echo "installed, or leave it so if this host does not serve the web interface."
-                ask "Install the web interface's packages, as installers/$pk_name.sh does? (Y/n)"
-                read -r answer || answer=
-                case "$answer" in [nN]*) install_it=0 ;; esac
+                echo "PHP's command line is not installed here. The upgrade needs it to check what the web interface needs$( [ -n "$conv_from" ] && echo ', and to convert its config.php')." >"$tmp/finding-above"
+                {
+                    echo "The web interface's packages bring it. If they are not installed now, the web"
+                    echo "interface is left as it is: run the upgrade again once PHP's command line is"
+                    echo "installed, or leave it so if this host does not serve the web interface."
+                } >"$tmp/finding"
+                question yes "The web interface" "Install the web interface's packages, as installers/$pk_name.sh does?" || install_it=0
             fi
             if [ "$install_it" = 1 ]; then
                 need_web=1; need_php=1
@@ -1404,15 +1422,19 @@ layout_check() {
         ;;
     2)
         warn "The database's layout has to be upgraded for this version: above is what that takes."
-        echo "The layout upgrade (maiadbtool.pl --upgrade-layout) changes the database every"
-        echo "host using it shares. Stop maiad, the web interface and the Maia scripts on the"
-        echo "other hosts first, and upgrade them to this version too."
+        {
+            echo "The layout upgrade (maiadbtool.pl --upgrade-layout) changes the database every"
+            echo "host using it shares. Stop maiad, the web interface and the Maia scripts on the"
+            echo "other hosts first, and upgrade them to this version too."
+        } >"$tmp/finding"
         if [ "$UNATTENDED" = 1 ]; then
+            cat "$tmp/finding"
             if ! in_tmpl UPGRADE_DB; then
                 fail "unattended install, and installer.tmpl has no line UPGRADE_DB: $nothing"
                 exit 1
             fi
-        elif ! confirm "Upgrade the database's layout as part of this upgrade? (y/N)"; then
+        elif { echo "The database's layout has to be upgraded for this version:"; cat "$tmp/layout"; echo; } >"$tmp/finding-above" \
+                && ! question no "The database's layout" "Upgrade the database's layout as part of this upgrade?"; then
             fail "the database's layout is not upgraded, so neither is anything else: $nothing"
             exit 1
         fi
@@ -1426,9 +1448,8 @@ layout_check() {
         if [ -n "$dump_tool" ]; then
             dump=1
             if [ "$UNATTENDED" != 1 ]; then
-                ask "Save a dump of the database, made with $dump_tool, in the backup folder first? (Y/n)"
-                read -r answer || answer=
-                case "$answer" in [nN]*) dump=0 ;; esac
+                : >"$tmp/finding"
+                question yes "The database's layout" "Save a dump of the database, made with $dump_tool, in the backup folder first?" || dump=0
             fi
         else
             warn "There is no ${driver:-database} dump program on this host: back the database up another way before going on."
@@ -1475,6 +1496,9 @@ fi
 # --------------------------------------------------- 3. what will be done
 
 stage "What the upgrade does"
+# (what follows goes to a file: with menus, it is the text of the last
+# question's box)
+{
 [ "$from_package" = 1 ] && package_announce && echo
 [ "$from_legacy" = 1 ] && legacy_announce && echo
 if [ -s "$tmp/scan-missing" ] || [ -s "$tmp/web-missing" ] || [ "$need_php" = 1 ]; then
@@ -1631,7 +1655,10 @@ echo "  - whatever is replaced is copied first to $backup,"
 echo "    where rollback.sh puts it back"
 [ -n "$daemon_user" ] && echo "  - the daemon account $daemon_user and its home stay as they are"
 echo "configtest.pl, at the end, reports anything this version needs that is still missing."
-if [ "$UNATTENDED" != 1 ] && ! confirm "Upgrade now? (y/N)"; then
+} >"$tmp/finding" 2>&1
+if [ "$UNATTENDED" = 1 ]; then
+    cat "$tmp/finding"
+elif ! question no "What the upgrade does" "Upgrade now?" "Go ahead" "Leave"; then
     fail "nothing was changed"
     exit 1
 fi
@@ -2125,9 +2152,9 @@ if [ "$answers" = no ] && { { [ "$from_package" = 1 ] && [ "$pkg_gone" = 0 ]; } 
     [ "$from_package" = 1 ] && what=$pkg_label
     back=1
     if [ "$UNATTENDED" != 1 ]; then
-        ask "Put $what back now? (Y/n)"
-        read -r answer || answer=
-        case "$answer" in [nN]*) back=0 ;; esac
+        echo "maiad does not answer on the configuration it had." >"$tmp/finding-above"
+        : >"$tmp/finding"
+        question yes "maiad does not answer" "Put $what back now?" || back=0
     fi
     if [ "$back" = 1 ]; then
         stage "Putting $what back"

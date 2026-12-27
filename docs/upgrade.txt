@@ -67,6 +67,9 @@ What it does
 
 4. It says what it will do, and asks before doing it.
 
+   With menus (installer-questions.txt), its questions up to here come as
+   boxes, the parts of Maia on this host as a list to tick.
+
 5. It installs what is missing, and copies everything it replaces to a new
    folder, /var/backups/maia-upgrade-<date>-<time>.
 
