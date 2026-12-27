@@ -10,7 +10,8 @@
 #   install, upgrade  the installer's or the upgrade's output: its warning:
 #                     and error: lines, and lines from the programs it runs
 #                     that warn, say something failed, is deprecated, missing
-#                     or not installed, or that cannot be done (not the
+#                     or not installed, or that cannot be done, and whatever
+#                     cp, mv, rm and the like have to say (not the
 #                     upgrade's table of the host's roles: "scan  not here")
 #   configtest.pl     configtest.pl's output: rows whose result is not OK
 #                     or PASSED
@@ -59,7 +60,8 @@ for arg in "$@"; do
         -e "$b([Ee]rror|ERROR)s?:" -e "$b([Ff]ailed|FAILED|[Ff]atal|FATAL|[Pp]anic)$e" \
         -e '[Nn]ot (installed|found|available)' -e 'command not found' \
         -e "[Cc]an't (locate|connect|open|find)" -e "$b[Cc]annot$e" \
-        -e '[Nn]o such file' -e '[Pp]ermission denied' -e 'unmet' -e 'partial install' "$copy" \
+        -e '[Nn]o such file' -e '[Pp]ermission denied' -e 'unmet' -e 'partial install' \
+        -e '^(cp|mv|rm|rmdir|ln|mkdir|chmod|chown|chgrp|cat|sed|awk|grep|find|touch|tar|crontab): ' "$copy" \
       | grep -v -E -e '^ok:' -e '^==>' -e '^(ok|skip|FAIL) +- ' \
           -e 'warnings: 0, errors: 0$' -e 'is not installed, so not removed$' \
           -e '^  (scan|web|cron|mx)  +(in use|dormant|not here|yes|no) '

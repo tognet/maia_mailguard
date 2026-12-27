@@ -175,14 +175,17 @@ _b=$(ls -d /var/backups/maia-rescue-* | tail -n 1)
     && [ -d "$_b/moved/usr/local/etc/mail/spamassassin" ] && [ -d /usr/local/etc/mail/spamassassin ] \
     && [ -f "$_b/moved/usr/local/etc/clamd.conf" ] && [ -f /usr/local/etc/clamd.conf ] \
     && [ ! -e "$_b/moved/usr/local/etc/apache24" ] \
-    && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and their packages' own in place; the web server's stay" \
+    && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and new ones in place; the web server's stay" \
     || fail "Postfix, ClamAV or SpamAssassin was not cleared as expected, or the web server's settings were moved"
 _first=$(grep -n -e 'its packages are downloaded' -e '^ok: moved ' /tmp/install-again.log | head -n 1)
 case "$_first" in
 *'its packages are downloaded'*) ok "the packages were downloaded before anything changed" ;;
 *) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
 esac
-for _name in Postfix ClamAV SpamAssassin; do
+grep -q "^ok: SpamAssassin: installed as on a new host, from its own release" /tmp/install-again.log \
+    && grep -q '^ok: SpamAssassin: release .* is downloaded and built' /tmp/install-again.log \
+    && ok "SpamAssassin's own release was installed as on a new host" || fail "SpamAssassin's own release was not installed again"
+for _name in Postfix ClamAV; do
     grep -q "^ok: $_name: its packages are removed" /tmp/install-again.log \
         && grep -q "^ok: $_name: installed as on a new host" /tmp/install-again.log \
         && ok "$_name's packages were removed, and installed as on a new host" \

@@ -40,15 +40,15 @@
 #      database in it, and MariaDB and Maia installed; the new install passes
 #      install-and-test.sh.
 #
-# MAIA_TEST_SA=source (a system files/spamassassin.pin names) starts from an
-# install with SpamAssassin's own release in the place of the system's
-# package (docs/spamassassin-source.txt): --rescue removes it, and installs
-# the pinned release as on a new host, though installer.tmpl does not name
-# it again. Without a download of it, --rescue changes nothing.
+# SpamAssassin is its own release in all of them, as every install has it
+# (docs/spamassassin-source.txt): --rescue removes it, and installs the
+# pinned release as on a new host. Without a download of it, --rescue changes
+# nothing. MAIA_TEST_SA=package: the system's package instead, which
+# installer.tmpl keeps.
 set -u
 
 failures=0
-sa_mode=${MAIA_TEST_SA:-package}
+sa_mode=${MAIA_TEST_SA:-release}
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
 note() { echo; echo "=== $*"; }
@@ -104,6 +104,7 @@ MAIAPASS=$1
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+    if [ "$sa_mode" = package ]; then echo "SPAMASSASSIN=package" >>installer.tmpl; fi
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
 backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
@@ -208,9 +209,6 @@ fi
 
 note "installers/$installer.sh, unattended"
 tmpl "$(newpass)"
-# (in this first install's installer.tmpl alone: a host that has the release
-# keeps to it)
-[ "$sa_mode" = source ] && echo "SPAMASSASSIN=source" >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/first-install.log 2>&1; then
     ok "the installer ran to its end"
 else
@@ -245,6 +243,7 @@ if [ "$installer" = arch ]; then
     [ -z "$forks_pm" ] || rm -f "$forks_pm"
 fi
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+[ "$sa_mode" = package ] && echo "SPAMASSASSIN=package" >>installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
@@ -343,12 +342,13 @@ queue=$(postconf -h queue_directory 2>/dev/null)
 echo "rescue-test marker" >"$sa_db/rescue-test.marker"
 echo "rescue-test marker" >"$queue/rescue-test.marker"
 cron_before=$(crontab -u root -l 2>/dev/null | grep -c 'begin_maia_cron')
-if [ "$sa_mode" = source ]; then
+if [ "$sa_mode" = release ]; then
     sa_pinned=$(sed -n 's/^VERSION=//p' files/spamassassin.pin)
     sa_pm=$(perl -MMail::SpamAssassin -e 'print $INC{"Mail/SpamAssassin.pm"}')
     echo "# rescue-test marker" >>"$sa_pm"
     # (no release can be downloaded: a pin whose checksums fit nothing)
-    sed 's/^\(SHA256\|RULES_SHA256\)=.*/\1=0000000000000000000000000000000000000000000000000000000000000000/' \
+    _none=0000000000000000000000000000000000000000000000000000000000000000
+    sed -e "s/^SHA256=.*/SHA256=$_none/" -e "s/^RULES_SHA256=.*/RULES_SHA256=$_none/" \
         files/spamassassin.pin >/tmp/no-such-release.pin
     tmpl "$(newpass)"
     if MAIA_SPAMASSASSIN_PIN=/tmp/no-such-release.pin MAIA_INSTALL_UNATTENDED=1 run_installer --rescue \
@@ -407,18 +407,18 @@ case "$_first" in
 *) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
 esac
 _names="Postfix SpamAssassin"
-if [ "$sa_mode" = source ]; then
+if [ "$sa_mode" = release ]; then
     _names=Postfix
     grep -q "^SpamAssassin: installed, $sa_pinned from its own release" /tmp/rescue-install.log \
-        && grep -q "removes $sa_pinned, installed from its own release, from /usr/local" /tmp/rescue-install.log \
+        && grep -q "removes $sa_pinned, installed from its own release" /tmp/rescue-install.log \
         && ok "it said that SpamAssassin is its own release here, and that it removes it" \
         || fail "it did not say what it found and would do of SpamAssassin's own release"
-    grep -q "^ok: Removing SpamAssassin $sa_pinned from /usr/local: done" /tmp/rescue-install.log \
+    grep -q "^ok: the SpamAssassin installed from its own release before, $sa_pinned, is removed" /tmp/rescue-install.log \
         && grep -q "^ok: SpamAssassin: installed as on a new host, from its own release" /tmp/rescue-install.log \
         && [ -f "$sa_pm" ] && ! grep -q 'rescue-test marker' "$sa_pm" \
         && ok "SpamAssassin $sa_pinned was removed, and installed from its own release as on a new host" \
         || fail "SpamAssassin's own release was not removed and installed"
-    grep -q "^VERSION=$sa_pinned\$" /etc/maia/spamassassin-source 2>/dev/null \
+    grep -q "^VERSION=$sa_pinned\$" "$conf/spamassassin-source" 2>/dev/null \
         && grep -q 'is installed from its own release already' /tmp/rescue-install.log \
         && ok "the installer after it knew the release, and left it" \
         || fail "the installer after --rescue did not know SpamAssassin for a release of its own"
