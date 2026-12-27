@@ -130,7 +130,7 @@ mkdir -p /usr/local/etc/maia-mailguard/templates
 
 cp -r ${OS}/maia_scripts/* /usr/local/share/maia-mailguard/scripts/
 cp -r maia_templates/* /usr/local/etc/maia-mailguard/templates
-ln -s /usr/local/etc/maia-mailguard/templates  /usr/local/share/maia-mailguard/
+ln -sfn /usr/local/etc/maia-mailguard/templates /usr/local/share/maia-mailguard/templates
 if has_part scan; then
 cp ${OS}/sbin/maiad /usr/local/sbin
 fi
@@ -263,7 +263,7 @@ install -o root -g www -m 640 config.php /usr/local/www/maia-mailguard/config.ph
 mkdir -p /var/www/cache
 chmod 775 /var/www/cache
 chown www:www /var/www/cache
-ln -s /var/www/cache /usr/local/www/maia-mailguard/cache
+ln -sfn /var/www/cache /usr/local/www/maia-mailguard/cache
 
 #
 # configure apache for maia
