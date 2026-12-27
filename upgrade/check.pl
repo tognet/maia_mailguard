@@ -660,9 +660,10 @@ sub mail {
     # them by their subject; and Postfix's lines have the message's name in
     # its queue, and once it came back from maiad, another one.
     my $end = time() + $seconds;
-    my $rest;
+    my ($rest, $heard);
     while (1) {
         my @lines = $log->();
+        $heard ||= @lines;
         for my $m (@mail) {
             if (!$m->{did}) {
                 for (@lines) {
@@ -697,7 +698,9 @@ sub mail {
         }
         my $open = grep { !$_->{did} && !$_->{type} } @mail;
         # (one that maiad let through: where Postfix took it, too)
-        my $way = grep { $_->{queue} && ($_->{did} || '') eq 'Passed' && !$_->{status} } @mail;
+        # And the log's line for each, which maiad writes a moment after the
+        # database has the message.
+        my $way = grep { $_->{did} ? $_->{queue} && $_->{did} eq 'Passed' && !$_->{status} : $heard } @mail;
         $rest ||= time() + 20 if !$open;
         last if !$open && (!$way || time() >= $rest) || time() >= $end;
         select(undef, undef, undef, 1);
