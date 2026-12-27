@@ -148,7 +148,8 @@ interrupted_install() {
     note "an install that is stopped on its way"
     if [ "$family" = debian ]; then
         perl -e 'use Fcntl; open(my $f, ">>", "/var/lib/dpkg/lock-frontend") or die;
-            fcntl($f, F_SETLK, pack("s s l! l! i", F_WRLCK, 0, 0, 0, 0)) or die "no lock: $!"; print "held\n"; close STDOUT; sleep 40' >/tmp/lock-held 2>&1 &
+            my $l = pack("s s l! l! i", F_WRLCK, 0, 0, 0, 0);
+            fcntl($f, F_SETLK, $l) or die "no lock: $!"; print "held\n"; close STDOUT; sleep 40' >/tmp/lock-held 2>&1 &
         sleep 2
         grep -q held /tmp/lock-held && ok "another program has the packages, for 40 seconds" || fail "the lock could not be taken: $(cat /tmp/lock-held)"
     fi

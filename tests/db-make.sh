@@ -144,7 +144,7 @@ make maiatest maiatest first
 [ "$status" = 0 ] && record_has DB_MADE maiatest && record_has DBUSER_MADE maiatest && record_has DB_LOADED maiatest \
     && pass "an install writes down the database and the account that it makes" || { bad "an install's record (status $status):"; cat out record; }
 make maiatest maiatest second
-[ "$status" = 0 ] && grep -q 'kept as they are' out && logins >/dev/null \
+[ "$status" = 0 ] && grep -q "has Maia's tables, from the install that did not finish" out && logins >/dev/null \
     && pass "started again with another password: its account gets that, and its tables stay" || { bad "an install that is started again (status $status):"; cat out; }
 db_root maiatest -e 'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE maia_users'
 make maiatest maiatest second

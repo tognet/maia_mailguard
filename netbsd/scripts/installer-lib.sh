@@ -706,7 +706,10 @@ db_make() {
       set -- 0 "$2" 0
     fi
   fi
-  if [ "$1" = "$2" ]; then
+  if [ "$1" = "$2" ] && record_has DB_LOADED "$_dn"; then
+    ok "the database $_dn has Maia's tables, from the install that did not finish, and Maia logs in to it as $_du"
+    return 0
+  elif [ "$1" = "$2" ]; then
     warn "the database $_dn was on this host already, with Maia's tables: they are kept as they are"
     echo "(Where they are an earlier version's, or for a new and empty database, run the"
     echo "installer again with --rescue.)"
