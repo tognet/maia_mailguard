@@ -10,7 +10,7 @@
 #
 # The first half keeps the system's package of SpamAssassin
 # (SPAMASSASSIN=package); then, on the host as rollback.sh left it, the
-# upgrade puts SpamAssassin's own release in its place, as it does without
+# upgrade puts Maia's patched SpamAssassin in its place, as it does without
 # that line (docs/spamassassin-source.txt), moves an earlier one on, and has
 # rollback.sh put the package back.
 #
@@ -272,7 +272,7 @@ sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
-sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^install ok installed'; }
+sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^[a-z]* ok installed'; }
 sa_perl() { perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}' 2>/dev/null; }
 # sa_check WHAT [LOG]: which SpamAssassin is here (tests/sa-release-test.sh)
 sa_check() { sh tests/sa-release-test.sh "$@"; failures=$((failures + $?)); }
@@ -372,7 +372,7 @@ fi
 for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
 systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
 
-# SpamAssassin from its own release (docs/spamassassin-source.txt). The
+# Maia's patched SpamAssassin (docs/spamassassin-source.txt). The
 # earlier version is back, with the system's package: the upgrade is run
 # once more, without a SPAMASSASSIN line, and with an earlier release as its
 # pin (tests/spamassassin-older.pin, from Apache's archive), then again with
@@ -399,8 +399,29 @@ grep -q 'SPAMASSASSIN=newest, where it can be source or package' /tmp/upgrade-sa
     && [ "$(backups)" = "$_before" ] && [ "$(sa_pkg_here)" = 1 ] \
     && ok "it says what the line can be, and nothing was changed" || fail "it does not say so, or something was changed"
 
-note "the upgrade installs SpamAssassin from its own release, unasked ($sa_older here, for the next upgrade to move on from)"
+note "a package of SpamAssassin that is on hold stays, without UPGRADE_UNLOCK, and the rest is upgraded"
+SA_LOCKED="spamassassin sa-compile"
+export SA_LOCKED
+# shellcheck disable=SC2086
+apt-mark hold $SA_LOCKED
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-held.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-sa-held.log | cut -c1-220 | head -n 40
+[ "$(sa_pkg_here)" = 1 ] && [ ! -e /etc/maia/spamassassin-source ] && [ "$(apt-mark showhold | grep -c -x -e spamassassin -e sa-compile)" = 2 ] \
+    && ok "SpamAssassin is the system's package still, and on hold" || fail "the package on hold was changed: $(apt-mark showhold)"
+grep -q "SpamAssassin stays the system's unpatched" /tmp/upgrade-sa-held.log \
+    && grep -q "warning: SpamAssassin is still the system's unpatched .*: its package is on hold (apt-mark hold)" /tmp/upgrade-sa-held.log \
+    && ! grep -q 'Installing SpamAssassin' /tmp/upgrade-sa-held.log \
+    && ok "it said so beforehand, warned of it at the end, and built nothing" || fail "it did not say so, or built SpamAssassin all the same"
+cmp -s linux/maiad /usr/local/sbin/maiad \
+    && ok "maiad is this version's" || fail "maiad was not upgraded"
+
+note "with UPGRADE_UNLOCK, the upgrade installs Maia's patched SpamAssassin, unasked ($sa_older here, for the next upgrade to move on from)"
+printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_SPAMASSASSIN_PIN=$new/tests/spamassassin-older.pin MAIA_INSTALL_UNATTENDED=1 \
         bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa.log 2>&1; then
     ok "the upgrade ran to its end"
@@ -408,8 +429,11 @@ else
     fail "the upgrade stopped with status $?"
 fi
 grep -n -i -e 'spamassassin' -e 'sa-update' -e 'sa_learn' /tmp/upgrade-sa.log | cut -c1-220 | head -n 40
-grep -q "SpamAssassin $sa_older is installed from its own release, in place of the" /tmp/upgrade-sa.log \
+grep -q "SpamAssassin $sa_older, patched (1 fix), replaces the system's" /tmp/upgrade-sa.log \
     && ok "it said beforehand that it would" || fail "it did not say beforehand what it would do with SpamAssassin"
+grep -q "The package is on hold (apt-mark hold): it is unlocked for that" /tmp/upgrade-sa.log \
+    && grep -q '^LOCKED=spamassassin sa-compile$' /etc/maia/spamassassin-source \
+    && ok "and that the package is on hold; the record has that, for the way back" || fail "it did not say that the package is on hold, or the record does not"
 grep -q "downloaded Mail-SpamAssassin-$sa_older.tar.gz from https://archive.apache.org/.*its checksum is the pinned one" /tmp/upgrade-sa.log \
     && ok "the release came from Apache's archive, with the pin's checksum" \
     || fail "the log does not show the release downloaded from Apache's archive"
@@ -457,7 +481,7 @@ else
     fail "the upgrade stopped with status $?"
 fi
 grep -n -i -e 'spamassassin' /tmp/upgrade-sa-move.log | cut -c1-220 | head -n 30
-grep -q "moves from $sa_older to $sa_pinned" /tmp/upgrade-sa-move.log \
+grep -q "Maia's SpamAssassin moves from $sa_older to $sa_pinned, patched" /tmp/upgrade-sa-move.log \
     && grep -q "moved from $sa_older to $sa_pinned" /tmp/upgrade-sa-move.log \
     && ok "it said it would move from $sa_older to $sa_pinned, and that it did" \
     || fail "it did not say it moved SpamAssassin from $sa_older to $sa_pinned"
@@ -494,8 +518,8 @@ if [ -n "$sa_patch" ]; then
         fail "the upgrade stopped with status $?"
     fi
     grep -n -i -A2 -e 'spamassassin' /tmp/upgrade-sa-fix.log | cut -c1-220 | head -n 40
-    grep -q "SpamAssassin $sa_pinned, installed from its own release, is built and installed" /tmp/upgrade-sa-fix.log \
-        && grep -q "SpamAssassin $sa_pinned is installed again from its own release" /tmp/upgrade-sa-fix.log \
+    grep -q "Maia's SpamAssassin $sa_pinned is built and installed again, patched with fixes" /tmp/upgrade-sa-fix.log \
+        && grep -q "SpamAssassin is now $sa_pinned, patched (.*): $sa_patch" /tmp/upgrade-sa-fix.log \
         && ok "it said it would install it again, and that it did" || fail "it did not say it installed SpamAssassin again"
     grep -q stored_msgcount "$sa_module" && grep -q "^PATCH=$sa_patch\$" /etc/maia/spamassassin-source \
         && ok "SpamAssassin $sa_pinned has the fix now, and its record says so" || fail "SpamAssassin $sa_pinned is still without the fix"
@@ -518,14 +542,51 @@ else
     fail "the upgrade stopped with status $?"
 fi
 grep -n -i -A1 -e 'spamassassin' /tmp/upgrade-sa-perl.log | cut -c1-220 | head -n 40
-grep -q "SpamAssassin $sa_pinned is installed from its own release again, for this system's Perl" /tmp/upgrade-sa-perl.log \
+grep -q "SpamAssassin $sa_pinned, patched (.*), is installed again, for this system's Perl" /tmp/upgrade-sa-perl.log \
     && ok "it said so" || fail "it did not say that it installed SpamAssassin again for this Perl"
+grep -q -e '^Setting up spamassassin' -e "Removing the system's package of SpamAssassin" -e 'Mail::SpamAssassin .*NOT INSTALLED' /tmp/upgrade-sa-perl.log \
+    && fail "it installed the system's package of SpamAssassin on the way" || ok "the system's package of SpamAssassin was not installed on the way"
+if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-perl.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
 [ ! -e "$sa_site.old/Mail/SpamAssassin.pm" ] && [ ! -e "$sa_site.old/Mail/SpamAssassin" ] \
     && ok "nothing is left of the one for the earlier Perl" || fail "the one for the earlier Perl is still in $sa_site.old"
 rm -rf "${sa_site:?}.old"
 sa_check release
 
-note "the upgraded install, with SpamAssassin $sa_pinned from its own release, tested as a new one is"
+note "the same, where the release cannot be downloaded: the upgrade installs the system's package instead"
+mkdir -p "$sa_site.old/Mail" && mv "$sa_site/Mail/SpamAssassin.pm" "$sa_site/Mail/SpamAssassin" "$sa_site.old/Mail/" \
+    && sed -i "s|^$sa_site/Mail/|$sa_site.old/Mail/|" /etc/maia/spamassassin-files || fail "the release could not be put out of Perl's sight"
+# (a pin whose checksums fit nothing)
+sa_none=$(printf '%064d' 0)
+sed -e "s/^SHA256=.*/SHA256=$sa_none/" -e "s/^RULES_SHA256=.*/RULES_SHA256=$sa_none/" files/spamassassin.pin >/tmp/pin-none
+if MAIA_SPAMASSASSIN_PIN=/tmp/pin-none MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-none.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+grep -n -i -A1 -e 'spamassassin' /tmp/upgrade-sa-none.log | cut -c1-220 | head -n 40
+[ "$(sa_pkg_here)" = 1 ] && case "$(sa_perl)" in *" /usr/share/perl5/"*) true ;; *) false ;; esac \
+    && ok "SpamAssassin is the system's package: $(sa_perl)" || fail "SpamAssassin is not the system's package: $(sa_perl)"
+grep -q "warning: Maia's patched SpamAssassin $sa_pinned could not be installed again" /tmp/upgrade-sa-none.log \
+    && ok "it warned of it" || fail "it did not warn of it"
+systemctl -q is-enabled spamd 2>/dev/null && fail "spamd is set to start at boot" || ok "spamd, which Maia does not use, is not set to start at boot"
+for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+note "and the next upgrade puts the release back"
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-back.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+[ ! -e "$sa_site.old/Mail/SpamAssassin.pm" ] && [ ! -e "$sa_site.old/Mail/SpamAssassin" ] \
+    && ok "nothing is left of the one for the earlier Perl" || fail "the one for the earlier Perl is still in $sa_site.old"
+rm -rf "${sa_site:?}.old"
+sa_check release
+
+note "the upgraded install, with Maia's patched SpamAssassin $sa_pinned, tested as a new one is"
 MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer" \
     || fail "install-and-test.sh found problems, above"
 
@@ -533,6 +594,8 @@ note "the system's package of SpamAssassin installed again beside the release"
 DEBIAN_FRONTEND=noninteractive apt-get install -y spamassassin >/tmp/sa-second.log 2>&1 \
     || { fail "the package could not be installed:"; tail -n 10 /tmp/sa-second.log; }
 echo "SpamAssassin $(sa_perl); the system's package installed: $(sa_pkg_here)"
+# (on hold, which the upgrade's question has to say)
+apt-mark hold spamassassin
 # (as the account maiad runs as, which can read maia.conf)
 su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl </dev/null >/tmp/configtest-second.log 2>&1
 grep '^SpamAssassin ' /tmp/configtest-second.log
@@ -542,7 +605,7 @@ printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
 MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-second.log 2>&1 \
     && ok "an unattended upgrade ran to its end" || fail "an unattended upgrade stopped with status $?"
 sed -n '/SpamAssassin is installed twice/,/package-back/p' /tmp/upgrade-second.log
-grep -q "warning: SpamAssassin is installed twice here: $sa_pinned from its own release" /tmp/upgrade-second.log \
+grep -q "warning: SpamAssassin is installed twice here: Maia's patched SpamAssassin $sa_pinned" /tmp/upgrade-second.log \
     && [ "$(sa_pkg_here)" = 1 ] && ok "it warns of it too, and leaves both" || fail "it does not warn of it, or removed the package unasked"
 # (its questions: the roles, Enter; the package, Enter, which is yes;
 # and whether to go ahead, y)
@@ -550,8 +613,9 @@ rm -f installer.tmpl
 printf '\n\ny\n' | MAIA_INSTALLER=$installer sh upgrade/maia-upgrade.sh >/tmp/upgrade-second-ask.log 2>&1 \
     && ok "the upgrade with its questions ran to its end" \
     || { fail "the upgrade with its questions stopped with status $?:"; tail -n 20 /tmp/upgrade-second-ask.log; }
-grep -i -e "system's package" -e 'installed twice' /tmp/upgrade-second-ask.log
+grep -i -e "system's package" -e 'installed twice' -e 'on hold' /tmp/upgrade-second-ask.log
 [ "$(sa_pkg_here)" = 0 ] && [ ! -e /usr/bin/sa-update ] && grep -q "Remove the system's package" /tmp/upgrade-second-ask.log \
+    && grep -q 'It is on hold (apt-mark hold): with yes, it is unlocked' /tmp/upgrade-second-ask.log \
     && ok "it asked, and removed the package" || fail "it did not ask, or did not remove the package"
 ls -d /var/lib/spamassassin/4.*/updates_spamassassin_org >/dev/null 2>&1 && [ -f /etc/mail/spamassassin/clamav.cf ] \
     && [ -f /etc/spamassassin/v403.pre ] && /usr/local/bin/spamassassin --lint >/tmp/sa-second-lint.log 2>&1 \

@@ -12,4 +12,5 @@ URL=https://downloads.apache.org/spamassassin/source/%s
 ARCHIVE=https://archive.apache.org/dist/spamassassin/source/%s
 REASON=is an earlier release, for the tests
 PATCH=spamassassin-older.patch
+PATCH_FIXES=1
 PATCH_REASON=nothing, for the tests

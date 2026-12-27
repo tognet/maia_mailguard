@@ -1,7 +1,7 @@
 # frontend/sa-pin.sh: what files/spamassassin.pin says, for the installers'
-# questions (frontend/questions.sh) and for what installs SpamAssassin from
-# its own release (frontend/sa-source.sh). Read from the top of the source
-# tree.
+# questions (frontend/questions.sh) and for what builds and installs Maia's
+# patched SpamAssassin (frontend/sa-source.sh). Read from the top of the
+# source tree.
 #
 # Maia Mailguard installs one release of SpamAssassin on every system, the
 # one the pin names, from Apache's own download and with the fixes of
@@ -18,6 +18,60 @@ sa_pin_file=${MAIA_SPAMASSASSIN_PIN:-./files/spamassassin.pin}
 # sa_pin NAME: the value of NAME in the pin; nothing when it has none
 sa_pin() {
   sed -n "s/^$1=//p" "$sa_pin_file" 2>/dev/null | head -n 1
+}
+
+# What the installer, the upgrade and --rescue call it, so that no one takes
+# it for the release as Apache has it, which the system's package can be too:
+#   sa_patched         4.0.3, patched             (after "SpamAssassin")
+#   sa_patched_fixes   4.0.3, patched (11 fixes)  (with "," as its argument,
+#                      one after it, for the middle of a sentence)
+#   sa_ours            Maia's patched SpamAssassin 4.0.3
+#   sa_ours_here       the same of the one that is installed, by its record
+#   sa_theirs VERSION  the system's unpatched VERSION, or package
+# With a pin that adds no fixes: 4.0.3, Maia's SpamAssassin 4.0.3, and the
+# system's VERSION.
+sa_fixes() {
+  _n=$(sa_pin PATCH_FIXES)
+  if [ "$_n" = 1 ]; then echo "1 fix"; else echo "${_n:+$_n }fixes"; fi
+}
+sa_patched() {
+  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_pin VERSION), patched"; else sa_pin VERSION; fi
+}
+sa_patched_fixes() {
+  if [ -n "$(sa_pin PATCH)" ]; then echo "$(sa_pin VERSION), patched ($(sa_fixes))${1:-}"; else sa_pin VERSION; fi
+}
+sa_ours() {
+  if [ -n "$(sa_pin PATCH)" ]; then echo "Maia's patched SpamAssassin $(sa_pin VERSION)"; else echo "Maia's SpamAssassin $(sa_pin VERSION)"; fi
+}
+sa_theirs() {
+  if [ -z "$(sa_pin PATCH)" ] || sa_package_ahead "$1"; then echo "the system's ${1:-package}"; else echo "the system's unpatched ${1:-package}"; fi
+}
+sa_ours_here() {
+  _v=$(sa_perl_version | cut -d ' ' -f 1)
+  if grep -q '^PATCH=.' "$sa_marker" 2>/dev/null; then echo "Maia's patched SpamAssassin $_v"; else echo "Maia's SpamAssassin $_v"; fi
+}
+
+# sa_offer PACKAGE VERSION: what is offered, and why, for the question. PACKAGE
+# begins the sentence about the system's package, whose VERSION it is (none
+# where that is not known).
+sa_offer() {
+  printf '%s' "SpamAssassin does Maia's spam scoring."
+  if [ -n "$(sa_pin PATCH)" ]; then
+    [ -n "$2" ] && printf '%s' " $1 $2, without these fixes."
+    printf '%s' " Maia's is $(sa_pin VERSION) patched with $(sa_fixes) SpamAssassin's developers have made since, not in any release yet."
+    printf '%s' " They mend $(sa_pin PATCH_REASON)."
+  else
+    [ -n "$2" ] && printf '%s' " $1 $2."
+    printf '%s' " Maia's is $(sa_pin VERSION), from Apache's own download, the same on every system."
+  fi
+  if [ -n "$2" ] && sa_older "$2" "$(sa_pin VERSION)"; then
+    printf '%s' " And $(sa_pin VERSION) itself $(sa_pin REASON)."
+  fi
+  return 0
+}
+# sa_offer_ask: the question itself, without its answers
+sa_offer_ask() {
+  if [ -n "$(sa_pin PATCH)" ]; then echo "Install the patched SpamAssassin $(sa_pin VERSION)?"; else echo "Install Maia's SpamAssassin $(sa_pin VERSION)?"; fi
 }
 
 # sa_source_offered: the installer installs the pinned release on this
@@ -52,6 +106,17 @@ sa_source_here() {
   pkg | pkg_add) if sa_package_installed; then return 1; fi ;;
   esac
   return 0
+}
+
+# sa_no_package: the lists of packages (linux/packages/, and the BSDs'
+# scanner-packages.sh) leave the system's package of SpamAssassin out: a
+# release is here in its place; or the upgrade (sa_do, in
+# upgrade/maia-upgrade.sh) is about to put it in the place of the package
+# that is here, or to install it again for a newer Perl; or that package is
+# locked, and stays as it is (sa_lock_stays)
+sa_no_package() {
+  case "${sa_do:-}" in again | switch) return 0 ;; esac
+  [ "${sa_lock_stays:-0}" = 1 ] || sa_source_here
 }
 
 # sa_source_current: the release the installer installed here is the one the

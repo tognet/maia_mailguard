@@ -55,7 +55,7 @@ NetBSD)
 *)
     if command -v dpkg-query >/dev/null 2>&1; then
         site=/usr/local/share/perl/$(perl -e 'printf "%vd", $^V'); conf=/etc/spamassassin
-        here() { dpkg-query -W -f '${Status}\n' "$name" 2>/dev/null | grep -q '^install ok installed'; }
+        here() { dpkg-query -W -f '${Status}\n' "$name" 2>/dev/null | grep -q '^[a-z]* ok installed'; }
         unused() { apt-get -s autoremove 2>/dev/null | grep '^Remv ' | grep -i perl; }
     elif command -v rpm >/dev/null 2>&1; then
         site=$(perl -e 'print grep { m{^/usr/local/share/perl5} } @INC')
@@ -90,7 +90,7 @@ release)
     [ -z "$_miss" ] && [ ! -e /usr/local/bin/spamc ] && [ ! -e /usr/local/bin/spamd ] \
         && ok "/usr/local/bin has its programs, without spamc and spamd" || fail "not in /usr/local/bin:$_miss"
     # (an installer that ran once more says that the release is here)
-    if [ -n "$log" ] && grep -q "SpamAssassin $pinned is installed from its own release already" "$log"; then
+    if [ -n "$log" ] && grep -q "SpamAssassin $pinned is installed already" "$log"; then
         ok "the installer, run once more, found it here and left it"
         log=
     fi
@@ -117,7 +117,7 @@ release)
     # the fixes the pin adds: said, recorded, and every line of them in the
     # modules they are for
     if [ -n "$patch" ]; then
-        { [ -z "$log" ] || grep -q "SpamAssassin's own fixes since are added to it: $patch" "$log"; } && grep -q "^PATCH=$patch\$" "$marker" \
+        { [ -z "$log" ] || grep -q "patched with .* SpamAssassin's developers have made since $pinned: $patch" "$log"; } && grep -q "^PATCH=$patch\$" "$marker" \
             && ok "the pin's fixes were added to it: $patch" || fail "the pin's fixes, $patch, were not added to it, or not recorded"
         perl -e '
             my ($patch, $site) = @ARGV; my ($file, %in, $bad, $n);
@@ -231,6 +231,13 @@ back | is-back)
         fail "spamassassin --lint, with the package's program:"; head -n 15 /tmp/sa-back-lint.log
     fi
     grep -q "SpamAssassin is the system's package again, ${has%% *};" "$log" && ok "it said so" || fail "it did not say so"
+    # (SA_LOCKED: the packages of it that the test had locked before)
+    if [ -n "${SA_LOCKED:-}" ]; then
+        if command -v apt-mark >/dev/null 2>&1; then _lk=$(apt-mark showhold); else _lk=$(pkg query -a '%k %n' | sed -n 's/^1 //p'); fi
+        _un=
+        for _p in $SA_LOCKED; do echo "$_lk" | grep -q -x "$_p" || _un="$_un $_p"; done
+        [ -z "$_un" ] && ok "what was locked is locked again: $SA_LOCKED" || fail "not locked again:$_un"
+    fi
     grep '^warning: \|^error: ' "$log" && fail "it warned, above" || ok "it warned of nothing"
     if [ "$what" = back ]; then
         case "$(uname -s)" in

@@ -340,6 +340,11 @@ if [ "$status" = 0 ] && [ -z "$ct_problems" ]; then
 else
     fail "configtest.pl (status $status) reports problems, above"
 fi
+if grep -q -E '^(MySQL|PostgreSQL) Server *: +[0-9][0-9.]* : OK$' /tmp/configtest.log; then
+    ok "configtest.pl knows the database server's version, and finds it OK"
+else
+    fail "configtest.pl does not report the database server's version as OK: $(grep -E '^(MySQL|PostgreSQL) Server' /tmp/configtest.log)"
+fi
 # maiad is started as root, so configtest.pl checks that it is root's, in a
 # directory only root can change (docs/maiad-install-path.txt). Then once
 # more with /usr/local/sbin writable by its group for a moment, which it has
@@ -931,7 +936,7 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     failures=$((failures + $?))
 fi
 
-# the way back from SpamAssassin's own release to the system's package,
+# the way back from Maia's patched SpamAssassin to the system's package,
 # last: what is tested above is the release
 if [ "${MAIA_TEST_SA:-release}" != package ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     note "the system's package of SpamAssassin again (frontend/sa-package-back.sh)"

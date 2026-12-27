@@ -55,6 +55,7 @@ version=$(recorded VERSION)
 packages=$(recorded PACKAGES)
 packages=${packages:-$sa_name}
 spamd=$(recorded SPAMD)
+locked=$(recorded LOCKED)
 # (a package that something installed beside the release, since)
 beside=0
 sa_package_installed && beside=1
@@ -122,13 +123,20 @@ if [ -z "$has" ] || ! sa_package_installed || [ ! -x "$sa_pkg_bin/sa-update" ]; 
   sa_files_copy "$work/files" "$work/aside" ""
   while read -r f; do mv "$keep/${f##*/}" "$f"; done <"$work/moved"
   rmdir "$keep" 2>/dev/null
-  fail "SpamAssassin $version, from its own release, is back in place: this host is as it was"
+  fail "Maia's SpamAssassin $version is back in place: this host is as it was"
   exit 1
 fi
 settings_aside
-ok "SpamAssassin is the system's package again, ${has%% *}; release $version is removed"
+ok "SpamAssassin is the system's package again, ${has%% *}; Maia's $version is removed"
 [ -s "$work/moved" ] && echo "  settings files that came with $version are in $keep: $(sed 's|.*/||' "$work/moved" | tr '\n' ' ')"
 rmdir "$(dirname "$sa_marker")" 2>/dev/null
+
+# locked again, if it was when the release took its place
+again=
+for p in $locked; do
+  sa_pkg_here "$p" && sa_packages_lock on "$p" && again="$again $p"
+done
+[ -n "$again" ] && ok "the package is $(sa_lock_called) again, as it was:$again"
 
 # spamd, which Maia does not use: set to start at boot only if it was
 for u in $spamd; do

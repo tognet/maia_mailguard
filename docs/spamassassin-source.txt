@@ -1,14 +1,23 @@
-SpamAssassin from its own release
-=================================
+Maia's patched SpamAssassin
+===========================
 
 SpamAssassin does Maia's spam scoring: maiad runs it on every message. Maia
-installs one release of it, the same on every system: from Apache's own
-download, with the fixes SpamAssassin has made since, in place of the
-system's package. files/spamassassin.pin names it.
+installs one, the same on every system, in place of the system's package:
+the release 4.0.3 from Apache's own download, patched with eleven fixes that
+SpamAssassin's developers have made since, and that no release has yet.
+files/spamassassin.pin names the release and the fixes.
 
-The systems' packages have a release late, or never, and no release yet has
-the fixes below, which matter to a host that keeps what SpamAssassin learns
-in a database, as Maia's do.
+So it is not the 4.0.3 that a system's package can be too (FreeBSD's is, as
+of December 2026): that one does not have the fixes below, which matter to a
+host that keeps what SpamAssassin learns in a database, as Maia's do. Both
+call themselves 4.0.3. The record that the installer leaves,
+spamassassin-source (below), says that a host has the patched one: PATCH is
+the file of fixes. Other systems' packages have a release late, or never.
+
+It works with PostgreSQL, MySQL and MariaDB alike. Nothing is chosen for
+that when it is built: SpamAssassin has the code for each, and uses the
+database that its settings name, through Perl's driver for it, which is a
+package of the system's that the installer installs (bayes-txrep-sql.txt).
 
 
 The fixes that are added to it
@@ -34,7 +43,7 @@ its database locked. What they mend:
   database open, with a lock on which every other then waited.
 
 A host that has 4.0.3 from an installer that did not add them all gets them
-with the next upgrade, which builds and installs the release again.
+with the next upgrade, which builds and installs it again.
 spamassassin-source (below) names what a host has (PATCH).
 
 They come with the release after 4.0.3, and the patch goes then.
@@ -62,6 +71,17 @@ The system's package stays, and the installer says so, where another
 package installed on the host needs it (spamass-milter, say), and where it
 is newer than the pin's release.
 
+A package that is locked (FreeBSD's pkg lock), or on hold (apt-mark hold on
+Debian and Ubuntu), cannot be removed as it is. With questions, the question
+and the upgrade's summary say so, and yes unlocks it, to remove it.
+Unattended, installer.tmpl needs the line
+
+   UPGRADE_UNLOCK
+
+and without it the package stays, with a warning, and all else goes on. The
+upgrade finds this out before it stops maiad or builds anything. The way
+back (below) locks the package again.
+
 A host that has the release already is not asked again, by the installer or
 by the upgrade: it stays so, and moves on with it.
 
@@ -71,7 +91,8 @@ What it does
 
 In this order, so that a host is never without a SpamAssassin:
 
-1. It stops if another installed package needs the system's package.
+1. It stops if another installed package needs the system's package, or if
+   that is locked and may not be unlocked.
 2. It downloads the release (Mail-SpamAssassin-VERSION.tar.gz) and the
    rules released with it from downloads.apache.org, or from
    archive.apache.org once the release is no longer the current one, and
@@ -86,7 +107,8 @@ In this order, so that a host is never without a SpamAssassin:
 4. It marks the packages that the system's SpamAssassin needed as installed
    by hand, so that a later clean-up of unused packages (apt autoremove,
    pkg autoremove and the like) leaves them, and removes the system's
-   package (on Debian and Ubuntu sa-compile and spamd with it).
+   package (on Debian and Ubuntu sa-compile and spamd with it), unlocked
+   first where it is locked.
 5. It copies the release's files into place, and keeps a list of them.
 6. It installs the rules released with it, and runs sa-update for the
    current ones.
@@ -129,8 +151,8 @@ at all.
 maia.conf's $sa_learn becomes /usr/local/bin/sa-learn, and the nightly job
 in root's crontab runs /usr/local/bin/sa-update. Two files in /etc/maia
 (FreeBSD: /usr/local/etc/maia-mailguard) are the installer's record:
-spamassassin-source says which release is installed, and
-spamassassin-files lists its files.
+spamassassin-source says which release is installed and with which fixes
+(PATCH), and spamassassin-files lists its files.
 
 
 What changes for the host
@@ -148,7 +170,10 @@ A newer Perl: where the folder above has Perl's VERSION in its name, a
 system that moves to a new Perl (Debian or Fedora to its next release,
 NetBSD with a newer perl from pkgsrc) no longer finds SpamAssassin, nor the
 modules the installer built from CPAN. Run Maia's installer again then: it
-finds what is missing, and installs both for the new Perl.
+finds what is missing, and installs both for the new Perl. Where the
+release cannot be downloaded or built at that moment, the upgrade installs
+the system's package instead, as maiad does not start without a
+SpamAssassin, and says so; the next upgrade puts the release back.
 
 FreeBSD: the nightly security mail compares the files of packages with
 their checksums. The release is no package's, as the package is removed
@@ -217,8 +242,8 @@ run it as root from the source tree, and start maiad again:
    sh frontend/sa-package-back.sh
 
 It removes the release, by its list, installs the system's package again
-(and what was removed with it), and sets maia.conf's $sa_learn and the
-nightly sa-update back. The settings stay, but for the files that came with
+(and what was removed with it), locks it if it was locked, and sets
+maia.conf's $sa_learn and the nightly sa-update back. The settings stay, but for the files that came with
 the release and that the package does not have (v403.pre, say, which loads a
 plugin an earlier SpamAssassin lacks): they move to a folder in
 /var/backups. If the package cannot be installed, the release is put back as
@@ -246,9 +271,10 @@ Moving the pin
 files/spamassassin.pin has the release's version and the SHA-256 checksum
 of its .tar.gz, and the name and checksum of the rules released with it,
 all from the release's announcement. A new release is those four lines,
-and a run of the tests. PATCH and PATCH_REASON go when the new release has
-the fixes; new ones are a patch in files/, under a new name, so that hosts
-that have the release already get them. A pin with no PATCH line adds
+and a run of the tests. PATCH, PATCH_FIXES (how many they are) and
+PATCH_REASON go when the new release has the fixes; new ones are a patch in
+files/, under a new name, so that hosts that have the release already get
+them. A pin with no PATCH line adds
 nothing.
 
 MAIA_SPAMASSASSIN_PIN, in the installer's environment, names another file

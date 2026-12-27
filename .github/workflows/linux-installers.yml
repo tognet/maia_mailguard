@@ -125,8 +125,8 @@ jobs:
           # Rocky Linux 10; on another system when its own installer changed,
           # or when asked for by name (rocky-9-web, arch-mx-scan...)
           parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
-          # SpamAssassin as the system's package, where the others have its
-          # own release
+          # SpamAssassin as the system's package, where the others have
+          # Maia's patched one
           sapackage="debian-13-sa-package rocky-10-sa-package"
           all="$systems debian-13-pgsql $parts $sapackage"
           # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,

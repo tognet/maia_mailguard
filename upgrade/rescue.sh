@@ -1058,7 +1058,7 @@ rescue_cron_accounts() {
     return 0
 }
 
-# SpamAssassin from its own release, in place of the system's package
+# Maia's patched SpamAssassin, in place of the system's package
 # (frontend/sa-source.sh)
 #
 # rescue_sa: release (it is removed, and the pinned release installed as on
@@ -1110,11 +1110,11 @@ for _it in $rescue_items; do
         if [ "$rescue_sa" = keep ]; then
             : >"$tmp/rescue-set-$_it"
             : >"$tmp/rescue-pkg-$_it"
-            _fi="$rescue_sa_has from its own release, left as it is"
+            _fi="$(sa_ours_here), left as it is"
         else
             { sa_package_installed && [ -z "$(sa_package_needed_by)" ]; } || : >"$tmp/rescue-pkg-$_it"
-            _fi="installed, $rescue_sa_has from its own release"
-            [ -n "$rescue_sa_has" ] || _fi="its own release, removed by a --rescue that stopped"
+            _fi="installed, $(sa_ours_here)"
+            [ -n "$rescue_sa_has" ] || _fi="Maia's own, removed by a --rescue that stopped"
         fi
     fi
     if [ -s "$tmp/rescue-set-$_it" ]; then
@@ -1298,7 +1298,7 @@ for _it in $rescue_items; do
     rescue_has "$_it" || continue
     _nm=$(rescue_item_name "$_it")
     if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then
-        echo "- $_nm: $rescue_sa_has, from its own release, is left as it is, with its"
+        echo "- $_nm: $(sa_ours_here) is left as it is, with its"
         echo "  settings: $rescue_sa_why."
         echo "  (sh frontend/sa-package-back.sh installs the system's package in its place.)"
     elif [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
@@ -1306,10 +1306,10 @@ for _it in $rescue_items; do
         [ -s "$tmp/rescue-set-$_it" ] \
             && echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir" \
             || echo "- $_nm: no settings of it are here"
-        [ -n "$rescue_sa_has" ] && echo "  removes $rescue_sa_has, installed from its own release"
+        [ -n "$rescue_sa_has" ] && echo "  removes $(sa_ours_here)"
         [ -s "$tmp/rescue-pkg-$_it" ] \
             && echo "  removes the system's package, which is here beside it"
-        echo "  installs $rescue_sa_to from its own release, as on a new host"
+        echo "  installs SpamAssassin $(sa_patched_fixes), as on a new host"
     elif [ -s "$tmp/rescue-set-$_it" ]; then
         nothing=0
         echo "- $_nm: moves $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//') to $rescue_dir"
@@ -1640,7 +1640,7 @@ for _it in $rescue_items; do
     rescue_has "$_it" || continue
     if [ "$_it" = spamassassin ] && [ "$rescue_sa" = release ]; then
         if sa_source_prepare; then
-            ok "SpamAssassin: release $rescue_sa_to is downloaded and built, to install after what is here is removed"
+            ok "SpamAssassin: $(sa_patched_fixes ,) is downloaded and built, to install after what is here is removed"
             continue
         fi
         fail "Nothing changed: without it, what --rescue removes could not be installed again."
@@ -1870,7 +1870,7 @@ rescue_gave_up() {
         fail "--rescue stops at $_gn: its packages could not be $2."
         echo "  Its packages: $_gp"
     else
-        fail "--rescue stops at $_gn: its own release could not be $2."
+        fail "--rescue stops at $_gn: $(sa_ours) could not be $2."
     fi
     echo "  Its settings are in $rescue_dir/moved, and the lines before it are done."
     rescue_item_data "$1" | while read -r _dd; do
@@ -1885,9 +1885,9 @@ rescue_gave_up() {
         rescue_note "Run the installer with --rescue again; it installs them as on a new host."
     else
         echo "  The installer does not go on. Once what is said above is solved, run the"
-        echo "  installer with --rescue again: it installs the release as on a new host,"
+        echo "  installer with --rescue again: it installs it as on a new host,"
         echo "  and goes on with the lines that were not reached."
-        rescue_note "--rescue STOPPED at $_gn: its own release could not be $2."
+        rescue_note "--rescue STOPPED at $_gn: $(sa_ours) could not be $2."
         rescue_note "Run the installer with --rescue again; it installs it as on a new host."
     fi
     [ -n "$_left" ] && rescue_note "Not reached: ${_left#, }."
@@ -1939,11 +1939,11 @@ for _it in $rescue_items; do
             rescue_data_back "$_it"
             ok "$_nm: the system's package, which was here beside it, is removed"
         fi
-        echo "Installing, as on a new host: SpamAssassin $rescue_sa_to, from its own release"
+        echo "Installing, as on a new host: SpamAssassin $(sa_patched_fixes)"
         sa_source_put || rescue_gave_up "$_it" "installed"
         rescue_item_stop "$_it"
-        ok "$_nm: installed as on a new host, from its own release, with the release's own settings"
-        rescue_note "$_nm ${rescue_sa_has:+$rescue_sa_has }was removed, and $rescue_sa_to installed from its own release as on a new host, with the release's own settings."
+        ok "$_nm: $(sa_patched_fixes ,) is installed as on a new host, with SpamAssassin's own settings"
+        rescue_note "$_nm ${rescue_sa_has:+$rescue_sa_has }was removed, and $(sa_patched_fixes ,) installed as on a new host, with SpamAssassin's own settings."
     fi
     if [ -s "$tmp/rescue-add-$_it" ]; then
         _pk=$(tr '\n' ' ' <"$tmp/rescue-add-$_it" | sed 's/ $//')
