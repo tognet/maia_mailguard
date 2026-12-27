@@ -17,6 +17,13 @@
 # package sa-utils puts one); and systemd's timers. The packages of
 # SpamAssassin bring some of these, switched off as a rule: they count when
 # they are on, and not when that package is about to be removed.
+#
+# maiad reads the rules when it starts, and none of the systems' own jobs
+# knows it: they restart spamd, at most. Next to such a job a second one that
+# fetches is no help: it finds nothing new when the other was first, and
+# Debian's, which runs as an account of its own, could not replace what root's
+# had fetched. That job is left alone, and another line in root's crontab
+# looks each hour whether rules came, and restarts maiad then.
 
 . ./frontend/sa-system.sh
 
@@ -41,9 +48,31 @@ sa_names_update() {
       done
 }
 
-# sa_nightly_one FILE WHERE [LEAVING [PATH]]: a line "KIND WHERE" when that file
-# updates the rules: KIND is maia for maia-sa-update, which fetches the
-# channels' too, or own. With LEAVING, not when the file (PATH, or WHERE) is
+# sa_restarts FILE WHERE: what updates the rules there restarts maiad too: a
+# script anywhere in it, cron's own files on the same line, and Debian's in one
+# of its hooks
+sa_restarts() {
+  case "$2" in
+  "root's crontab" | */crontab | */anacrontab | */cron.d/*)
+    # (each line: one that does not could be the one that fetches)
+    if grep -v '^[[:space:]]*#' "$1" 2>/dev/null | grep -E 'sa-update|spamassassin-maint' \
+        | grep -v maiad >/dev/null; then return 1; fi
+    return 0
+    ;;
+  esac
+  sed -e '/^[[:space:]]*#/d' "$1" 2>/dev/null | grep -q maiad && return 0
+  if grep -q -e spamassassin-maint -e sa-update-hooks "$1" 2>/dev/null; then
+    for _hk in "$sa_nightly_root"/etc/spamassassin/sa-update-hooks.d/*; do
+      [ -x "$_hk" ] && sed -e '/^[[:space:]]*#/d' "$_hk" 2>/dev/null | grep -q maiad && return 0
+    done
+  fi
+  return 1
+}
+
+# sa_nightly_one FILE WHERE [LEAVING [PATH]]: a line "KIND READ WHERE" when that
+# file updates the rules: KIND is maia for maia-sa-update, which fetches the
+# channels' too, or own; READ is read when maiad is restarted there, or
+# unread. With LEAVING, not when the file (PATH, or WHERE) is
 # one of the package of SpamAssassin, which is about to be removed.
 sa_nightly_one() {
   _always=
@@ -51,7 +80,8 @@ sa_nightly_one() {
   _prog=$(sa_names_update "$1" $_always)
   [ -n "$_prog" ] || return 0
   if [ -n "${3:-}" ] && [ -z "$_always" ] && sa_package_has "${4:-$2}"; then return 0; fi
-  if echo "$_prog" | grep -q maia-sa-update; then echo "maia $2"; else echo "own $2"; fi
+  if sa_restarts "$1" "$2"; then _rd='read'; else _rd=unread; fi
+  if echo "$_prog" | grep -q maia-sa-update; then echo "maia $_rd $2"; else echo "own $_rd $2"; fi
 }
 
 # sa_nightly_off FILE: a job's script that is there, and does nothing here:
@@ -121,9 +151,9 @@ sa_nightly() {
 }
 
 # sa_nightly_by KIND [leaving]: where they are updated, in words, by KIND
-# (maia, own, or any); nothing where they are not
+# (maia, own, unread, or any); nothing where they are not
 sa_nightly_by() {
-  sa_nightly "${2:-}" | awk -v k="$1" 'k == "any" || $1 == k { sub(/^[a-z]+ /, ""); s = s (s == "" ? "" : ", ") $0 } END { if (s != "") print s }'
+  sa_nightly "${2:-}" | awk -v k="$1" 'k == "any" || $1 == k || $2 == k { sub(/^[a-z]+ [a-z]+ /, ""); s = s (s == "" ? "" : ", ") $0 } END { if (s != "") print s }'
 }
 
 # sa_nightly_ask: the question, with yes as its answer as it comes
@@ -144,7 +174,81 @@ sa_nightly_add() {
     sa_channels_cron on || return 1
     ok "it runs maia-sa-update, for the channels' rules too"
   fi
+  # (the other line is of no use once no other job fetches rules)
+  if [ -z "$(sa_nightly_by unread)" ]; then sa_reads_off; fi
   return 0
+}
+
+# sa_reads_line: the line of root's crontab that restarts maiad when rules came
+# since it did so last, whatever fetched them. The time of that is the time of
+# an empty file beside them, which is not there at first: maiad is restarted
+# once then. (Not maiad's own file with its process number: where that is
+# another one than here, it would restart maiad each hour.)
+sa_reads_line() {
+  _sau=$(PATH=$cron_path:$PATH command -v sa-update 2>/dev/null)
+  _st=$(sed -n "s/^my \$LOCAL_STATE_DIR *= *'\([^']*\)'.*/\1/p" "${_sau:-/nonexistent}" 2>/dev/null | head -n 1)
+  [ -n "$_st" ] || return 1
+  echo "23 * * * *	d=$_st; [ -f \$d/.maia-read ] || touch -t 200001010000 \$d/.maia-read 2>/dev/null; find \$d -name '*.cf' -newer \$d/.maia-read 2>/dev/null | grep -q . && touch \$d/.maia-read && $cron_restart"
+}
+
+# sa_reads_unread [leaving]: what fetches rules here and does not restart
+# maiad, in words; nothing where there is no such job, or where root's crontab
+# has the line for it
+sa_reads_unread() {
+  cron_lines root | grep -q '^[^#]*/\.maia-read' || sa_nightly_by unread "${1:-}"
+}
+
+# sa_reads_ask WHAT: the question, with yes as its answer as it comes
+sa_reads_ask() {
+  echo "New rules for SpamAssassin are fetched here by $1."
+  echo "maiad is not restarted then, and it reads rules only when it starts: until it"
+  echo "is restarted for another reason, it goes on with the old ones. A line in root's"
+  echo "crontab can look each hour whether new ones came, and restart maiad then. What"
+  echo "fetches them stays as it is."
+  ask "Restart maiad when there are new rules, from root's crontab? (Y/n)"
+  read -r answer || answer=
+  [ -t 0 ] || echo
+  case "$answer" in [nN]*) return 1 ;; esac
+  return 0
+}
+
+# sa_reads_add: that line
+sa_reads_add() {
+  _rl=$(sa_reads_line) || { warn "it cannot be told where SpamAssassin keeps its rules: maiad is not restarted when there are new ones"; return 1; }
+  _ct=$(mktemp /tmp/maia-crontab.XXXXXX) || return 1
+  {
+    cron_lines root
+    echo "# begin_maia_cron"
+    echo "# New rules for SpamAssassin, which another job of this host fetches: maiad"
+    echo "# reads them when it starts, and is restarted within the hour, if it runs"
+    echo "# (docs/cronjob.txt)"
+    echo "$_rl"
+    echo "# end_maia_cron"
+  } >"$_ct"
+  if crontab -u root "$_ct"; then
+    ok "maiad is restarted when there are new rules, from root's crontab"
+    _ra=0
+  else
+    warn "root's crontab could not be written: maiad is not restarted when there are new rules"
+    _ra=1
+  fi
+  rm -f "$_ct"
+  return "$_ra"
+}
+
+# sa_reads_off: that line goes, with its comment
+sa_reads_off() {
+  cron_lines root | grep -q '^[^#]*/\.maia-read' || return 0
+  _ct=$(mktemp /tmp/maia-crontab.XXXXXX) || return 0
+  cron_lines root | awk '
+    /^# begin_maia_cron/ { block = $0; held = 1; own = 0; next }
+    held { block = block "\n" $0; if ($0 ~ /^[^#]*\/\.maia-read/) own = 1
+           if (/^# end_maia_cron/) { if (!own) print block; held = 0 }
+           next }
+    { print }
+    END { if (held) print block }' >"$_ct"
+  crontab -u root "$_ct" && ok "root's crontab: the line that restarted maiad for another job's rules is taken out"
+  rm -f "$_ct"
 }
 
 # ------------------------------------------------------ run by itself
@@ -162,6 +266,11 @@ case "${sa_nightly_ran:-0}:$0" in
   cron_values
   _by=$(sa_nightly_by any)
   if [ -n "$_by" ]; then
+    if [ -n "$(sa_reads_unread)" ]; then
+      ok "SpamAssassin's rules are updated already, by $_by"
+      sa_reads_add
+      exit $?
+    fi
     ok "SpamAssassin's rules are updated already, by $_by: nothing was changed"
     exit 0
   fi
