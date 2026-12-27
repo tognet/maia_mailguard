@@ -120,6 +120,14 @@ older_mail() {
         $dbh->do("UPDATE maia_mail SET received_date = received_date - $by WHERE id = $id");' "$conf/maia.conf"
 }
 
+# (the tests before this ran frontend/sa-sql.sh again, which writes some of
+# SpamAssassin's settings anew: the check would say, and rightly, that maiad
+# has not read them)
+if [ -f "$conf/maiad.conf" ] && perl upgrade/check.pl greet 127.0.0.1 10024 10 '^220' >/dev/null 2>&1; then
+    svc maiad restart >/dev/null 2>&1
+    answers || fail "maiad does not answer after a restart"
+fi
+
 case "$what" in
 whole) whole ;;
 broken)
