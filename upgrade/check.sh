@@ -352,9 +352,9 @@ fi
 ck_head Configuration "Its configuration"
 maiad_pid=
 if [ "$has_scanner" = 1 ]; then
-    _p=$(setting "$conf_dir/maiad.conf" pid_file)
-    case "$_p" in /*) ;; *) _p=/var/run/maia/maiad.pid ;; esac
-    maiad_pid=$(cat "$_p" 2>/dev/null)
+    maiad_pidfile=$(setting "$conf_dir/maiad.conf" pid_file)
+    case "$maiad_pidfile" in /*) ;; *) maiad_pidfile=/var/run/maia/maiad.pid ;; esac
+    maiad_pid=$(cat "$maiad_pidfile" 2>/dev/null)
     if [ -z "$maiad_pid" ] || ! kill -0 "$maiad_pid" 2>/dev/null; then maiad_pid=; fi
     # as Perl reads it, without maiad: its own words (D_BOUNCE and the like)
     # and functions are no errors
@@ -660,29 +660,26 @@ if [ $((ck_scan + role_mx)) -gt 0 ] || { [ $((ck_web + ck_cron)) -gt 0 ] && [ -n
             ck_greets "Postfix, where maiad hands the mail back," "${_back% *}" "${_back#* }" "master.cf has to have an smtpd there, without a content_filter (docs/mail-routing.txt)"
         fi
         if [ -n "$maiad_pid" ]; then
-            # how long it runs, against what it read when it started
-            _ran=$(ps -o etime= -p "$maiad_pid" 2>/dev/null | awk '{ gsub(/ /, ""); d = 0; if (split($0, a, "-") == 2) { d = a[1]; $0 = a[2] } n = split($0, t, ":"); s = 0; for (i = 1; i <= n; i++) s = s * 60 + t[i]; print d * 86400 + s }')
-            if [ -n "$_ran" ]; then
-                RAN=$_ran perl -MFile::Find -e '
-                    my ($conf, $sa, $rules) = @ARGV;
-                    my $start = time() - $ENV{RAN};
-                    my @new = grep { -f && (stat _)[9] > $start + 5 } $conf;
-                    for (glob("$sa/*.cf $sa/*.pre")) { push @new, $_ if (stat)[9] > $start + 5 }
-                    print "conf $_\n" for @new;
-                    my $n = 0;
-                    find({ no_chdir => 1, wanted => sub { return unless /\.cf$/; my $m = (stat)[9]; $n = $m if $m > $n } }, $rules) if $rules ne "" && -d $rules;
-                    # (a job looks for them each hour: not at once)
-                    print "rules\n" if $n > $start + 5 && time() - $n > 5400;' \
-                    "$conf_dir/maiad.conf" "$sa_dir" "$rules_dir" >"$tmp/ck-since" 2>/dev/null
-                sed -n 's/^conf //p' "$tmp/ck-since" >"$tmp/ck-since2"
-                if [ -s "$tmp/ck-since2" ]; then
-                    ck_warn "maiad was started before these were last changed, and reads them only then: $(ck_names "$tmp/ck-since2")" "restart maiad"
-                fi
-                if grep -q -x rules "$tmp/ck-since"; then
-                    ck_warn "maiad was started before SpamAssassin's newest rules came, and goes on with the old ones" "restart maiad; sh frontend/sa-nightly.sh has it done from then on, where nothing does"
-                fi
-                [ -s "$tmp/ck-since" ] || ck_ok "maiad has read its settings and SpamAssassin's rules as they are now"
+            # what it read when it started, against when that was: the time of
+            # its pid file. (Not how long it runs, as ps has it: a clock that
+            # was set since, as a virtual machine's is, would put it wrong.)
+            perl -MFile::Find -e '
+                my ($pid, $conf, $sa, $rules) = @ARGV;
+                my $start = (stat($pid))[9] or exit;
+                for ($conf, glob("$sa/*.cf $sa/*.pre")) { print "conf $_\n" if -f && (stat _)[9] > $start + 2 }
+                my $n = 0;
+                find({ no_chdir => 1, wanted => sub { return unless /\.cf$/; my $m = (stat)[9]; $n = $m if $m > $n } }, $rules) if $rules ne "" && -d $rules;
+                # (a job looks for them each hour: not at once)
+                print "rules\n" if $n > $start + 2 && time() - $n > 5400;' \
+                "$maiad_pidfile" "$conf_dir/maiad.conf" "$sa_dir" "$rules_dir" >"$tmp/ck-since" 2>/dev/null
+            sed -n 's/^conf //p' "$tmp/ck-since" >"$tmp/ck-since2"
+            if [ -s "$tmp/ck-since2" ]; then
+                ck_warn "maiad was started before these were last changed, and reads them only then: $(ck_names "$tmp/ck-since2")" "restart maiad"
             fi
+            if grep -q -x rules "$tmp/ck-since"; then
+                ck_warn "maiad was started before SpamAssassin's newest rules came, and goes on with the old ones" "restart maiad; sh frontend/sa-nightly.sh has it done from then on, where nothing does"
+            fi
+            [ -s "$tmp/ck-since" ] || ck_ok "maiad has read its settings and SpamAssassin's rules as they are now"
         fi
     elif [ "$role_mx" = 1 ] && [ "$mx_local" = 0 ]; then
         # maiad is on another host
