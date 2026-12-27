@@ -520,6 +520,43 @@ fi
 grep -n -i -A1 -e 'spamassassin' /tmp/upgrade-sa-perl.log | cut -c1-220 | head -n 40
 grep -q "SpamAssassin $sa_pinned is installed from its own release again, for this system's Perl" /tmp/upgrade-sa-perl.log \
     && ok "it said so" || fail "it did not say that it installed SpamAssassin again for this Perl"
+grep -q -e '^Setting up spamassassin' -e "Removing the system's package of SpamAssassin" -e 'Mail::SpamAssassin .*NOT INSTALLED' /tmp/upgrade-sa-perl.log \
+    && fail "it installed the system's package of SpamAssassin on the way" || ok "the system's package of SpamAssassin was not installed on the way"
+if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade-sa-perl.log; then
+    ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
+else
+    fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
+[ ! -e "$sa_site.old/Mail/SpamAssassin.pm" ] && [ ! -e "$sa_site.old/Mail/SpamAssassin" ] \
+    && ok "nothing is left of the one for the earlier Perl" || fail "the one for the earlier Perl is still in $sa_site.old"
+rm -rf "${sa_site:?}.old"
+sa_check release
+
+note "the same, where the release cannot be downloaded: the upgrade installs the system's package instead"
+mkdir -p "$sa_site.old/Mail" && mv "$sa_site/Mail/SpamAssassin.pm" "$sa_site/Mail/SpamAssassin" "$sa_site.old/Mail/" \
+    && sed -i "s|^$sa_site/Mail/|$sa_site.old/Mail/|" /etc/maia/spamassassin-files || fail "the release could not be put out of Perl's sight"
+# (a pin whose checksums fit nothing)
+sa_none=$(printf '%064d' 0)
+sed -e "s/^SHA256=.*/SHA256=$sa_none/" -e "s/^RULES_SHA256=.*/RULES_SHA256=$sa_none/" files/spamassassin.pin >/tmp/pin-none
+if MAIA_SPAMASSASSIN_PIN=/tmp/pin-none MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-none.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+grep -n -i -A1 -e 'spamassassin' /tmp/upgrade-sa-none.log | cut -c1-220 | head -n 40
+[ "$(sa_pkg_here)" = 1 ] && case "$(sa_perl)" in *" /usr/share/perl5/"*) true ;; *) false ;; esac \
+    && ok "SpamAssassin is the system's package: $(sa_perl)" || fail "SpamAssassin is not the system's package: $(sa_perl)"
+grep -q "warning: SpamAssassin $sa_pinned could not be installed from its own release again" /tmp/upgrade-sa-none.log \
+    && ok "it warned of it" || fail "it did not warn of it"
+systemctl -q is-enabled spamd 2>/dev/null && fail "spamd is set to start at boot" || ok "spamd, which Maia does not use, is not set to start at boot"
+for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+note "and the next upgrade puts the release back"
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-back.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
 [ ! -e "$sa_site.old/Mail/SpamAssassin.pm" ] && [ ! -e "$sa_site.old/Mail/SpamAssassin" ] \
     && ok "nothing is left of the one for the earlier Perl" || fail "the one for the earlier Perl is still in $sa_site.old"
 rm -rf "${sa_site:?}.old"

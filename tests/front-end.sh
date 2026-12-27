@@ -783,6 +783,17 @@ cp_pin
 ) && ok "a release that is here is installed again when it is older than the pin's, or the same without the pin's fix" \
     || fail "sa_source_current does not tell when a release is to be installed again"
 rm -f "$work/sa-marker" files/spamassassin.pin.bak
+# (when the lists of packages leave the system's package out: a release is
+# here, or the upgrade is about to install it again for a newer Perl)
+(
+    . ./frontend/sa-pin.sh
+    sa_source_here() { [ "$here" = 1 ]; }
+    here=1; sa_no_package || exit 1
+    here=0; ! sa_no_package || exit 1
+    sa_do=switch; ! sa_no_package || exit 1
+    sa_do=again; sa_no_package
+) && ok "the system's package is left out where a release is here, or is about to be installed again" \
+    || fail "sa_no_package does not tell when the system's package is to be left out"
 # (when the system's package is the one to have: it is newer than the pin's
 # release, or the same where the pin adds nothing to it)
 (

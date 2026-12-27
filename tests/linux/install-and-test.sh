@@ -432,6 +432,11 @@ if [ "$status" = 0 ] && [ -z "$ct_problems" ]; then
 else
     fail "configtest.pl (status $status) reports problems, above"
 fi
+if grep -q -E '^(MySQL|PostgreSQL) Server *: +[0-9][0-9.]* : OK$' /tmp/configtest.log; then
+    ok "configtest.pl knows the database server's version, and finds it OK"
+else
+    fail "configtest.pl does not report the database server's version as OK: $(grep -E '^(MySQL|PostgreSQL) Server' /tmp/configtest.log)"
+fi
 if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin, with the link"
 else

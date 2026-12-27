@@ -14,7 +14,7 @@
 #                     cp, mv, rm and the like have to say (not the
 #                     upgrade's table of the host's roles: "scan  not here")
 #   configtest.pl     configtest.pl's output: rows whose result is not OK
-#                     or PASSED
+#                     or PASSED, and two rows on one line
 #   configtest.php    admin/configtest.php's page as fetched: rows that say
 #                     SKIPPED or FAILED, and what PHP printed into the page
 #   maillog           the mail log while the test ran (journalctl's output
@@ -67,7 +67,8 @@ for arg in "$@"; do
           -e '^  (scan|web|cron|mx)  +(in use|dormant|not here|yes|no) '
     ;;
   configtest.pl)
-    awk -F' : ' 'NF >= 2 { r = $NF; sub(/^ +/, "", r); if (r !~ /^(OK|PASSED)/) print }' "$copy"
+    # (NAME : RESULT, or NAME : VERSION : RESULT, a version being one word)
+    awk -F' +: +' 'NF >= 2 { if ($NF !~ /^(OK|PASSED)/ || NF > 3 || (NF == 3 && $2 ~ / /)) print }' "$copy"
     ;;
   configtest.php)
     # a row a line ("gd graphics library | SKIPPED: ..."), and what PHP
