@@ -1056,7 +1056,7 @@ if [ "$no_web" != 1 ]; then
     if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
         # (the installers before 1.0.6 did not bring cron, which a container
         # image has not)
-        CHECK_PROBLEM='^Jobs: cron does not run' sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
+        CHECK_PROBLEM='^Jobs: cron does not run' sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Services: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
         failures=$((failures + $?))
     else
         sh tests/check-and-test.sh whole "$@"
