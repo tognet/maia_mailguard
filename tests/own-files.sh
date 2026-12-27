@@ -131,6 +131,15 @@ wrong=
 for d in /usr/local/bin /etc /etc/cron.d /var/www/html /home/joe /usr/local/share /; do ( tmp=$work; . ./upgrade/own-files.sh; own_system "$d" ) || wrong="$wrong $d"; done
 for d in /var/amavisd/maia/scripts /home/joe/maia/scripts /etc/maia /var/www/html/maia /opt/maia/scripts /usr/local/share/maia; do ( tmp=$work; . ./upgrade/own-files.sh; own_system "$d" ) && wrong="$wrong $d"; done
 is "$wrong" "" "which folders are the system's"
+# a job that runs the site's own script does not make this the host with the
+# maintenance jobs (upgrade/roles.sh)
+old; sed -n '/^real_dir() {/,/^}/p;/^cron_runs() {/,/^}/p' upgrade/roles.sh >"$work/roles.sh"
+echo "5 * * * * $work/old/maia/scripts/my-report.sh" >"$work/crontab"; echo "a crontab|$work/crontab" >"$work/jobs"
+try '. "$W/roles.sh"; cron_runs "$lg_scripts" || echo "runs none"'
+is "$(cat "$work/out")" "runs none" "a job that runs the site's own script is none of Maia's"
+echo "5 * * * * cd /; $work/old/maia/scripts/process-quarantine.pl >/dev/null" >>"$work/crontab"
+try '. "$W/roles.sh"; cron_runs "$lg_scripts" || echo "runs none"'
+is "$(cat "$work/out")" "a crontab" "and one that runs one of Maia's is"
 # a link to one: the link goes, and what it leads to stays
 old; mv "$work/old/maia/scripts" "$work/old/real"; for i in 1 2 3 4 5 6 7 8 9; do echo x >"$work/old/real/other-$i"; done; ln -s "$work/old/real" "$work/old/maia/scripts"
 try 'legacy_confirm >/dev/null; legacy_move; own_says' '\n'
