@@ -233,7 +233,7 @@ mail)
         print "$n/", $t // 0;' "$conf/maia.conf" 2>&1)
     [ "$got" = 2/0 ] && ok "both samples are in the quarantine, and TxRep has no record of their senders" || fail "in the quarantine/in TxRep: $got, where 2/0 was expected"
     check /tmp/check-mail-no.log "--mail=someone@not-here.example"
-    [ "$status" = 2 ] && grep -q 'was not taken at port' /tmp/check-mail-no.log && ok "an address that this host takes no mail for is a problem in the report" \
+    [ "$status" = 2 ] && grep -q 'takes no mail for not-here.example: nothing was sent' /tmp/check-mail-no.log && ok "an address that this host takes no mail for is a problem in the report" \
         || { fail "an address that this host takes no mail for (status $status):"; sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail-no.log; }
     ;;
 *) echo "check-and-test.sh: whole, broken or mail, not $what" >&2; exit 2 ;;

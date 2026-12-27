@@ -136,8 +136,9 @@ Sending mail through it
 
   ./install --check --mail=joe@example.com
 
-does all of the above, and sends three messages to that address, which has
-to be one that this host filters mail for:
+does all of the above, and sends three messages to that address. It has to
+be one of a domain that this host filters mail for, by Postfix's settings or
+Maia's list of domains: for any other, nothing is sent.
 
   - a clean one, which should be delivered
   - the sample of spam (GTUBE), a line of text that every spam filter knows
