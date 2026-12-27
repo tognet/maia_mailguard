@@ -247,7 +247,8 @@ for pair in "/usr/local/sbin/amavisd-maia /usr/local/sbin/maiad" "/var/lib/maia/
     set -- $pair
     [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2: $(ls -ld "$1" 2>&1)"
 done
-cmp -s /tmp/amavisd.conf.before /etc/maia/maiad.conf && ok "amavisd.conf moved as it was" || fail "amavisd.conf did not move as it was"
+[ -z "$(diff /tmp/amavisd.conf.before /etc/maia/maiad.conf | grep '^<' | grep -v -e X_HEADER_LINE -e 'enable_db = ' -e 'enable_global_cache = ')" ] \
+    && ok "amavisd.conf moved, and what the site set in it is there" || { fail "amavisd.conf has lost something as it moved:"; diff /tmp/amavisd.conf.before /etc/maia/maiad.conf; }
 [ ! -e "/etc/maia/maiad.conf.pkgnew" ] && grep -q '^\$sevenzip' "/etc/maia/maiad.conf" && ! grep -q '^\$enable_db' "/etc/maia/maiad.conf" \
     && ok "maiad.conf is brought up to date, and there is no .pkgnew to merge" || { fail "maiad.conf is not brought up to date:"; ls -l "/etc/maia"; grep -n -e sevenzip -e enable_ "/etc/maia/maiad.conf"; }
 grep -q "this site's own change" /var/lib/maia/templates/digest.tpl \
