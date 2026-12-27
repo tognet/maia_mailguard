@@ -24,12 +24,26 @@ name=$(tmpl WEBSRV); [ -n "$name" ] || name=$(tmpl FQDN)
 work=$(mktemp -d /tmp/https-test.XXXXXX) || exit 2
 trap 'rm -rf "${work:?}"' EXIT
 # get URL: its status, and where it sends on to; the page is in $work/page
+# (with Python, which has TLS on every host that is tested: Perl's own needs
+# modules that a host with the web interface alone does not have)
+python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v config | head -n 1)
 get() {
-    perl -e '
-        require HTTP::Tiny; my ($url, $file) = @ARGV;
-        my $r = HTTP::Tiny->new(timeout => 60, verify_SSL => 0, max_redirect => 0)->get($url);
-        open(my $f, ">", $file) or die; print $f $r->{content}; close $f;
-        print "$r->{status} ", $r->{headers}{location} // "", "\n"' "$1" "$work/page"
+    "$python" -c '
+import http.client, ssl, sys, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1])
+try:
+    if u.scheme == "https":
+        c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+        h = http.client.HTTPSConnection(u.hostname, 443, timeout=60, context=c)
+    else:
+        h = http.client.HTTPConnection(u.hostname, 80, timeout=60)
+    h.request("GET", u.path + ("?" + u.query if u.query else ""))
+    r = h.getresponse(); body = r.read()
+    print(r.status, r.getheader("Location") or "")
+except Exception as e:
+    body = b""
+    print("nothing:", e)
+open(sys.argv[2], "wb").write(body)' "$1" "$work/page"
 }
 page() { # URL WHAT
     got=$(get "$1")
@@ -116,10 +130,13 @@ grep -q '^is own, https$' "$work/kept" && cmp -s "$work/own" "$https_file" && t_
 
 # left out: WEB_HTTPS=no
 https_off; https_go >/dev/null 2>&1 </dev/null; sleep 3
-https_answers && t_fail "port 443 answers with TLS without it" || t_ok "taken away, there is no HTTPS on port 443"
+# (the RHEL family's mod_ssl has a site of its own there, with its own
+# certificate: https_stock)
+quiet() { if https_stock; then [ "$(shown_cert)" != "$(file_cert "$crt")" ]; else ! https_answers; fi; }
+quiet && t_ok "taken away, there is nothing of it on port 443" || t_fail "port 443 answers with TLS without it"
 echo WEB_HTTPS=no >>installer.tmpl
 ( https_setup; echo "is $https_is, $web_scheme" ) >"$work/no" 2>&1
-grep -q '^is no, http$' "$work/no" && ! https_answers && [ ! -f "$https_file" ] && t_ok "WEB_HTTPS=no leaves it out" || { t_fail "WEB_HTTPS=no:"; cat "$work/no"; }
+grep -q '^is no, http$' "$work/no" && quiet && [ ! -f "$https_file" ] && t_ok "WEB_HTTPS=no leaves it out" || { t_fail "WEB_HTTPS=no:"; cat "$work/no"; }
 cat "$work/tmpl" >installer.tmpl
 
 # and as it was
