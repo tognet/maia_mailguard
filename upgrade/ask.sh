@@ -16,7 +16,7 @@ up_menus_find() {
 # up_left: Esc or Cancel at a question that comes before anything is changed
 up_left() {
     echo
-    fail "the upgrade was left: ${nothing:-nothing was changed}"
+    fail "${up_name:-the upgrade} was left: ${nothing:-nothing was changed}"
     exit 1
 }
 
