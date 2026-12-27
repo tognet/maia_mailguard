@@ -38,19 +38,31 @@ https_os() {
   esac
 }
 # https_paths: https_file, and how the web server is checked and restarted
-# (https_again: as it is said; https_go: as it is done here)
+# (https_again: as it is said; https_go, below: as it is done here)
 https_paths() {
   https_on=$(https_os)
-  https_go=
   case "$https_on" in
-  debian) https_file=/etc/apache2/sites-available/maia-ssl.conf; https_test="apache2ctl configtest"; https_again="systemctl restart apache2"; https_go="apache2ctl restart" ;;
+  debian) https_file=/etc/apache2/sites-available/maia-ssl.conf; https_test="apache2ctl configtest"; https_again="systemctl restart apache2" ;;
   rhel) https_file=/etc/httpd/conf.d/maia-ssl.conf; https_test="httpd -t"; https_again="systemctl restart httpd" ;;
   arch) https_file=/etc/httpd/conf/conf.d/maia-ssl.conf; https_test="httpd -t"; https_again="systemctl restart httpd" ;;
   freebsd) https_file=/usr/local/etc/apache24/Includes/maia-ssl.conf; https_test="/usr/local/sbin/httpd -t"; https_again="service apache24 restart" ;;
   netbsd) https_file=/usr/pkg/etc/httpd/maia-ssl.conf; https_test="/usr/pkg/sbin/httpd -t"; https_again="/etc/rc.d/apache restart" ;;
   openbsd) https_file=/etc/httpd-maia-https.conf; https_test="httpd -n"; https_again="rcctl restart httpd" ;;
   esac
-  [ -n "$https_go" ] || https_go=$https_again
+}
+# https_go: restarts the web server, and shows why when it does not start
+https_go() {
+  case "$https_on" in
+  debian) apache2ctl restart ;;
+  rhel | arch)
+    # (systemd refuses a service that was started five times in ten seconds)
+    systemctl reset-failed httpd >/dev/null 2>&1
+    systemctl restart httpd && return 0
+    journalctl --no-pager -q -o cat -u httpd -n 12 2>/dev/null | grep -e 'AH[0-9]' -e '[Ee]rror' | tail -n 3
+    return 1
+    ;;
+  *) $https_again ;;
+  esac
 }
 # https_modules: LoadModule lines for the modules that are not loaded yet
 https_modules() {
@@ -96,7 +108,7 @@ server "maia-https" {
 # that browsers trust, put this in the server of /etc/httpd.conf that listens on
 # port 80, before its other locations:
 #
-#	location "/maia/*" {
+#	location match "^/maia/" {
 #		block return 301 "https://\$HTTP_HOST\$REQUEST_URI"
 #	}
 OPENBSD
@@ -233,7 +245,7 @@ https_setup() {
   esac
   _hg=0
   if $https_test >"$_he" 2>&1 </dev/null; then
-    $https_go >"$_he" 2>&1 </dev/null
+    https_go >"$_he" 2>&1 </dev/null
     _n=0
     until https_answers || [ "$_n" -ge 20 ]; do sleep 1; _n=$((_n + 1)); done
     https_answers && _hg=1
@@ -249,7 +261,7 @@ https_setup() {
     head -n 5 "$_he" | sed 's/^/  /'
     cp "$https_file" "$https_file.failed"
     https_off
-    $https_go >/dev/null 2>&1 </dev/null
+    https_go >/dev/null 2>&1 </dev/null
     echo "The settings that did not work are in $https_file.failed."
   fi
   rm -f "$_he"
