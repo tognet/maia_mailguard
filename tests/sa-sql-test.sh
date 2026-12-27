@@ -103,8 +103,11 @@ if [ "$txrep" = 1 ]; then
     perl -MDBI -e '
         our ($dsn, $username, $password); do $ARGV[0];
         my $dbh = DBI->connect($dsn, $username, $password, {RaiseError => 1, PrintError => 0});
-        if ($dsn =~ /^dbi:pg:/i) { $dbh->begin_work; $dbh->do("LOCK TABLE txrep IN ACCESS EXCLUSIVE MODE") }
-        else { $dbh->do("LOCK TABLES txrep WRITE") }
+        # (MySQL and MariaDB: every row and the room between them, as Maia has
+        # no right to lock a table there)
+        $dbh->begin_work;
+        if ($dsn =~ /^dbi:pg:/i) { $dbh->do("LOCK TABLE txrep IN ACCESS EXCLUSIVE MODE") }
+        else { $dbh->selectall_arrayref("SELECT username FROM txrep FOR UPDATE") }
         open(my $f, ">", "/tmp/sa-sql-locked"); close($f); sleep 60' "$conf" >/tmp/sa-sql-holder 2>&1 &
     holder=$!
     n=0
