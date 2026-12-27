@@ -32,6 +32,7 @@ job_files() { cat "$W/jobs" 2>/dev/null; }
 systemctl() { return 0; }
 pkg() { return 1; }
 
+OS=linux
 backup=$W/backup; backup_made=0; tmp=$W/tmp; mkdir -p "$tmp"
 . ./upgrade/own-files.sh
 . ./upgrade/linux-legacy.sh
@@ -156,7 +157,7 @@ echo 'read_hash("'"$work"'/pkg/etc/maia/whitelist_sender");' >>"$work/pkg/etc/ma
 echo "friend@example.com" >"$work/pkg/etc/maia/whitelist_sender"
 printf '#!/bin/sh\n' >"$work/pkg/share/maia/scripts/nightly.sh"; chmod 755 "$work/pkg/share/maia/scripts/nightly.sh"
 sed "s#/usr/local/share/maia-mailguard#$work/pkg/share/maia-mailguard#g; s#^pkg_old_conf=.*#pkg_old_conf=$work/pkg/etc/maia#; s#^pkg_old_share=.*#pkg_old_share=$work/pkg/share/maia#; s#^pkg_old_web=.*#pkg_old_web=$work/pkg/www/maia#" upgrade/freebsd-package.sh >"$work/package.sh"
-try '. "$W/package.sh"; pkg_gone=1; conf_dir=$W/pkg/etc/maia-mailguard; templates_dir=$conf_dir/templates; daemon_user=vscan; role_scan=1; role_web=0; package_find; package_announce; package_save; package_remove; own_says'
+try 'OS=freebsd; . "$W/package.sh"; pkg_gone=1; conf_dir=$W/pkg/etc/maia-mailguard; templates_dir=$conf_dir/templates; daemon_user=vscan; role_scan=1; role_web=0; package_find; package_announce; package_save; package_remove; own_says'
 is "$st" 0 "the package's folders move"
 is "$(cat "$work/pkg/etc/maia-mailguard/whitelist_sender" 2>&1)" "friend@example.com" "a list of the site's own is beside maiad.conf at its new place"
 is "$(cat "$work/pkg/etc/maia/whitelist_sender" 2>&1)" "friend@example.com" "and where maiad.conf names it"
@@ -164,7 +165,7 @@ is "$(cat "$work/pkg/etc/maia/whitelist_sender" 2>&1)" "friend@example.com" "and
 [ ! -e "$work/pkg/etc/maia-mailguard/maia.conf.dist" ] && t_ok "the package's .dist files stay in the backup folder" || t_fail "a .dist file was carried over"
 says "files of your own in $work/pkg/etc/maia, carried over" "they are named before anything changes"
 says "named in $work/pkg/etc/maia-mailguard/maiad.conf" "the last words say that maiad.conf names the list"
-says "try it: su -s /bin/sh vscan -c '$work/pkg/share/maia-mailguard/scripts/nightly.sh'" "and how to try the script"
+says "try it: su -m vscan -c '$work/pkg/share/maia-mailguard/scripts/nightly.sh'" "and how to try the script"
 awkward=$(awk 'length($0) > 200' "$work/out"); is "$awkward" "" "no line runs away"
 
 [ "$failures" = 0 ] && echo "all checks passed" || echo "$failures check(s) failed"
