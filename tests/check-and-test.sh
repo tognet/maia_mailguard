@@ -132,6 +132,12 @@ if [ -f "$conf/maiad.conf" ] && perl upgrade/check.pl greet 127.0.0.1 10024 10 '
     answers || fail "maiad does not answer after a restart"
 fi
 
+# (the test machine for NetBSD comes without cron running)
+if [ "$(uname -s)" = NetBSD ] && ! /etc/rc.d/cron onestatus; then
+    echo "cron does not run on this machine: it is started for the test"
+    /etc/rc.d/cron onestart
+fi
+
 case "$what" in
 whole) whole ;;
 broken)
