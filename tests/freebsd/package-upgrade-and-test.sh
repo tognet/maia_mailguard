@@ -329,7 +329,7 @@ pkg info -e "$pg_old" && fail "$pg_old is installed" || ok "$pg_old is not insta
 grep -q 'which its dry run had not shown' /tmp/upgrade.log && fail "pkg install removed other packages" \
     || ok "pkg install removed no other package"
 
-grep -q "SpamAssassin [0-9.]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
     && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
     || fail "it did not say what it would do with SpamAssassin"
 

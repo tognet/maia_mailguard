@@ -251,7 +251,7 @@ size=$(echo "SELECT size_limit FROM maia_config WHERE id = 0;" | mysql --batch -
 [ -z "$(postconf -n message_size_limit)" ] && ok "Postfix's message_size_limit is left as it was, unset" \
     || fail "the upgrade set Postfix's message_size_limit: $(postconf -n message_size_limit)"
 
-grep -q "SpamAssassin [0-9.]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
     && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
     || fail "it did not say what it would do with SpamAssassin"
 grep -q 'The package is locked (pkg lock): it is unlocked for that' /tmp/upgrade.log \
@@ -336,7 +336,7 @@ rm -f installer.tmpl
 printf '\n\n\ny\n' | MAIA_INSTALLER=$(basename "$installer" .sh) sh upgrade/maia-upgrade.sh >/tmp/upgrade-ask.log 2>&1 \
     && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $?:"; tail -n 20 /tmp/upgrade-ask.log; }
 sed -n '/^==> SpamAssassin/,$p' /tmp/upgrade-ask.log
-grep -q "This host has the system's" /tmp/upgrade-ask.log && grep -q 'Install the patched SpamAssassin [0-9.]*? (Y/n)' /tmp/upgrade-ask.log \
+grep -q "This host has the system's" /tmp/upgrade-ask.log && grep -q 'Install the patched SpamAssassin [0-9.]*-maia[0-9]*? (Y/n)' /tmp/upgrade-ask.log \
     && grep -q 'that package is locked (pkg lock): with yes, the upgrade unlocks' /tmp/upgrade-ask.log \
     && ok "the question says what is offered, and that the package is locked" || fail "the question is not as expected"
 grep -q "nothing on this host fetches them" /tmp/upgrade-ask.log && grep -q "Update SpamAssassin's rules each night" /tmp/upgrade-ask.log \
