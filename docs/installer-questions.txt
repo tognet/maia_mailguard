@@ -164,6 +164,9 @@ not installed and dialog is.
 A password is shown as a star for each character as it is typed, with
 menus and as plain text.
 
+The boxes are as wide as the terminal allows: 74 columns on one of 80, up to
+110 on a wider one.
+
 Without one, on a terminal, the installer says so first, between lines of
 stars (and in colour, unless NO_COLOR is set), names the package that
 brings menus, and offers three answers: install that package now and go
