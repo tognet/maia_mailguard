@@ -782,36 +782,46 @@ sub english_date {
 
 sub maiad_log {
     my (@files) = @_;
-    my @lines;
+    # (the lines that tell of trouble are kept, and the others only counted: a
+    # busy server's day has a million of them)
+    my (@lines, $seen);
+    my $look = sub {
+        $seen++;
+        push @lines, $_[0] if $_[0] =~ /TROUBLE|FATAL|Panic|\bFAILED\b|TIMED OUT|unable to connect to|Can't connect|all primary virus scanners|is to be PRESERVED|Error in config file/i;
+    };
     my $from = time() - 86400;
     if (-d '/run/systemd/system' && open(my $j, '-|', "journalctl --no-pager -q -o short-iso --since '24 hours ago' 2>/dev/null")) {
-        while (<$j>) { push @lines, $_ if / (?:maiad|amavisd?)\[\d+\]: / }
+        while (<$j>) { $look->($_) if / (?:maiad|amavisd?)\[\d+\]: / }
         close($j);
     }
     my $where = "systemd's journal";
-    if (!@lines) {
+    if (!$seen) {
         for my $f (@files) {
             open(my $fh, '<', $f) or next;
             $where = $f;
             # (a day of a busy server: the last 200 MB at most)
             seek($fh, -200_000_000, 2) if -s $fh > 200_000_000;
+            # (once one is of the last day, so are those after it)
+            my $in = 0;
             while (<$fh>) {
                 next unless / (?:maiad|amavisd?)\[\d+\]: /;
-                my $t = when($_);
-                push @lines, $_ if defined $t && $t >= $from;
+                if (!$in) {
+                    my $t = when($_);
+                    $in = 1 if defined $t && $t >= $from;
+                }
+                $look->($_) if $in;
             }
             close($fh);
-            last if @lines;
+            last if $seen;
         }
     }
-    if (!@lines) {
+    if (!$seen) {
         line('note', "maiad logged nothing in the last day that is found here (looked in ",
              join(', ', (-d '/run/systemd/system' ? "systemd's journal" : ()), grep { -f } @files) || 'no log', ")");
         return 0;
     }
     my (%n, %last, @order);
     for (@lines) {
-        next unless /TROUBLE|FATAL|Panic|\bFAILED\b|TIMED OUT|unable to connect to|Can't connect|all primary virus scanners|is to be PRESERVED|Error in config file/i;
         s/\s+$//;
         my ($text) = /\]:\s*(.*)$/;
         (my $key = $text) =~ s/\((?:\d+-)+\d+(?:-\d+)?\)\s*//;
@@ -825,7 +835,7 @@ sub maiad_log {
     my $total = 0;
     $total += $_ for values %n;
     if (!$total) {
-        line('ok', "maiad logged no trouble in the last day (", scalar(@lines), " lines, in $where)");
+        line('ok', "maiad logged no trouble in the last day (", $seen, " lines, in $where)");
         return 0;
     }
     my @top = sort { $n{$b} <=> $n{$a} } @order;
