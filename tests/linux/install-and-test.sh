@@ -38,6 +38,9 @@
 #
 # With MAIA_TEST_FIREWALLD=1 (the RHEL family) a firewalld runs on this host
 # before the installer, which then opens the ports in it (tests/host-state.sh).
+#
+# With MAIA_TEST_INTERRUPT=1 the installer is stopped on its way first, and
+# run again (interrupted_install, below; frontend/unfinished.sh).
 set -u
 no_web=${MAIA_TEST_NO_WEB:-0}
 db_mode=${MAIA_TEST_DB:-mysql}
@@ -135,6 +138,39 @@ install_timed() {
     wait "$pipe"
     read -r install_status install_ended </tmp/install.status 2>/dev/null \
         || { install_status=unknown; install_ended=$(printf '%(%s)T' -1); }
+}
+# interrupted_install: with MAIA_TEST_INTERRUPT=1: another program has the
+# packages when the install begins, which waits for it (Debian, Ubuntu); and it
+# is stopped once maiad runs and the database is made. The install that
+# follows is given another password, and starts it again.
+interrupted_install() {
+    local pid n=0 first=$password
+    note "an install that is stopped on its way"
+    if [ "$family" = debian ]; then
+        perl -e 'use Fcntl; open(my $f, ">>", "/var/lib/dpkg/lock-frontend") or die;
+            fcntl($f, F_SETLK, pack("s s l! l! i", F_WRLCK, 0, 0, 0, 0)) or die "no lock: $!"; print "held\n"; close STDOUT; sleep 40' >/tmp/lock-held 2>&1 &
+        sleep 2
+        grep -q held /tmp/lock-held && ok "another program has the packages, for 40 seconds" || fail "the lock could not be taken: $(cat /tmp/lock-held)"
+    fi
+    MAIA_INSTALL_UNATTENDED=1 setsid bash "installers/$installer.sh" </dev/null >/tmp/install-first.log 2>&1 &
+    pid=$!
+    while [ "$n" -lt 1500 ] && kill -0 "$pid" 2>/dev/null && ! grep -q "^==> Preparing the web interface" /tmp/install-first.log; do sleep 1; n=$((n + 1)); done
+    sleep 1
+    kill -TERM -- "-$pid" 2>/dev/null
+    wait "$pid"
+    echo "it was stopped after $n s, with status $?"
+    tail -n 12 /tmp/install-first.log
+    grep -q 'THE INSTALL DID NOT COME TO ITS END' /tmp/install-first.log && ok "it says that it did not come to its end" || fail "it does not say that it did not come to its end"
+    [ -f /var/backups/maia-install-unfinished ] && ok "and that is on record" || fail "and there is no record of it"
+    if [ "$family" = debian ]; then
+        grep -q 'Another program installs packages on this host now' /tmp/install-first.log && grep -q '^It is done, after [1-9]' /tmp/install-first.log \
+            && ! grep -q 'Could not get lock' /tmp/install-first.log \
+            && ok "it waited for the program that had the packages" || fail "it did not wait for the program that had the packages: $(grep -m 3 -e lock -e 'Another program' /tmp/install-first.log)"
+    fi
+    password="${first}-again"
+    sed -i '/^MAIAPASS=/d' installer.tmpl
+    printf 'MAIAPASS=%s\n' "$password" >>installer.tmpl
+    note "and the install that starts it again"
 }
 # install_report: what a slow installer is doing: its processes, the
 # connections out of this system, what dnf last fetched and from where, and
@@ -272,6 +308,7 @@ TMPL
     # what is this host's own, before (tests/host-state.sh)
     sh tests/host-state.sh before
     failures=$((failures + $?))
+    [ "${MAIA_TEST_INTERRUPT:-0}" = 1 ] && interrupted_install
     install_timed "installers/$installer.sh"
     if [ "$install_status" = 0 ]; then
         ok "the installer ran to its end"
@@ -279,6 +316,11 @@ TMPL
         fail "the installer stopped with status $install_status"
     fi
     install_pauses
+    if [ "${MAIA_TEST_INTERRUPT:-0}" = 1 ]; then
+        grep -q '^warning: The install that began here on .* did not come to its end: it stopped at' /tmp/install.log \
+            && grep -q '^It is started again, over what is here' /tmp/install.log \
+            && ok "it found the one that did not finish, and started it again" || fail "it did not start the install again"
+    fi
     echo "--- what the installer reported as a problem"
     grep -i -E 'no match for argument|unable to find a match|^error|^E: |not found|cannot|can.t locate|conflict|failed|no such file' /tmp/install.log \
         | grep -v -i -e 'htmlpurifier' -e 'Errors[A-Za-z]*\.php' | cut -c1-240 | sort | uniq -c | sort -rn | head -n 60

@@ -33,6 +33,8 @@ on:
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/firewall.sh'
+      - 'tests/unfinished.sh'
+      - 'upgrade/maia-upgrade.sh'
       - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   push:
@@ -58,6 +60,8 @@ on:
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/firewall.sh'
+      - 'tests/unfinished.sh'
+      - 'upgrade/maia-upgrade.sh'
       - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   workflow_dispatch:
@@ -91,6 +95,10 @@ jobs:
         run: |
           sudo systemctl start mysql
           sudo MAIA_DB_TEST=1 MAIA_TEST_ROOTPASS=root sh tests/db-make.sh
+      # an install that did not come to its end, the package programs'
+      # patience, and an upgrade on a full disk
+      - name: Installs that did not finish
+        run: sudo sh tests/unfinished.sh
       # the ports that have to be open, and the firewalls that it knows of,
       # with stand-ins for their commands
       - name: The installer's word on the firewall
