@@ -144,8 +144,10 @@ if [ "$db_local" = 1 ]; then
         [ -f "$_k" ] || continue
         if [ "$_k" = installer.tmpl ]; then grep -q '^DB_KEPT=yes' "$_k" || continue; fi
         kept_of() { sed -n "s/^$1=//p" "$_k" | head -n 1; }
-        # (does it work still?)
+        # (does it work still? A maia.conf with its login is in _kc)
         _kc=$(mktemp /tmp/maia-kept.XXXXXX) || break
+        kept_conf=$_kc
+        trap 'ui_screen_off; rm -f "${kept_conf:-}"' EXIT
         KT=$(kept_of DBTYPE) KH=$(kept_of DBSERVER) KP=$(kept_of DBPORT) KN=$(kept_of DBNAME) KU=$(kept_of DBUSER) KW=$(kept_of MAIAPASS) \
             perl -e '
                 my $pg = $ENV{KT} eq "pgsql";
@@ -155,11 +157,10 @@ if [ "$db_local" = 1 ]; then
                 print "1;\n"' >"$_kc" 2>/dev/null
         _ke=$(db_try "$_kc")
         _ks=$?
-        rm -f "$_kc"
         # (without Perl, or its database modules, which the install brings, it
         # is not known: rescue mode has just seen it work)
         command -v perl >/dev/null 2>&1 || _ks=0
-        case "$_ks:$_ke" in 0:* | *"Can't locate"* | *install_driver*) ;; *) continue ;; esac
+        case "$_ks:$_ke" in 0:* | *"Can't locate"* | *install_driver*) ;; *) rm -f "$_kc"; continue ;; esac
         db_kept=kept
         if grep -q -e '^STATE=empty' -e '^DB_LOAD_TABLES=yes' "$_k"; then db_kept=empty; load_tables=1; fi
         db_local=0
@@ -253,8 +254,28 @@ case " $parts " in *" mx "*) _has_mx=1 ;; *) _has_mx=0 ;; esac
 if [ "$_has_mx" = 1 ]; then
 maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
 if [ "$db_local" = 1 ] || [ -n "$db_kept" ]; then _delivery=local; else _delivery=server; fi
+# (a database that rescue mode kept says where that domain's mail goes now:
+# that comes first, and another answer changes it there. Where it cannot be
+# read, what it has stays: DB_ROUTE=keep)
+_now= _nexthop= db_route=
+if [ "$db_kept" = kept ]; then
+    _now=$(maia_domain_has "$kept_conf" "$(printf '%s' "$maildomain" | tr 'A-Z' 'a-z')")
+    case "$?:$_now" in
+    0:=local:*) _now=" In Maia's database, which was kept, it goes to mailboxes on this host now." ;;
+    0:=smtp:*)
+        _delivery=server
+        _nexthop=$(echo "$_now" | sed -e 's/^=smtp://' -e 's/[][]//g' -e 's/:25$//')
+        # (an address of IPv6 is no answer here)
+        case "$_nexthop" in *:*:*) _nexthop= ;; esac
+        _now=" In Maia's database, which was kept, it goes on to ${_nexthop:-another mail server} now."
+        ;;
+    0:=?*) _delivery=none; _now=" In Maia's database, which was kept, its transport is ${_now#=} now." ;;
+    0:= | 2:*) _now= ;;
+    *) _now= db_route=keep ;;
+    esac
+fi
 while :; do
-    delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered? Mailboxes on this host are read with IMAP or POP3, and send through port 587 or 465." "$_delivery" \
+    delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered?$_now Mailboxes on this host are read with IMAP or POP3, and send through port 587 or 465." "$_delivery" \
         local "To mailboxes on this host, for its system accounts" \
         server "On to another mail server, which has the mailboxes" \
         none "Leave that to me: Postfix's routing stays as it is") || leave
@@ -273,7 +294,7 @@ Mailboxes on this host all the same?" no
     break
 done
 if [ "$delivery" = server ]; then
-    nexthop=$(ask_checked ok_nexthop "The mail server with the mailboxes" "That mail server's name or address, with :PORT when it is not 25." "") || leave
+    nexthop=$(ask_checked ok_nexthop "The mail server with the mailboxes" "That mail server's name or address, with :PORT when it is not 25." "$_nexthop") || leave
 fi
 # mailboxes here: a mail setup this host has of its own is kept, unless
 # asked otherwise (MAIL_SETUP; mail_setup_found, installer-lib.sh)
@@ -464,6 +485,7 @@ ui_screen_off
         echo "PARTS=$parts"
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
         [ -n "$db_kept" ] && echo "DB_KEPT=yes"
+        [ -n "$db_route" ] && [ "$delivery" != none ] && echo "DB_ROUTE=keep"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"
         :
     } >installer.tmpl.new

@@ -833,7 +833,7 @@ clear the screen. For what is ticked:
 - Maia's folders: its configuration, scripts, templates and web interface
   move to /var/backups/maia-rescue-DATE, with a README.txt that says what
   came from where. The TLS certificate and key in the configuration
-  folder's tls/, which Postfix and Dovecot use with mailboxes on this host,
+  folder's tls/, which Postfix, Dovecot and the web server use on this host,
   stay where they are. maiad stops. The maia package from before 1.05, on
   FreeBSD, is removed. Left unticked, Maia is upgraded after --rescue, as
   without it.
