@@ -513,7 +513,12 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
             fi
         fi
         rules_dir=$(sa_rules_dir "${sa_has%%-*}")
-        if [ ! -f "$rules_dir/updates_spamassassin_org.cf" ]; then
+        if [ -f "$rules_dir/updates_spamassassin_org.cf" ]; then
+            :
+        elif [ -n "$(sa_nightly_by any)" ] && [ -n "$(find "$conf_dir/maia.conf" -mtime -2 2>/dev/null)" ]; then
+            # (an install of today or yesterday, with the system's package)
+            ck_note "it has the rules of its release until the nightly job has brought the first newer ones"
+        else
             ck_warn "it has the rules of its release, and never got newer ones ($rules_dir)" "sa-update fetches them; maiad reads them when it is restarted"
         fi
         # the channels that were added
