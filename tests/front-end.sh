@@ -90,6 +90,14 @@ sub import { }
 sub connect { my ($class, $dsn, $user, $pass) = @_;
     return $dsn eq 'DBI:mysql:database=maia2;host=localhost;port=3307' && $user eq 'mu' && $pass eq q(o'k\\1) ? bless({}, $class) : undef }
 sub disconnect { 1 }
+# (Maia's table of domains, of one line: "@example.com local:")
+sub err { return $ENV{DBI_BROKEN} ? 1 : 0 }
+sub errstr { return $ENV{DBI_BROKEN} ? 'gone' : '' }
+sub selectrow_arrayref { my ($d, $sql, $o, $domain) = @_;
+    return undef if $ENV{DBI_BROKEN} || !open(my $f, '<', $ENV{DBI_ROUTE} // '/dev/null');
+    my ($n, $t) = split ' ', (<$f> // ''); return defined $n && $n eq $domain ? [$t] : undef }
+sub do { my ($d, $sql, $o, $t, $domain) = @_;
+    open(my $f, '>', $ENV{DBI_ROUTE}) or return undef; print $f "$domain $t\n"; return 1 }
 1;
 PM
 kept() { printf 'STATE=%s\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2\nDBUSER=mu\nMAIAPASS=%s\n' "$1" "$2" >record; }
@@ -101,6 +109,33 @@ answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
     && shown "database is still on this host, as rescue mode left" && shown "Database: the one on this host, kept as it is" && ! shown "with the database elsewhere" \
     && ok "the database that rescue mode kept is used, with the login it has, and nothing is asked of it" \
     || { fail "the database that rescue mode kept (status $status):"; grep -v MAIAPASS installer.tmpl 2>&1; tail -n 5 err; }
+# (what that database has for the mail domain is offered first)
+echo '@example.com smtp:[mail.example.org]:2525' >route
+with_route="$with_kept DBI_ROUTE=$work/route"
+answers '\n\nmx.example.com\n\n\n\n\nyes\n' "$with_route"
+[ "$status" = 0 ] && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.org:2525' && ! has 'DB_ROUTE=keep' && shown "it goes on to mail.example.org:2525 now" \
+    && ok "where its mail goes by that database is offered first" || { fail "the kept database's way for the mail (status $status):"; grep -v MAIAPASS installer.tmpl 2>&1; tail -n 12 err; }
+answers '\n\nmx.example.com\n\n\n1\nyes\n' "$with_route"
+[ "$status" = 0 ] && has 'DELIVERY=local' && ! has 'DB_ROUTE=keep' && ok "and another answer can be given" || { fail "another answer than the kept database's (status $status):"; tail -n 5 err; }
+answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_route DBI_BROKEN=1"
+[ "$status" = 0 ] && has 'DELIVERY=local' && has 'DB_ROUTE=keep' && ok "one that cannot be read keeps what it has" || { fail "a kept database that cannot be read (status $status):"; tail -n 5 err; }
+# the installer's step after that (maia_domain_route, installer-lib.sh)
+route() { # INSTALLER.TMPL'S LINES, WHAT THE TABLE HAS: what it says, and has then
+    printf 'MAILDOMAIN=example.com\n%b' "$1" >installer.tmpl
+    printf '%s\n' "$2" >route
+    printf '$dsn = "DBI:mysql:database=maia2;host=localhost;port=3307"; $username = "mu"; $password = q(%s); 1;\n' "o'k\\1" >maia.conf
+    ( UNATTENDED=1; . "./$os/scripts/installer-lib.sh"
+      PERL5LIB=$work/dbi; DBI_ROUTE=$work/route; export PERL5LIB DBI_ROUTE
+      maia_domain_route false ) >said 2>&1
+    cat route
+}
+n='DELIVERY=server\nNEXTHOP=10.0.0.1:2525\n'
+got="$(route "${n}DB_KEPT=yes\n" '@example.com local:')|$(route "${n}DB_KEPT=yes\nDB_ROUTE=keep\n" '@example.com local:')|$(route "$n" '@example.com local:')"
+[ "$got" = "@example.com smtp:[10.0.0.1]:2525|@example.com local:|@example.com local:" ] && grep -q 'goes there, and not by smtp:\[10.0.0.1\]:2525' said \
+    && ok "a database kept for this install gets the answer; one that other hosts use does not, and it is said" || { fail "the domain's way is '$got':"; cat said; }
+got=$(route 'DELIVERY=server\nNEXTHOP=mail.example.org\n' '@example.com smtp:mail.example.org')
+[ "$got" = "@example.com smtp:mail.example.org" ] && ! grep -q 'left as it is' said && ok "one that is the same but for its writing is as it was" || { fail "the same way, written otherwise: $got"; cat said; }
+rm -f installer.tmpl route maia.conf
 rm -f record
 printf 'DB_KEPT=yes\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2\nDBUSER=mu\nMAIAPASS=%s\n' "o'k\\1" >kept.tmpl
 ( answers() { cp kept.tmpl installer.tmpl
