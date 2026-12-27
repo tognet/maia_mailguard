@@ -158,12 +158,13 @@ says "The install stopped." "it says why"
 is "$(screen '\n' upgrade)" upgrade "where it was long ago, Enter upgrades"
 is "$(screen '1\n' upgrade)" again "and starting again is offered"
 is "$(screen '5\n' again)" "" "and leaving"
+echo "ROOTPASS=secret-too" >>"$work/tree/installer.tmpl"
 cp "$work/tree/installer.tmpl" "$work/tmpl"
 answers() { printf "$1" | ( cd "$work/tree" && MAIA_INSTALL_AGAIN=1 MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=0 sh frontend/questions.sh ) >"$work/out" 2>&1; st=$?; }
 answers '\n'
 is "$st" 0 "the answers of the first time: Enter takes them"
 says "FQDN=mx.example.com" "they are shown"
-says_not "secret" "without the password"
+says_not "secret" "without the passwords"
 cmp -s "$work/tree/installer.tmpl" "$work/tmpl" && ok_ "and installer.tmpl is as it was" || bad_ "installer.tmpl was changed"
 answers 'n\n'
 says "How this host begins" "no asks the questions"

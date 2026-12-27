@@ -45,16 +45,14 @@ if [ "${MAIA_INSTALL_AGAIN:-0}" = 1 ] && [ -s installer.tmpl ] && ( tmpl_check )
     ui_screen_on
     ui_yesno "The answers that were given" "installer.tmpl has the answers for the install that did not finish:
 
-$(grep -v '^MAIAPASS=' installer.tmpl | sed 's/^/  /')
-  MAIAPASS=(not shown)
+$(tmpl_show | sed 's/^/  /')
 
 Install with these? (No asks the questions again.)" yes
     case $? in
     0)
         ui_screen_off
         stage "The install's parameters (installer.tmpl)"
-        grep -v '^MAIAPASS=' installer.tmpl
-        echo "MAIAPASS=(not shown)"
+        tmpl_show
         echo
         exit 0
         ;;
