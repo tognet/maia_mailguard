@@ -211,6 +211,9 @@ TMPL
     mkdir -p /usr/local/www/apache24/data/maia
     echo "another site's page" >/usr/local/www/apache24/data/maia/index.html
     echo "WEB_MAIA=move" >>installer.tmpl
+    # what is this host's own, before (tests/host-state.sh)
+    sh tests/host-state.sh before
+    failures=$((failures + $?))
     if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
         ok "the installer ran to its end"
     else
@@ -220,6 +223,9 @@ TMPL
     grep -v -e '^\[[0-9]*/[0-9]*\]' -e '^Fetching ' -e '^Extracting ' -e '^Installing ' -e '^Checking integrity' \
         -e '^Proceed with ' -e '^$' /tmp/install.log | cut -c1-240 | tail -n 400
     echo "--- end of the installer's output"
+    note "what is this host's own, the ports and the services"
+    sh tests/host-state.sh after /tmp/install.log
+    failures=$((failures + $?))
 fi
 
 note "what the installer left behind"

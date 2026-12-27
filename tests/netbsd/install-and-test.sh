@@ -109,6 +109,9 @@ fi
 echo "--- the installer's output"
 grep -v -e '^$' -e ': ok$' -e '^Starting to download' -e '^\[[0-9]*/[0-9]*\]' /tmp/install.log | cut -c1-240 | tail -n 400
 echo "--- end of the installer's output"
+note "the ports and the services"
+sh tests/host-state.sh after /tmp/install.log
+failures=$((failures + $?))
 # pkgsrc's clamd script, told to restart a clamd that is not running
 grep -q '^usage: kill' /tmp/install.log && fail "the installer's output has a kill usage message (clamd's restart)" \
     || ok "no kill usage message in the installer's output"

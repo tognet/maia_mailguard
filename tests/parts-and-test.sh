@@ -203,6 +203,8 @@ WEBSRV=$fqdn
 PARTS=$parts
 TMPL
 [ "$what" = web ] || echo DB_LOAD_TABLES=yes >>installer.tmpl
+sh tests/host-state.sh before
+failures=$((failures + $?))
 MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-install.log 2>&1
 status=$?
 if [ "$status" = 0 ]; then
@@ -213,6 +215,8 @@ else
         -e '^Processing' /tmp/parts-install.log | cut -c1-240 | tail -n 80
 fi
 sed -n '/The install is done/,$p' /tmp/parts-install.log | cut -c1-200
+sh tests/host-state.sh after /tmp/parts-install.log
+failures=$((failures + $?))
 [ "$(sql -e 'SHOW TABLES' "$dbname" | wc -l)" -gt 20 ] && ok "the database has Maia's tables" \
     || fail "the database $dbname has not got Maia's tables"
 
@@ -430,7 +434,7 @@ fi
 
 # ./install --check, on a host with some of the parts
 note "./install --check"
-CHECK_SECTIONS=5 sh tests/check-and-test.sh whole
+CHECK_SECTIONS=6 sh tests/check-and-test.sh whole
 failures=$((failures + $?))
 
 if [ "$what" != mx-scan ]; then

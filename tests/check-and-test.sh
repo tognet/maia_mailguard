@@ -16,7 +16,7 @@
 #        address of a domain that this host takes no mail for, that too
 #
 # CHECK_PROBLEM: a problem that this host has all the same (a REGEXP, too).
-# CHECK_SECTIONS: how many parts the report has at least (12, on a host that has
+# CHECK_SECTIONS: how many parts the report has at least (14, on a host that has
 # all of Maia).
 #
 # It exits with the number of failed checks.
@@ -90,7 +90,7 @@ whole() {
     if [ -s "$work/more" ]; then fail "it warns of what is not expected here:"; sed 's/^/  /' "$work/more"; else ok "it warns of nothing but what is expected of a test's machine"; fi
     if short /tmp/check-whole.log | grep -q '^problem'; then _want=2; elif short /tmp/check-whole.log | grep -q .; then _want=1; else _want=0; fi
     [ "$status" = "$_want" ] && ok "its status is $status" || fail "its status is $status, where $_want was expected"
-    [ "$(grep -c '^==> ' /tmp/check-whole.log)" -ge "${CHECK_SECTIONS:-12}" ] && ! grep -q -i -e 'syntax error' -e 'not found$' -e ': line [0-9]' -e 'unbound variable' -e 'parameter not set' /tmp/check-whole.log \
+    [ "$(grep -c '^==> ' /tmp/check-whole.log)" -ge "${CHECK_SECTIONS:-14}" ] && ! grep -q -i -e 'syntax error' -e 'not found$' -e ': line [0-9]' -e 'unbound variable' -e 'parameter not set' /tmp/check-whole.log \
         && ok "it ran to its end, through all of its parts" || fail "it did not run through all of its parts"
     # nothing is changed: no file of Maia's or SpamAssassin's settings (what
     # the login page's visit has PHP make of the templates is no change)
@@ -115,6 +115,16 @@ answers() {
         sleep 2; _n=$((_n + 1))
     done
     return 1
+}
+# boots SERVICE on|off: it is set to start at boot, or not
+boots() {
+    case "$(uname -s)" in
+    FreeBSD) if [ "$2" = on ]; then sysrc "$1_enable=YES"; else sysrc "$1_enable=NO"; fi ;;
+    OpenBSD) if [ "$2" = on ]; then rcctl enable "$1"; else rcctl disable "$1"; fi ;;
+    # (the installer writes Postfix's own file there)
+    NetBSD) if [ "$2" = on ]; then cp -p "$work/kept-rc" "/etc/rc.conf.d/$1"; else cp -p "/etc/rc.conf.d/$1" "$work/kept-rc"; echo "$1=NO" >>"/etc/rc.conf.d/$1"; fi ;;
+    *) if [ "$2" = on ]; then systemctl enable "$1"; else systemctl disable "$1"; fi ;;
+    esac >/dev/null 2>&1
 }
 # older_mail DAYS: the oldest mail of the quarantine, that much older (or, with
 # a number below 0, as it was again)
@@ -198,6 +208,9 @@ broken)
     listens 80 && fail "the web server could not be stopped for the test"
     # (a socket of systemd's starts clamd again)
     systemctl stop clamav-daemon.socket >/dev/null 2>&1
+    # Postfix runs, and not after the next boot; and a firewall, where one runs
+    boots postfix off
+    if firewall-cmd -q --state 2>/dev/null; then firewall-cmd -q --remove-service=http; walled=1; else walled=0; fi
     echo '$oops = = 1;' >>"$conf/maiad.conf"
     perl -pi -e 's/^(\s*\$maia_dbuser_pass\s*=\s*).*/$1"not this one";/' "$web/config.php"
     check /tmp/check-broken2.log
@@ -209,6 +222,10 @@ broken)
     reports /tmp/check-broken2.log problem "it cannot be used" "a config.php with a wrong password"
     reports /tmp/check-broken2.log warning "maiad cannot reach clamd at" "a clamd that does not run"
     reports /tmp/check-broken2.log problem "no web server answers at http://localhost/maia/login.php" "a web server that does not run"
+    reports /tmp/check-broken2.log warning "postfix runs, and is not set to start at boot" "a service that does not come back after a reboot"
+    [ "$walled" = 0 ] || reports /tmp/check-broken2.log warning "firewalld does not let these ports in, as far as its rules by name and number say: 80 (the web interface)" "a port that the firewall keeps closed"
+    boots postfix on
+    [ "$walled" = 0 ] || firewall-cmd -q --add-service=http
     cp -p "$work/kept$conf/maiad.conf" "$conf/maiad.conf"; cp -p "$work/kept$web/config.php" "$web/config.php"
     svc "$clamd" start >/dev/null 2>&1; systemctl start clamav-daemon.socket >/dev/null 2>&1
     svc "$apache" start >/dev/null 2>&1; svc maiad start >/dev/null 2>&1
