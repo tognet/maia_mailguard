@@ -9,7 +9,7 @@ import fcntl, os, pty, re, select, signal, struct, sys, termios, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor"))
 import pyte
 
-BUTTON = re.compile(r"(<\s*(Ok|OK|Yes|No|Cancel|Go ahead|Leave)\s*>|\[\s*(OK|Ok|Yes|No|Cancel|Go ahead|Leave)\s*\])")
+BUTTON = re.compile(r"(<\s*(Ok|OK|Yes|No|Cancel|Go ahead|Leave|Unlock|Stop here)\s*>|\[\s*(OK|Ok|Yes|No|Cancel|Go ahead|Leave|Unlock|Stop here)\s*\])")
 PROMPT = re.compile(r"(\]: ?|yes or no: ?|\([yYnN]/[yYnN]\) ?|  : ?|\?( \[[^\]]*\])?:? ?|:|or none\): ?|(as a new install|with the upgrade of Maia)\. ?)$")
 
 class Q:
@@ -181,7 +181,7 @@ class Person:
                 self.send("\r")
         else:
             if do in ("yes", "no"):
-                want = r"[<\[]\s*(Yes|Go ahead|Yes, .*?)\s*[>\]]" if do == "yes" else r"[<\[]\s*(No|Leave)\s*[>\]]"
+                want = r"[<\[]\s*(Yes|Go ahead|Yes, .*?|Unlock)\s*[>\]]" if do == "yes" else r"[<\[]\s*(No|Leave|Stop here)\s*[>\]]"
                 for _ in range(6):
                     w = self.find(want)
                     if w and self.lit(w):
