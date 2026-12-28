@@ -134,6 +134,16 @@ else t_fail "a key that is not the certificate's:"; cat "$work/bad"; fi
 page http://localhost/maia/login.php "and http goes on"
 rm -f "$https_file.failed"
 
+# and where installer.tmpl names a key of another certificate, or a file that
+# is no certificate: it is not tried, and what is wrong is said
+for pair in "$crt $work/other.key" "$work/other.key $work/other.key"; do
+    printf 'TLS_CERT=%s\nTLS_KEY=%s\n' "${pair% *}" "${pair#* }" >>installer.tmpl
+    ( maia_tls_cert=; maia_tls_key=; pf_own_cert() { :; }; https_setup; echo "is $https_is, $web_scheme" ) >"$work/pair" 2>&1
+    grep -q '^is failed, http$' "$work/pair" && grep -q -e 'is not the one of the certificate' -e 'is not a certificate that can be read' "$work/pair" \
+        && t_ok "a wrong certificate or key is named: $(grep -m 1 'TLS_CERT and TLS_KEY' "$work/pair")" || { t_fail "a wrong certificate or key:"; cat "$work/pair"; }
+    cat "$work/tmpl" >installer.tmpl
+done
+
 # settings of the site's own on port 443: left as they are
 https_setup >/dev/null 2>&1
 grep -v "^$https_mark" "$https_file" >"$work/own"; cat "$work/own" >"$https_file"
