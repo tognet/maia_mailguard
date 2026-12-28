@@ -552,6 +552,36 @@ rpm -e --nodeps postfix; ls -l /etc/pki/tls/certs /etc/pki/tls/private; dnf -y i
 """)
     show("Postfix's certificate", sh("sh /tmp/l.sh")[1])
 
+def c_pgmap():
+    """OpenBSD: why Postfix's proxymap crashes with PostgreSQL's tables"""
+    open("/tmp/l.sh", "w").write(r"""
+export PATH=$PATH:/usr/local/sbin:/usr/local/bin
+t() { echo "== $*"; "$@" & p=$!; ( sleep 12; kill -9 $p 2>/dev/null ) & w=$!; wait $p; echo "status $?"; kill $w 2>/dev/null; }
+pkg_add -I postfix--pgsql%stable || pkg_info -Q postfix; pkg_add -I gdb; pkg_info | grep -e postfix -e postgres -e openssl -e gdb
+ldd /usr/local/libexec/postfix/proxymap; ls /usr/local/lib/postfix /usr/local/libexec/postfix | head -80; ldd /usr/local/lib/postfix/postfix-pgsql.so /usr/local/lib/libpq.so*
+cat > /etc/postfix/m.cf <<E
+hosts = inet:db.maia.test:5432
+user = maiapg
+password = $DBPW
+dbname = maiapg
+query = SELECT 1 WHERE '%s' = 'maia.test'
+E
+sed 's/^dbname.*/dbname = postgresql:\/\/db.maia.test:5432\/maiapg?sslmode=disable\&gssencmode=disable/; s/^hosts.*/hosts = postgresql:\/\/db.maia.test:5432\/maiapg?sslmode=disable\&gssencmode=disable/' /etc/postfix/m.cf >/etc/postfix/m2.cf
+sed 's/^hosts.*/hosts = inet:127.0.0.1:5432/' /etc/postfix/m.cf >/etc/postfix/m3.cf
+chgrp _postfix /etc/postfix/m*.cf; chmod 640 /etc/postfix/m*.cf
+postconf -e 'proxy_read_maps = proxy:pgsql:/etc/postfix/m.cf proxy:pgsql:/etc/postfix/m2.cf proxy:pgsql:/etc/postfix/m3.cf' 'inet_interfaces = loopback-only'
+/etc/rc.d/smtpd stop; postconf -Mf | grep -A2 proxymap; postfix start
+t postmap -q maia.test pgsql:/etc/postfix/m.cf
+sysctl kern.nosuidcoredump=3; mkdir -p /var/crash/proxymap; chmod 700 /var/crash/proxymap
+t postmap -q maia.test proxy:pgsql:/etc/postfix/m.cf
+sleep 2; ls -l /var/crash/proxymap; dmesg | tail -n 3
+c=$(ls -t /var/crash/proxymap/*.core | head -1); egdb -batch -ex 'bt 40' -ex 'info registers rip rsp' -ex 'x/6i $rip' /usr/local/libexec/postfix/proxymap $c 2>&1 | tail -n 70
+for m in m2 m3; do postfix stop; sleep 2; postfix start; sleep 1; t postmap -q maia.test proxy:pgsql:/etc/postfix/$m.cf; done
+postconf -F '*/*/chroot' | grep proxy; tail -n 25 /var/log/maillog
+""")
+    db_server("pgsql", "maiapg", "maiapg")
+    show("proxymap", sh("sh /tmp/l.sh", env=dict(os.environ, DBPW=PW))[1])
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -623,7 +653,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap}
 start = time.time()
 try:
     CHAINS[chain]()
