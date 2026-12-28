@@ -25,14 +25,17 @@
 #                                      addresses that has it, and what
 #                                      admin/configtest.php there says
 #   log [FILE...]                      what maiad logged in the last day: from
-#                                      systemd's journal, or else the files
-#   mail ADDRESS PORT SECONDS MAIA_CONF [FILE...]
+#                                      systemd's journal, or else the files;
+#                                      or, with - for a file, from standard
+#                                      input alone
+#   mail ADDRESS [HOST:]PORT SECONDS MAIA_CONF [FILE...]
 #                                      a clean message, SpamAssassin's sample
 #                                      of spam (GTUBE) and the virus
 #                                      scanners' sample (EICAR), sent to
 #                                      ADDRESS through that port of this host,
-#                                      and what became of each: from the log
-#                                      (as for log), and Maia's database
+#                                      or of HOST, and what became of each:
+#                                      from the log (as for log, but not from
+#                                      standard input), and Maia's database
 #   filters ADDRESS MAIA_CONF          whether Maia has the address's domain,
 #                                      or the address: prints yes or no
 #   days                               the days until the date that openssl
@@ -583,6 +586,8 @@ sub configtest {
 my $check_domain = 'maia-check.invalid';
 sub mail {
     my ($to, $port, $seconds, $conf, @files) = @_;
+    my $server = '127.0.0.1';
+    if ($port =~ /^\[?([^\[\]]+?)\]?:(\d+)$/) { ($server, $port) = ($1, $2) }
     require Net::SMTP;
     require POSIX;
     my $dbh = $conf ne '' && -f $conf ? (dbh((maia_conf($conf))[0 .. 2]))[0] : undef;
@@ -634,9 +639,9 @@ sub mail {
             push @head, "Content-Type: text/plain; charset=us-ascii";
             $body = $text . ($m->{kind} eq 'spam' ? "\n$gtube\n" : '');
         }
-        my $smtp = Net::SMTP->new('127.0.0.1', Port => $port, Timeout => 60, Hello => $host);
+        my $smtp = Net::SMTP->new($server, Port => $port, Timeout => 60, Hello => $host);
         if (!$smtp) {
-            line('bad', "nothing takes mail at 127.0.0.1:$port: the messages could not be sent");
+            line('bad', "nothing takes mail at $server:$port: the messages could not be sent");
             return 0;
         }
         my $ok = $smtp->mail('') && $smtp->to($to) && $smtp->data(join("\n", @head) . "\n\n" . $body);
@@ -796,8 +801,12 @@ sub trouble {
         || $text =~ /^Maia: \[\w+\] Couldn't |^WARN: all \w+ virus scanners failed|^Error in config file/;
     return undef;
 }
+# (maiad's lines, by the name of the program before its number: with its path
+# where maiad writes its log itself, and does not leave it to syslog)
+my $of_maiad = qr{ (?:\S*/)?(?:maiad|amavisd?)\[\d+\]: };
 sub maiad_log {
     my (@files) = @_;
+    my $stdin = grep { $_ eq '-' } @files;
     # (the lines that tell of trouble are kept, and the others only counted: a
     # busy server's day has a million of them)
     my (@lines, $seen);
@@ -806,12 +815,20 @@ sub maiad_log {
         push @lines, $_[0] if defined trouble($_[0]);
     };
     my $from = time() - 86400;
-    if (-d '/run/systemd/system' && open(my $j, '-|', "journalctl --no-pager -q -o short-iso --since '24 hours ago' 2>/dev/null")) {
-        while (<$j>) { $look->($_) if / (?:maiad|amavisd?)\[\d+\]: / }
+    if ($stdin) {
+        # (whoever sends them has asked for a day of them, perhaps: a line
+        # without a time counts)
+        while (<STDIN>) {
+            next unless /$of_maiad/;
+            my $t = when($_);
+            $look->($_) if !defined $t || $t >= $from;
+        }
+    } elsif (-d '/run/systemd/system' && open(my $j, '-|', "journalctl --no-pager -q -o short-iso --since '24 hours ago' 2>/dev/null")) {
+        while (<$j>) { $look->($_) if /$of_maiad/ }
         close($j);
     }
-    my $where = "systemd's journal";
-    if (!$seen) {
+    my $where = $stdin ? 'the log that was given' : "systemd's journal";
+    if (!$seen && !$stdin) {
         for my $f (@files) {
             open(my $fh, '<', $f) or next;
             $where = $f;
@@ -820,7 +837,7 @@ sub maiad_log {
             # (once one is of the last day, so are those after it)
             my $in = 0;
             while (<$fh>) {
-                next unless / (?:maiad|amavisd?)\[\d+\]: /;
+                next unless /$of_maiad/;
                 if (!$in) {
                     my $t = when($_);
                     $in = 1 if defined $t && $t >= $from;
@@ -833,7 +850,7 @@ sub maiad_log {
     }
     if (!$seen) {
         line('note', "maiad logged nothing in the last day that is found here (looked in ",
-             join(', ', (-d '/run/systemd/system' ? "systemd's journal" : ()), grep { -f } @files) || 'no log', ")");
+             $stdin ? $where : join(', ', (-d '/run/systemd/system' ? "systemd's journal" : ()), grep { -f } @files) || 'no log', ")");
         return 0;
     }
     my (%n, %last, @order);
@@ -864,13 +881,16 @@ sub maiad_log {
     return 0;
 }
 
-# when LINE: the time a line of syslog has, as "Dec 27 08:01:02" or
-# "2026-12-27T08:01:02+00:00"
+# when LINE: the time a line of syslog has, as "Dec 27 08:01:02",
+# "2026-12-27T08:01:02+01:00" or "2026-12-27T08:01:02.123Z"
 sub when {
     my ($line) = @_;
     require Time::Local;
-    if ($line =~ /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)/) {
-        return eval { Time::Local::timelocal($6, $5, $4, $3, $2 - 1, $1) };
+    if ($line =~ /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:[.,]\d+)?(?:(Z)|([-+])(\d\d):?(\d\d))?/) {
+        my @t = ($6, $5, $4, $3, $2 - 1, $1);
+        return eval { Time::Local::timelocal(@t) } if !defined $7 && !defined $8;
+        my $off = defined $8 ? ($9 * 3600 + $10 * 60) * ($8 eq '-' ? -1 : 1) : 0;
+        return eval { Time::Local::timegm(@t) - $off };
     }
     my ($mon, $day, $h, $m, $s) = $line =~ /^([A-Z][a-z]{2})\s+(\d+)\s+(\d+):(\d+):(\d+)/ or return undef;
     return undef if !exists $month{$mon};

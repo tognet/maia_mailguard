@@ -980,7 +980,7 @@ if [ "$delivery" = local ]; then
     sh tests/mailboxes-test.sh "$domain" "$web" python3
     failures=$((failures + $?))
     if [ "$no_web" != 1 ]; then
-        got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester';" | sql | tr -d '[:space:]')
+        got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester@$domain';" | sql | tr -d '[:space:]')
         if [ "$got" = 1 ]; then
             ok "the first login made tester's account in Maia"
         else

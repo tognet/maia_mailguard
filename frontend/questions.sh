@@ -252,11 +252,12 @@ nexthop=
 mail_setup=
 case " $parts " in *" mx "*) _has_mx=1 ;; *) _has_mx=0 ;; esac
 # (its Postfix has OpenSSL built in, and PostgreSQL's library uses LibreSSL:
-# the two get mixed up when the password is worked out)
-if [ "$_has_mx" = 1 ] && [ "$OS" = openbsd ] && [ "$dbtype" = pgsql ]; then
-    _go=$(ui_menu "PostgreSQL does not work for a mail server on OpenBSD" "OpenBSD's Postfix package crashes when it logs in to a PostgreSQL server with a password (Postfix 3.11, on OpenBSD 7.9 and 8.0). It has to, for each message, to look up the domains that Maia filters: this host would put all mail off.
+# the two got mixed up when the password is worked out, until its package was
+# mended: postfix_pgsql_ok, in installer-lib.sh, looks which one there is)
+if [ "$_has_mx" = 1 ] && [ "$OS" = openbsd ] && [ "$dbtype" = pgsql ] && ! postfix_pgsql_ok; then
+    _go=$(ui_menu "PostgreSQL does not work for a mail server on OpenBSD yet" "OpenBSD's Postfix package, up to 3.11.8v0, crashes when it logs in to a PostgreSQL server with a password. It has to, for each message, to look up the domains that Maia filters: this host would put all mail off. A newer package mends that, and this host found none: run the installer again when there is one (\"pkg_info -Q postfix\" lists them; 3.11.8p0 has it).
 
-Use a MariaDB or MySQL server for Maia's database; or have the mail server on another system, and only the web interface here, which works with PostgreSQL." leave \
+Until then, use a MariaDB or MySQL server for Maia's database; or have the mail server on another system, and only the web interface here, which works with PostgreSQL." leave \
         leave "Leave the installer" \
         go "Go on all the same") || leave
     [ "$_go" = go ] || leave

@@ -245,6 +245,22 @@ each that differs, as <file>.pkgnew, with the host's own database, names and
 logins in it, to be merged by hand.
 
 
+The names of the accounts
+-------------------------
+
+Where the web interface is in use and accounts are named after the part of the
+address before the @, joe for joe@example.com, the upgrade offers to name them
+with the whole address. It says what goes with that, and what changes for
+whom. For logins by IMAP or POP3 it sets $address_rewriting_type = 4 in this
+host's config.php and maia.conf as well; every other host that uses the
+database needs that too. No is the answer as it comes, but where config.php
+has 4 already: nothing changes for the people there.
+
+Unattended, a line MIGRATE_ACCOUNT_NAMES=yes in installer.tmpl does it, and
+without one no name changes. rollback.sh gives the old names back.
+account-names.txt has the rest.
+
+
 Roles
 -----
 

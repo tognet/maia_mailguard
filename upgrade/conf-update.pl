@@ -29,6 +29,7 @@ my %add = (
     'maia.conf'  => [],
     'config.php' => [
         [ '$enable_public_stats' => 'the public statistics page, which stays off' ],
+        [ '$auth_internal_login' => 'what the login page asks for: a username, as before, or an e-mail address' ],
     ],
 );
 # what has no effect any more, and why

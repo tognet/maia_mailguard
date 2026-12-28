@@ -300,13 +300,18 @@ For a database on another server, DBTYPE is mysql for MariaDB or MySQL
 server's port when it is not the type's own (3306, 5432). DB_INSTALL
 installs MariaDB only: a PostgreSQL database is always on another server.
 
-A mail server on OpenBSD needs MariaDB or MySQL. OpenBSD's Postfix package
-(3.11, on OpenBSD 7.9 and 8.0) crashes when it logs in to a PostgreSQL server
-with a password, as it does for each message, to look up the domains that
-Maia filters: it has OpenSSL built in, while PostgreSQL's library uses
-LibreSSL. The scanner and the web interface work with PostgreSQL. The
-installer says so before it installs anything, and ./install --check says
-when Postfix cannot look the domains up.
+A mail server on OpenBSD needs MariaDB or MySQL, until OpenBSD has a newer
+Postfix package. The one up to postfix-3.11.8v0 crashes when it logs in to a
+PostgreSQL server with a password, as it does for each message, to look up
+the domains that Maia filters: it has OpenSSL built in, while PostgreSQL's
+library uses LibreSSL. Its maintainer has mended that in the port (December
+2026): postfix-3.11.8p0 and newer ones work with PostgreSQL. "pkg_info -Q
+postfix" lists the packages there are for this release.
+
+The installer looks for itself, and says before it installs anything when
+there is none that works. ./install --check says when Postfix cannot look
+the domains up. The scanner and the web interface work with PostgreSQL all
+the same.
 
 Without DB_INSTALL, the installer checks, once Perl's database drivers are
 installed, that the details reach the database on the other server, before

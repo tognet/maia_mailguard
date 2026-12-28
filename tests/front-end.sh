@@ -169,7 +169,20 @@ fi
 
 # 4. A new Maia Mailguard on a database server there is already:
 #    PostgreSQL, on a port of its own, mail on to another server. (OpenBSD's
-#    Postfix cannot use PostgreSQL: that is said first, and Enter leaves.)
+#    Postfix package cannot use PostgreSQL, up to 3.11.8v0: that is said
+#    first, and Enter leaves; not where there is a newer one. A pkg_info of
+#    the test's says which there is.)
+mkdir -p "$work/pkgs"
+cat >"$work/pkgs/pkg_info" <<'PKG'
+#!/bin/sh
+[ "$1 $2" = "-Q postfix" ] && cat "$(dirname "$0")/list"
+exit 0
+PKG
+chmod 755 "$work/pkgs/pkg_info"
+packages() { for _v in "$@"; do printf 'postfix-%s\npostfix-%s-ldap\npostfix-%s-mysql\npostfix-%s-pgsql\npostfix-%s-sasl2-pgsql\n' "$_v" "$_v" "$_v" "$_v" "$_v"; done >"$work/pkgs/list"; }
+_path=$PATH
+PATH=$work/pkgs:$PATH
+packages 3.11.7p0v0 3.11.8v0 3.5.29
 if [ "$os" = openbsd ]; then _on='2\n'; else _on=; fi
 answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\n${_on}example.org\\n2\\nmail.example.org:2525\\nyes\\n"
 [ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_LOAD_TABLES=yes' \
@@ -182,9 +195,24 @@ if [ "$os" = openbsd ]; then
     answers '1\n2\ndb.example.com\n2\n5433\nmaiadb\nmaiauser\npw1\nmx.example.com\nwww.example.com\n\n'
     [ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "PostgreSQL does not work for a mail server on OpenBSD" \
         && ok "a mail server with PostgreSQL on OpenBSD: it is said, and Enter leaves" || { fail "a mail server with PostgreSQL on OpenBSD (status $status):"; tail -n 8 err; }
+    packages 3.11.7p0v0 3.11.8p0v0 3.5.29
+    answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\nexample.org\\n2\\nmail.example.org:2525\\nyes\\n"
+    [ "$status" = 0 ] && has 'DBTYPE=pgsql' && has 'MAILDOMAIN=example.org' && ! shown "PostgreSQL does not work" \
+        && ok "with a Postfix package that is mended, nothing is said of it" || { fail "PostgreSQL on OpenBSD with a mended package (status $status):"; tail -n 8 err; }
 else
     ! shown "PostgreSQL does not work" && ok "PostgreSQL is not warned of here" || fail "PostgreSQL is warned of here"
 fi
+# (which of OpenBSD's packages is mended, by its version: the newest that has
+# the lookups in PostgreSQL and no more; no answer is a no)
+got=
+for _l in "3.11.8v0" "3.11.7p0v0 3.11.8v0 3.5.29" "3.11.8v0 3.11.8p0v0" "3.11.8p1v0" "3.11.9v0 3.11.8v0" "3.11.10v0" "3.12.0v0" "4.0v0" "3.5.29" ""; do
+    # shellcheck disable=SC2086
+    packages $_l
+    if ( cd "$tree" && . "./$os/scripts/installer-lib.sh" && [ ! -f /usr/local/libexec/postfix/proxymap ] && postfix_pgsql_ok ) >/dev/null 2>&1; then got="${got}1"; else got="${got}0"; fi
+done
+if [ -f /usr/local/libexec/postfix/proxymap ] && [ "$os" = openbsd ]; then echo "skip - which Postfix package is mended: one is installed here"
+else [ "$got" = 0011111100 ] && ok "OpenBSD's Postfix package can use PostgreSQL from 3.11.8p0 on" || fail "OpenBSD's Postfix packages, by version: $got, not 0011111100"; fi
+PATH=$_path
 
 # 5. Joining, with the mail server, the scanner and the web interface: the
 #    database is the other hosts', and has its tables; no database and no

@@ -119,7 +119,9 @@ host is the whole mail server:
   the mail domain asked at the install (NAME or NAME@domain, in any
   case). Dovecot drops the domain only for that domain: a login at any
   other domain is refused. To take logins at more domains, add them to
-  auth_username_format in dovecot.conf, as the comment above it shows.
+  auth_username_format in dovecot.conf, as the comment above it shows: only
+  domains whose mail comes to these mailboxes, as a password is good for the
+  same name in each of them.
 - Dovecot serves the mailboxes over IMAP (143 with STARTTLS, 993) and POP3
   (110 with STLS, 995). It takes passwords only over TLS, or from this host
   itself. Its configuration is written whole: one that was there before is
@@ -133,8 +135,11 @@ host is the whole mail server:
   submission" and "# end maia submission".
 - Maia's web interface takes the same logins, checked by Dovecot over IMAP
   ($auth_method "imap" in config.php): the mailbox's address and password.
-  The first login makes the account in Maia. The first administrator
-  registers at login.php?super=register.
+  The first login makes the account in Maia, named with the whole address
+  ($address_rewriting_type 4, see account-names.txt). An address at another
+  domain is linked to it by an administrator (Administration, Users), or by
+  the person, on the settings page, where Dovecot takes logins at that domain
+  too. The first administrator registers at login.php?super=register.
 - The mail programs' ports, 587, 465, 143, 993, 110 and 995, have to be open.
   Where firewalld runs (the RHEL family), the installer opens them in it.
   Any other firewall is yours to open: the installer ends with the ports.
