@@ -1099,6 +1099,56 @@ if [ -n "$python" ]; then
             && ok "$prog: the box is on the terminal's second screen, and what was on the first is there after it" \
             || { fail "$prog: the first screen is cleared, or the second not used: $_last"; cat -v "$work/out" | tail -c 600; }
     done
+    # a text that is taller than the terminal: whiptail and dialog show it in
+    # pages, with Enter for the next, a list or a menu under the last one; in a
+    # terminal with the room for it, it is one box
+    { for i in 1 2 3 4 5; do echo "Paragraph $i goes on for a while, so that it has two lines in a box on a terminal that has eighty columns, and no more than that."; echo; done
+      echo "It comes to this:"; echo "  - one thing"; echo "  - and another, which is the last."; } >"$work/tall"
+    for prog in bsddialog whiptail dialog cui; do
+        case "$os:$prog" in
+        linux:bsddialog) continue ;;
+        *:cui) [ -n "$cui_perl" ] || continue ;;
+        *) command -v "$prog" >/dev/null 2>&1 || continue ;;
+        esac
+        for what in "yesno Tall $work/tall 'Is it so?' yes" "yesno Tall $work/tall 'Is it so?' no" "parts Tall $work/tall scan 'scan' on web 'web' off cron 'cron' on" "menu Tall $work/tall 'What now?' two one 'The first' two 'The second'"; do
+            case "$what" in *yes) want=0: ;; *no) want=1: ;; parts*) want="0:scan cron " ;; *) want="0:two " ;; esac
+            # (Enter for each page: a yes or no scrolls in the box of any but
+            # whiptail, and one Enter answers it. More of them would go to what
+            # comes after the box.)
+            boxed '\r|\r|\r' "$what"
+            got="$status:$(tr '\n' ' ' <"$work/asked" 2>/dev/null)"
+            [ "$got" = "$want" ] && ok "$prog: a text that is too tall is answered with Enter (${what%% *}, $want)" \
+                || { fail "$prog: a text that is too tall, ${what%% *}: $got, not $want"; cat -v "$work/out" | tail -c 1500; }
+            case "$prog" in whiptail | dialog)
+                case "$prog:$what" in dialog:yesno*) continue ;; esac
+                grep -q 'Tall (1 of 2)' "$work/out" && grep -q 'Tall (2 of 2)' "$work/out" && grep -q 'Paragraph 1' "$work/out" && grep -q 'which is the last' "$work/out" \
+                    && ok "$prog: it is in two pages, with all of the text" || { fail "$prog: the pages of it:"; cat -v "$work/out" | tail -c 2500; }
+                ;;
+            esac
+        done
+        size=40x100
+        boxed '\r' "yesno Tall $work/tall 'Is it so?' yes"
+        size=
+        [ "$status" = 0 ] && ! grep -q ' of 2)' "$work/out" && ok "$prog: in one box, where the terminal has the room" \
+            || { fail "$prog: the same on a terminal of 40 rows (status $status):"; cat -v "$work/out" | tail -c 1200; }
+    done
+    # how it is divided: every line of it once, in its order, and a page ends
+    # with a paragraph, or before a line of a list
+    pages() { # EXTRA: the pages of what is on standard input, one line for each
+        MAIA_INSTALL_MENUS=none sh -c '. ./frontend/ui.sh; menu_prog=whiptail; stty() { return 1; }
+            wt() { shift 5; printf "%s\n==\n" "$1" >&3; }
+            ui_pages T "$(cat)" '"$1"' 3>&1; printf "%s\n" "$ui_text"' 2>/dev/null
+    }
+    pages 7 <"$work/tall" >"$work/paged"
+    grep -v -e '^==$' -e '^$' "$work/paged" | tr '\n' ' ' | tr -s ' ' >"$work/paged1"
+    grep -v '^$' "$work/tall" | tr '\n' ' ' | tr -s ' ' >"$work/tall1"
+    [ "$(grep -c '^==$' "$work/paged")" = 1 ] && cmp -s "$work/paged1" "$work/tall1" && [ "$(sed -n '/^==$/,$p' "$work/paged" | sed -n 2p | cut -c1-9)" = Paragraph ] \
+        && ok "the pages have every line once, in order, and divide at a paragraph" || { fail "the pages:"; cat "$work/paged"; }
+    # one paragraph and a question: the question is not on a page by itself
+    # where the text can be divided at a line of a list
+    { echo "What is here:"; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "  - thing $i"; done; echo; echo "Go on?"; } | pages 7 >"$work/paged"
+    [ "$(sed -n '/^==$/,$p' "$work/paged" | grep -c 'thing')" -ge 1 ] && grep -q 'Go on' "$work/paged" && ok "a question keeps the end of its list above it" \
+        || { fail "a list and a question:"; cat "$work/paged"; }
     # (as the box has it, on a terminal of 100 columns)
     got=$(ON_TERMINAL_SIZE=30x100 "$python" tests/on-terminal.py "" "sed -n '/^fit()/,/^}/p' frontend/ask.sh >'$work/fit.sh'; . ./frontend/ui.sh; . '$work/fit.sh'; fit '$work/finding' >'$work/fitted'" 2>&1)
     [ "$(sed -n 1p "$work/fitted" 2>/dev/null)" = "This is a sentence that goes on for as long as it takes to be broken at the end of a" ] \
