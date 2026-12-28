@@ -1506,16 +1506,37 @@ tls_self_signed() {
     "$(openssl x509 -noout -issuer -in "$(tls_cert)" 2>/dev/null | sed 's/^issuer= *//')" ]
 }
 
-# tls_setup: the certificate and key are there. Those that installer.tmpl
-# names (TLS_CERT, TLS_KEY) are used as they are. Otherwise a certificate
-# for this host's full name, signed by itself, is made, unless there is one
-# already: one that is there is never replaced. The key is root's, mode
-# 600.
+# tls_wrong CERT KEY: what is wrong with a certificate and key that are there,
+# or nothing: servers that are given the wrong key do not start. (Where the
+# key's public half is written another way than the certificate has it, a
+# signature tells.)
+tls_wrong() {
+  command -v openssl >/dev/null 2>&1 || return 0
+  _tw=$(mktemp -d /tmp/maia-tls.XXXXXX) || return 0
+  openssl x509 -noout -pubkey -in "$1" >"$_tw/cert" 2>/dev/null </dev/null
+  openssl pkey -pubout -passin pass: -in "$2" >"$_tw/key" 2>/dev/null </dev/null
+  if [ ! -s "$_tw/cert" ]; then echo "$1 is not a certificate that can be read (openssl x509)"
+  elif [ ! -s "$_tw/key" ]; then echo "$2 is not a key that can be read without a passphrase (openssl pkey)"
+  elif ! cmp -s "$_tw/cert" "$_tw/key"; then
+    openssl dgst -sha256 -passin pass: -sign "$2" -out "$_tw/signature" "$1" >/dev/null 2>&1 </dev/null
+    openssl dgst -sha256 -verify "$_tw/cert" -signature "$_tw/signature" "$1" >/dev/null 2>&1 </dev/null \
+      || echo "the key $2 is not the one of the certificate $1"
+  fi
+  rm -rf "${_tw:?}"
+}
+
+# tls_setup: the certificate and key are there, and go together. Those that
+# installer.tmpl names (TLS_CERT, TLS_KEY) are used as they are. Otherwise a
+# certificate for this host's full name, signed by itself, is made, unless
+# there is one already: one that is there is never replaced. The key is
+# root's, mode 600.
 tls_setup() {
   _crt=$(tls_cert)
   _key=$(tls_key)
   if [ -n "${maia_tls_cert:-}" ]; then
     if [ -r "$_crt" ] && [ -r "$_key" ]; then
+      _wr=$(tls_wrong "$_crt" "$_key")
+      [ -z "$_wr" ] || { fail "Postfix's own certificate and key: $_wr"; return 1; }
       ok "the certificate is Postfix's own, $_crt, its key $_key: kept"
       return 0
     fi
@@ -1524,6 +1545,8 @@ tls_setup() {
   fi
   if [ -n "$(tmpl TLS_CERT)" ]; then
     if [ -r "$_crt" ] && [ -r "$_key" ]; then
+      _wr=$(tls_wrong "$_crt" "$_key")
+      [ -z "$_wr" ] || { fail "TLS_CERT and TLS_KEY in installer.tmpl: $_wr"; return 1; }
       ok "the certificate is $_crt, its key $_key (installer.tmpl)"
       return 0
     fi
@@ -1531,6 +1554,12 @@ tls_setup() {
     return 1
   fi
   if [ -s "$_crt" ] && [ -s "$_key" ]; then
+    _wr=$(tls_wrong "$_crt" "$_key")
+    if [ -n "$_wr" ]; then
+      fail "$_wr"
+      echo "Put both right; or move both away, and a new certificate is made, signed by itself."
+      return 1
+    fi
     ok "the certificate $_crt is there already: kept"
     return 0
   fi
