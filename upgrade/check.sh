@@ -896,6 +896,12 @@ if [ "$ck_web" = 1 ]; then
     ck_pl "Fetching its login page" web "$@"
     web_at=$(sed -n 's/^url //p' "$tmp/ck")
     ck_lines "$tmp/ck"
+    # (docs/https.txt)
+    if echo | timeout 20 openssl s_client -connect 127.0.0.1:443 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; then
+        ck_ok "the web server has HTTPS, on port 443"
+    else
+        ck_note "the web server has no HTTPS on port 443: passwords go to it as they are typed, unless a host in front of this one has it (docs/https.txt)"
+    fi
     # what PHP needs: the page's own answer, or else PHP's command line
     if [ -z "$web_at" ] || grep -q -x 'configtest none' "$tmp/ck"; then
         if php_cli; then

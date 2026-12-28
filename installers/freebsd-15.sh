@@ -428,6 +428,11 @@ host=$(tmpl WEBSRV)
 [ -n "$host" ] || host=$(tmpl FQDN)
 [ -n "$host" ] || host=$(tmpl HOST)
 
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
 # that has that part; sa-update, in root's, where this host has
@@ -451,6 +456,9 @@ maia_routing_summary
 
 echo    "Any other site specific MTA configuration can be applied now."
 echo
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
+echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
 echo
@@ -458,7 +466,7 @@ echo    "A good sanity check now is configtest.pl, for what maiad and the script
 echo    "  /usr/local/share/maia-mailguard/scripts/configtest.pl"
 echo    "and, once the web server answers,"
 echo    "admin/configtest.php, for what the web interface needs:"
-echo    "  http://$host/maia/admin/configtest.php"
+echo    "  $web_scheme://$host/maia/admin/configtest.php"
 
 # the ports that have to be open (frontend/firewall.sh)
 . ./frontend/firewall.sh
@@ -470,14 +478,14 @@ firewall_summary
 stage "Last step: register Maia's first administrator"
 if [ "$(delivery)" = local ]; then
 echo    "Log in at"
-echo    "  http://$host/maia/login.php?super=register"
+echo    "  $web_scheme://$host/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
 echo    "With a new maia mailguard database, first create the initial maia user at"
-echo    "  http://$host/maia/internal-init.php"
+echo    "  $web_scheme://$host/maia/internal-init.php"
 echo    "Maia sends its login credentials to the email address given in that form."
 echo    "Then log in with them at (note the \"super=register\" argument)"
-echo    "  http://$host/maia/login.php?super=register"
+echo    "  $web_scheme://$host/maia/login.php?super=register"
 fi
 echo
 else

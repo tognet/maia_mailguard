@@ -345,6 +345,16 @@ rcctl restart php83_fpm || fail "php-fpm did not start"
 rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
 fi
 
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name)
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$fqdn
+
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
 # that has that part; sa-update, in root's, where this host has
@@ -369,20 +379,23 @@ echo "configtest.pl checks what maiad and the scripts need:"
 echo "  su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 echo
 echo "and admin/configtest.php what the web interface needs:"
-echo "  http://$fqdn/maia/admin/configtest.php"
+echo "  $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
 if [ "$(delivery)" = local ]; then
 echo "Then register the web interface's first administrator by logging in at"
-echo "  http://$fqdn/maia/login.php?super=register"
+echo "  $web_scheme://$host/maia/login.php?super=register"
 echo "with a mailbox's address and password: an account on this host."
 else
 echo "Then set up the web interface by visiting"
-echo "  http://$fqdn/maia/internal-init.php"
+echo "  $web_scheme://$host/maia/internal-init.php"
 echo "and register its first administrator at"
-echo "  http://$fqdn/maia/login.php?super=register"
+echo "  $web_scheme://$host/maia/login.php?super=register"
 fi
+echo
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary

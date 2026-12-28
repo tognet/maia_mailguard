@@ -34,6 +34,7 @@ on:
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
       - 'tests/host-state.sh'
+      - 'tests/https-test.sh'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
       - 'upgrade/**'

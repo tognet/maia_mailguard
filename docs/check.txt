@@ -117,8 +117,8 @@ in its groups, and says how old its signatures are.
 Mailboxes: Dovecot answers, where this host has mailboxes; and the web
 interface reaches the IMAP server that it checks logins against, if it does.
 
-The web interface: the login page is fetched, and is Maia's; and what
-admin/configtest.php says. It is looked for at http://localhost/maia/, then
+The web interface: the login page is fetched, and is Maia's; whether it has
+HTTPS (https.txt); and what admin/configtest.php says. It is looked for at http://localhost/maia/, then
 with https, then at the address that Maia's settings have for the reminder
 mail. Where it is somewhere else:
 

@@ -318,6 +318,11 @@ postfix-setup.sh --web-only || exit 1
 fi
 systemctl restart postfix
 
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
 # the web interface's address (WEBSRV in installer.tmpl, else this host's full
 # name): the short name is seldom one a browser elsewhere can reach
 host=$(tmpl WEBSRV)
@@ -353,24 +358,27 @@ echo 	"at this point, a good sanity check would be to run"
 echo	" su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl" 
 echo 
 echo	"If configtest.pl passes, check the web configuration at"
-echo	" http://$host/maia/admin/configtest.php"
+echo	" $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
 if [ "$(delivery)" = local ]; then
 echo    "if everything passes, register the first administrator by logging in at"
-echo	" http://${host}/maia/login.php?super=register"
+echo	" $web_scheme://${host}/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
 echo	"if everything passes, and you are creating a database for the"
 echo	"first time, (no existing database) create the initial maia user" 
-echo	"by visiting http://$host/maia/internal-init.php"
+echo	"by visiting $web_scheme://$host/maia/internal-init.php"
 echo
 echo	"maia will send your login credentials to the email addess you"
 echo	"supplied in the internal-init form. Use those credentials to"
 echo	"log into the url below (note the "super=register" arg)"
-echo	" http://${host}/maia/login.php?super=register"
+echo	" $web_scheme://${host}/maia/login.php?super=register"
 fi
+echo
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary

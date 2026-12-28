@@ -659,6 +659,13 @@ else
     fail "warnings that tests/expected-warnings.txt does not list, above"
 fi
 
+# HTTPS for the web interface (frontend/https.sh)
+if [ "$no_web" != 1 ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "HTTPS for the web interface"
+    sh tests/https-test.sh /tmp/install.log
+    failures=$((failures + $?))
+fi
+
 # ./install --check (tests/check-and-test.sh): on this whole host, and then
 # with one thing after another broken, and with three messages sent through
 # it; after an upgrade, which keeps what the site had, that it finds no

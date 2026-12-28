@@ -215,9 +215,12 @@ def other_domain_refused():
     return "%s@not-maia.example logged in" % user
 
 
-def web_login():
+def web_login(web_url):
     url = urllib.parse.urlsplit(web_url)
-    conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=60)
+    if url.scheme == "https":
+        conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=60, context=ctx)
+    else:
+        conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=60)
     body = urllib.parse.urlencode({"super": "", "offset": "0", "address": mailbox,
                                    "pwd": password, "submit": "Login"})
     conn.request("POST", url.path.rstrip("/") + "/xlogin.php", body,
@@ -244,7 +247,8 @@ check("POP3: the address, %s, logs in" % mailbox, pop3_full_address)
 check("port 587: the address, %s, logs in" % mailbox, submission_full_address)
 check("IMAP refuses %s@not-maia.example: no domain but %s is dropped" % (user, domain), other_domain_refused)
 if web_url != "-":
-    check("Maia's web interface: %s logs in with the mailbox's password" % mailbox, web_login)
+    check("Maia's web interface: %s logs in with the mailbox's password" % mailbox, lambda: web_login(web_url))
+    check("and over https", lambda: web_login(web_url.replace("http://", "https://")))
 check("port 465 takes no mail for elsewhere without a login", submissions_needs_login)
 check("port 465 refuses a wrong password", submissions_wrong_password)
 check("port 465, logged in as %s: a message to %s is taken" % (user, mailbox), submissions_sends)
