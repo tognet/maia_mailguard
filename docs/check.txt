@@ -108,8 +108,9 @@ to start at boot; and that something keeps ClamAV's signatures up to date.
 
 The mail's way through: that Postfix, maiad, and Postfix where maiad hands
 the mail back, answer on their ports; that maiad was restarted since its
-settings, SpamAssassin's or the rules changed; and whether mail waits in
-Postfix's queue because maiad did not take it.
+settings, SpamAssassin's or the rules changed, and since SpamAssassin itself
+was updated, as it goes on with the one it started with; and whether mail
+waits in Postfix's queue because maiad did not take it.
 
 The virus scanner: clamd is asked as maiad asks it, from maiad's account and
 in its groups, and says how old its signatures are.
