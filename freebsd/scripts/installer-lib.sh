@@ -502,13 +502,39 @@ tmpl_check() {
     _bad=1
   done
   # (docs/README-openbsd.txt)
-  if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx; then
-    warn "OpenBSD's Postfix crashes when it logs in to a PostgreSQL server with a password:"
-    warn "a mail server here cannot look up Maia's domains there, and puts all mail off."
+  if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx && ! postfix_pgsql_ok; then
+    warn "OpenBSD's Postfix package, up to 3.11.8v0, crashes when it logs in to a PostgreSQL server"
+    warn "with a password: a mail server here cannot look up Maia's domains there, and puts all"
+    warn "mail off. A newer package mends it, and this host did not find one."
   fi
   _dbbad=$_bad
   delivery_check || _dbbad=1
   return $_dbbad
+}
+
+# postfix_pgsql_ok: OpenBSD's Postfix package can log in to a PostgreSQL server
+# with a password, as the one that pkg_add installs here is, or the one that is
+# here. It has OpenSSL built in, and up to postfix-3.11.8v0 it gave OpenSSL's
+# functions to PostgreSQL's library too, which uses LibreSSL, and crashed. Its
+# port keeps them to itself from 3.11.8p0 on (the port's own change, with
+# "p0" for it; its maintainer's word, December 2026). Status 1 as well where it
+# cannot be told: no answer from the server that has the packages.
+postfix_pgsql_ok() {
+  _pp=/usr/local/libexec/postfix/proxymap
+  if [ -n "$(pkg_info -e 'postfix-*-pgsql' 2>/dev/null)" ] && [ -f "$_pp" ]; then
+    # (the name of a function that the program gives to the libraries)
+    ! nm -D "$_pp" 2>/dev/null | grep -q ' T EVP_DigestInit_ex$'
+    return
+  fi
+  pkg_info -Q postfix 2>/dev/null | sed -n 's/^postfix-\([0-9][0-9.]*\(p[0-9][0-9]*\)*\)v*[0-9]*-pgsql.*$/\1/p' | awk '
+    function key(v,   a, p) {
+      p = 0
+      if (match(v, /p[0-9]+$/)) { p = substr(v, RSTART + 1) + 1; v = substr(v, 1, RSTART - 1) }
+      split(v, a, ".")
+      return sprintf("%05d%05d%05d%05d", a[1], a[2], a[3], p)
+    }
+    key($0) > newest { newest = key($0) }
+    END { exit !(newest >= key("3.11.8p0")) }'
 }
 
 # db_dsn_set FILE...: the database connection in the working copies of
