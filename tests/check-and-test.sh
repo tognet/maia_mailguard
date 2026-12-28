@@ -287,7 +287,9 @@ asked)
     sleep 1
     for how in "./install" "./install --check"; do
         case "$how" in *check) log=/tmp/asked-check.log; end='What wants a look: |Nothing is wrong with what was checked' ;; *) log=/tmp/asked-install.log; end='nothing was changed' ;; esac
-        ON_TERMINAL_SECONDS=1500 "$python" tests/on-terminal.py "keys:$enter" "sh $how" >"$log" 2>&1
+        # (with room for the longest text: where there is not, whiptail takes no
+        # Enter for an answer before a Tab)
+        ON_TERMINAL_SIZE=40x100 ON_TERMINAL_SECONDS=1500 "$python" tests/on-terminal.py "keys:$enter" "sh $how" >"$log" 2>&1
         status=$?
         # (without the colours, and what moves the cursor)
         tr -d '\r' <"$log" | sed "s/$(printf '\033')\\[[0-9;?]*[A-Za-z]//g" >"$work/asked"
