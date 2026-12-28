@@ -58,7 +58,9 @@ held() {
         return 1
         ;;
     pacman)
-        [ -e "$pacman_lock" ] && ps -e -o pid=,comm= 2>/dev/null | awk '$2 == "pacman" || $2 == "yay" || $2 == "paru" || $2 == "packagekitd" { print $1; f = 1; exit } END { exit !f }'
+        # (whoever holds it has it open: pacman, or what installs with its
+        # library)
+        [ -e "$pacman_lock" ] && find /proc/[0-9]*/fd -lname "$pacman_lock" 2>/dev/null | awk -F/ '{ print $3; f = 1; exit } END { exit !f }'
         ;;
     *) return 1 ;;
     esac
@@ -73,10 +75,10 @@ wait_for_it() {
 }
 # left_lock: pacman's lock is a file that is there, and pacman refuses to work
 # for as long as it is. One that was killed, or that a power cut ended, leaves
-# it behind. Whoever holds it has it open.
+# it behind.
 left_lock() {
-    [ -e "$pacman_lock" ] && ! held >/dev/null || return 0
-    ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q -F -e "-> $pacman_lock" && return 0
+    [ -e "$pacman_lock" ] && [ -d /proc/self/fd ] || return 0
+    if held >/dev/null; then return 0; fi
     echo "$pacman_lock is left of a pacman that no longer runs, an install that was cut off: it is removed"
     rm -f "$pacman_lock"
 }

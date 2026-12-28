@@ -799,7 +799,25 @@ if [ $((ck_scan + role_mx)) -gt 0 ] || { [ $((ck_web + ck_cron)) -gt 0 ] && [ -n
     if [ $((ck_web + ck_cron)) -gt 0 ] && [ -n "$_smtp" ] && [ "$(echo "$_smtp" | sed 's/^localhost /127.0.0.1 /')" != "$(echo "$_back" | sed 's/^localhost /127.0.0.1 /')" ]; then
         ck_greets "The mail server that Maia's own mail goes through" "${_smtp% *}" "${_smtp#* }" "it is set on the web interface's System Configuration page"
     fi
+    # Maia's domains, which Postfix looks up in its database (pf_maia_routing,
+    # installer-lib.sh), asked as Postfix asks. (Without an answer, postmap
+    # tries again and again.)
     if [ "$role_mx" = 1 ]; then
+        : >"$tmp/ck-maps"
+        for _i in $(postconf -x -h mydestination relay_domains transport_maps 2>/dev/null | tr ',' ' ' | tr ' ' '\n' | grep '/maia-[a-z-]*\.cf$' | sort -u); do
+            _st=0
+            timeout 25 "${pf_sbin:+$pf_sbin/}postmap" -q maia-check.invalid "$_i" >"$tmp/ck-map" 2>&1 || _st=$?
+            if [ "$_st" -gt 1 ] || [ -s "$tmp/ck-map" ]; then
+                echo "$_i: $(grep . "$tmp/ck-map" | head -n 1 | sed 's/^postmap: //')" >>"$tmp/ck-maps"
+                break
+            fi
+            echo ok >>"$tmp/ck-maps"
+        done
+        if grep -q -v -x ok "$tmp/ck-maps"; then
+            ck_bad "Postfix cannot look up Maia's domains in its database, and puts mail off: $(grep -v -x ok "$tmp/ck-maps" | sed 's/: $/: no answer/')" "the mail log says why; the login is in that file"
+        elif [ -s "$tmp/ck-maps" ]; then
+            ck_ok "Postfix finds Maia's domains in its database"
+        fi
         ${pf_sbin:+$pf_sbin/}postqueue -p >"$tmp/ck-queue" 2>/dev/null
         _n=$(sed -n 's/^-- .* in \([0-9]*\) Requests*\.*$/\1/p' "$tmp/ck-queue")
         if grep -q -e ':10024' -e "\\[127\\.0\\.0\\.1\\]:${_port:-10024}[^0-9]" "$tmp/ck-queue" 2>/dev/null; then
@@ -832,7 +850,7 @@ ck_takes() {
     for _p in mydestination relay_domains virtual_mailbox_domains virtual_alias_domains; do
         for _i in $(postconf -x -h "$_p" 2>/dev/null | tr ',' ' '); do
             case "$_i" in
-            *:*) if ${pf_sbin:+$pf_sbin/}postmap -q "$1" "$_i" >/dev/null 2>&1; then return 0; fi ;;
+            *:*) if timeout 25 "${pf_sbin:+$pf_sbin/}postmap" -q "$1" "$_i" >/dev/null 2>&1; then return 0; fi ;;
             /*) if grep -q -i -x -F -e "$1" "$_i" 2>/dev/null; then return 0; fi ;;
             *) if [ "$(echo "$_i" | tr '[:upper:]' '[:lower:]')" = "$1" ]; then return 0; fi ;;
             esac
