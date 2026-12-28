@@ -912,6 +912,19 @@ if [ "$ck_web" = 1 ]; then
             ck_note "what PHP needs is not checked: PHP's command line is not installed here"
         fi
     fi
+    # (Debian 13's installer added this repository until December 2026, for
+    # PHP's mcrypt, which Debian 13 has itself. It has PHP's packages too,
+    # with a newer PHP as the one that php-gd and the like stand for.)
+    _sury=/etc/apt/sources.list.d/php.list
+    if [ "$OS" = linux ] && grep -q '^deb \[signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg\] https://packages.sury.org/php/ trixie main$' "$_sury" 2>/dev/null; then
+        case "$(dpkg-query -W -f '${Version}' php-common 2>/dev/null)" in
+        '' | *sury*) ;;
+        *)
+            ck_warn "Maia's installer for Debian 13 once added the packages.sury.org repository. Nothing here needs it, and \"apt upgrade\" takes PHP from it, a newer one than Debian's, in place of what runs now" \
+                "rm $_sury; apt-get update"
+            ;;
+        esac
+    fi
     # (this version's themes: one that an earlier version had can have been
     # left without)
     for _t in "$web_dir"/themes/*/; do
