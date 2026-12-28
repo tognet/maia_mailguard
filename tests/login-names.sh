@@ -3,8 +3,8 @@
 # pages, on MySQL or MariaDB and on PostgreSQL alike: names and addresses typed
 # in capitals, the internal login with the account's name or its primary
 # address, what the page says when an address is another account's, or lacks its
-# domain, and $auth_internal_login. And that an address or a name is not changed
-# on the settings page where the administrator has turned that off.
+# domain, and $auth_internal_login. And that the settings page changes nothing
+# that the administrator has not left to users, and nobody else's account.
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
@@ -244,6 +244,44 @@ for kind in mysql pgsql; do
     is twelve "$(set_login twelve)" "one that is free is taken"
     curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" --data-urlencode "login=Thirteen@Terranova.net" -d authpass=three -d add_email_address=1 "http://127.0.0.1:$port/xsettings.php"
     is 12 "$(db_get "SELECT maia_user_id FROM users WHERE id = 13")" "another account's login, typed as its address, brings its address over"
+
+    # what the system configuration leaves to users, and what not: whether
+    # their mail is checked at all. filter ADDRESS-ID FIELD=VALUE...: sent by
+    # hand; checks: of 12's two addresses, virus, spam, attachments, headers
+    db_do "INSERT INTO policy (id, policy_name, bypass_virus_checks, bypass_spam_checks, bypass_banned_checks, bypass_header_checks, discard_spam) VALUES (912, 'a', 'N', 'N', 'N', 'N', 'N');
+           INSERT INTO policy (id, policy_name, bypass_virus_checks, bypass_spam_checks, bypass_banned_checks, bypass_header_checks, discard_spam) VALUES (913, 'b', 'Y', 'N', 'N', 'Y', 'N');
+           UPDATE users SET policy_id = 912 WHERE id = 12; UPDATE users SET policy_id = 913 WHERE id = 13"
+    filter() {
+        _id=$1; shift
+        for _f; do set -- "$@" -d "$_f"; shift; done
+        curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" -d address_id="$_id" "$@" "http://127.0.0.1:$port/xsettings.php"
+    }
+    checks() { echo $(db_get "SELECT bypass_virus_checks, bypass_spam_checks, bypass_banned_checks, bypass_header_checks, discard_spam FROM policy WHERE id IN (912, 913) ORDER BY id"); }
+    before=$(checks)
+    db_do "UPDATE maia_config SET user_virus_scanning = 'N', user_spam_filtering = 'N', user_banned_files_checking = 'N', user_bad_header_checking = 'N'"
+    case "$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php?addid=12")" in
+    *'name="viruses"'* | *'name="spam"'* | *'name="banned"'* | *'name="headers"'*) fail "$db_kind: the four checks, not left to users: the page has the choice" ;;
+    *'name="virus_destiny"'*) ok "$db_kind: the four checks, not left to users: the page has no choice of them" ;;
+    *) fail "$db_kind: no form with the settings of an address" ;; esac
+    filter 12 viruses=no spam=no banned=no headers=no upone=1
+    is "$before" "$(checks)" "and what is sent all the same turns none of them off"
+    filter 12 spam_destiny=discard upall=1
+    is "$(echo "$before" | sed 's/N$/Y/; s/\(|N\) /|Y /')" "$(checks)" "all addresses at once: what users may choose is set, and each keeps the checks that it had"
+    db_do "UPDATE maia_config SET user_spam_filtering = 'Y'"
+    filter 12 viruses=no spam=no upone=1
+    is "N Y N N" "$(db_get "SELECT bypass_virus_checks, bypass_spam_checks, bypass_banned_checks, bypass_header_checks FROM policy WHERE id = 912" | tr '|' ' ')" "one that is left to users is turned off, and only that one"
+    db_do "UPDATE maia_config SET user_spam_filtering = 'N'; UPDATE maia_users SET user_level = 'S' WHERE id = 12"
+    filter 12 viruses=no spam=yes upone=1
+    is "Y N N N" "$(db_get "SELECT bypass_virus_checks, bypass_spam_checks, bypass_banned_checks, bypass_header_checks FROM policy WHERE id = 912" | tr '|' ' ')" "an administrator has the choice of all"
+    db_do "UPDATE maia_config SET user_virus_scanning = 'Y', user_spam_filtering = 'Y', user_banned_files_checking = 'Y', user_bad_header_checking = 'Y'; UPDATE maia_users SET user_level = 'U' WHERE id = 12"
+
+    # the primary address: of one's own account (12, which has 13's address
+    # now), and of nobody else's (11, which has 16 linked to it)
+    primary() { curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" -d user_id="$1" -d "make_primary_$2=1" "http://127.0.0.1:$port/xsettings.php"; db_get "SELECT primary_email_id FROM maia_users WHERE id = $1"; }
+    : >"$work/php.log"
+    is 11 "$(primary 11 16)" "another account's primary address is not changed"
+    grep -q -F "user_id doesn't match.  Expected 12 but got 11" "$work/php.log" && ok "$db_kind: the log has it" || fail "$db_kind: the log: $(cat "$work/php.log")"
+    is 13 "$(primary 12 13)" "one's own is"
 
     # (of Maia's own files: the system's PEAR modules and Smarty can be older
     # than its PHP)
