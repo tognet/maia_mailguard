@@ -944,6 +944,9 @@ fi
 # Maia 1.0.4 from the FreeBSD package, or what it left in its folders when
 # pkg removed it (pkg_gone)
 from_package=0; pkg_gone=0
+# (files of the site's own in the folders that move, and folders that are not
+# Maia's alone)
+. ./upgrade/own-files.sh
 if [ "$old_package" = 1 ] || [ "$old_layout" = 1 ]; then
     if [ $((has_scanner + has_web + has_scripts)) -gt 0 ]; then
         fail "This host has both Maia 1.0.4 from the package (/usr/local/etc/maia) and"
@@ -2439,5 +2442,7 @@ fi
 check_left
 echo
 echo "To undo the upgrade: sh $backup/rollback.sh"
+# last, so that it is not missed
+own_says
 [ "$answers" = no ] && exit 1
 exit 0

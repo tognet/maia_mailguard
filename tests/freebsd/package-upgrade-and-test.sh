@@ -198,6 +198,13 @@ echo "# this site's own setting" >>/usr/local/etc/maia/maiad.conf
 cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
 cp /usr/local/sbin/maiad /tmp/maiad.before
 echo "changed digest.tpl and maiad.conf"
+# a list of the site's own, which maiad.conf names, and a script of its own
+echo "friend@example.com" >/usr/local/etc/maia/whitelist_sender
+echo 'my $our_list = read_hash("/usr/local/etc/maia/whitelist_sender");' >>/usr/local/etc/maia/maiad.conf
+echo '1;' >>/usr/local/etc/maia/maiad.conf
+cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
+printf '#!/bin/sh\nid -un\n' >/usr/local/share/maia/scripts/my-report.sh
+chmod 755 /usr/local/share/maia/scripts/my-report.sh
 pkg lock -y maia >/dev/null && [ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked, as a site may have it" \
     || fail "the package could not be locked"
 # p5-DBD-Pg, which pkg install will upgrade, and postfix, which the package
@@ -306,6 +313,13 @@ cmp -s freebsd/etc/maiad.rc /usr/local/etc/rc.d/maiad && ok "the rc script is th
 differ=0
 for f in freebsd/maia_scripts/*; do cmp -s "$f" "/usr/local/share/maia-mailguard/scripts/$(basename "$f")" || differ=$((differ + 1)); done
 [ "$differ" = 0 ] && ok "every script is this version's" || fail "$differ scripts are not this version's"
+[ "$(cat "$conf/whitelist_sender" /usr/local/etc/maia/whitelist_sender 2>&1 | sort -u)" = friend@example.com ] \
+    && ok "the list that maiad.conf names is carried over, and its old path leads there" || fail "the list that maiad.conf names is not carried over"
+sed -n '/^\*\*\*/p' /tmp/upgrade.log
+grep -q "YOUR OWN FILES WERE FOUND" /tmp/upgrade.log && grep -q "named in $conf/maiad.conf" /tmp/upgrade.log \
+    && ok "the last words of the upgrade are about the site's own files" || fail "the last words of the upgrade are not about the site's own files"
+try=$(sed -n "s/^\*\*\* *try it: //p" /tmp/upgrade.log | head -n 1)
+[ "$(sh -c "$try" 2>&1)" = vscan ] && ok "the command to try the script with runs it, as maiad's account" || fail "the command to try the script with does not run it as vscan: $try"
 [ ! -e /usr/local/www/maia ] && ok "the unused web interface went with the package" || fail "/usr/local/www/maia is still there"
 [ -f "$backup/files/usr/local/etc/maia/maia.conf.bak" ] && ok "maia.conf.bak is in the backup folder" \
     || fail "maia.conf.bak is not in the backup folder"

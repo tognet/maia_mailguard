@@ -34,6 +34,12 @@ on:
       - 'tests/front-end.sh'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
+      - 'tests/own-files.sh'
+      - 'tests/check-log.sh'
+      - 'upgrade/own-files.sh'
+      - 'upgrade/linux-legacy.sh'
+      - 'upgrade/freebsd-package.sh'
+      - 'upgrade/check.pl'
       - 'upgrade/maia-upgrade.sh'
       - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
@@ -61,6 +67,12 @@ on:
       - 'tests/front-end.sh'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
+      - 'tests/own-files.sh'
+      - 'tests/check-log.sh'
+      - 'upgrade/own-files.sh'
+      - 'upgrade/linux-legacy.sh'
+      - 'upgrade/freebsd-package.sh'
+      - 'upgrade/check.pl'
       - 'upgrade/maia-upgrade.sh'
       - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
@@ -99,6 +111,12 @@ jobs:
       # patience, and an upgrade on a full disk
       - name: Installs that did not finish
         run: sudo sh tests/unfinished.sh
+      # files of the site's own in an earlier Maia's folders, and folders that
+      # are not Maia's alone; and what --check reads out of a busy log
+      - name: The upgrade's care for the site's own files
+        run: sh tests/own-files.sh
+      - name: The check of a busy log
+        run: sh tests/check-log.sh
       # the ports that have to be open, and the firewalls that it knows of,
       # with stand-ins for their commands
       - name: The installer's word on the firewall

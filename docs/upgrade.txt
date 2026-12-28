@@ -572,6 +572,9 @@ Then, besides what an upgrade of 1.05 or later does:
     /usr/local/etc/maia   -> /usr/local/etc/maia-mailguard
     /usr/local/share/maia -> /usr/local/share/maia-mailguard
 
+- Files of your own in those two folders (a list that maiad.conf reads, a
+  script beside Maia's) are carried over, and named at the very end: see
+  "Files of your own" below.
 - What the package left of its web interface is removed (it is in the
   backup folder): an unused one goes, and one in use is replaced by this
   version's, as above.
@@ -612,9 +615,9 @@ for instance:
 
 No two of these installs need be alike, so the upgrade first looks for each
 of these paths: in the service that starts the daemon, in maia.conf's
-$script_dir and $template_dir, and in the usual places. It shows what it
-found, and each path is kept, corrected or left out (-) before anything
-happens. To see what it finds without changing anything:
+$script_dir and $template_dir, and in the usual places. It shows all that it
+found, and asks once whether that is right. After a no, each path is kept,
+corrected or left out (-) by itself. Nothing happens before that. To see what it finds without changing anything:
 
   sh upgrade/maia-upgrade.sh --find
 
@@ -641,6 +644,31 @@ Besides what an upgrade of 1.05 or later does, it then:
   (its pid file says so), and is stopped.
 
 The daemon account and its home stay what the configuration says.
+
+Files of your own
+
+Files in those folders that are not Maia's (a script of yours beside Maia's,
+say) are carried over to the new place, and their old paths lead there. They
+are named before anything changes, and once more at the very end, in a frame:
+with the job that runs each one, and a command to try it with. They were made
+for an earlier Maia, whose database and settings were not the same: run each
+one by hand, and watch what it does. Copies that someone kept of Maia's own
+files (.bak, .orig, .dist and the like) stay in the backup folder.
+
+A folder that is not Maia's alone is not moved at all. The upgrade stops
+before it changes anything, and says why, when the scripts', the templates' or
+the web interface's folder
+
+- is one of the system's (/usr/local/bin, /etc, /var/www/html), or one where
+  programs are looked for (PATH);
+- has none of Maia's files in it;
+- or has more files of others than of Maia's.
+
+As the folder becomes a link to the new one, all else in it would be gone from
+where other programs look for it. Give Maia's files a folder of their own, name
+that in maia.conf and in the crontab, and run the upgrade again: the message
+has the commands. This is so for a folder that the upgrade found by itself,
+one that was typed, and one in installer.tmpl.
 
 Its web interface is from before 1.05: see "A web interface from before
 1.05" above.

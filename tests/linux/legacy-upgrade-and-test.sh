@@ -141,6 +141,12 @@ printf '%s\n' "# this site's own setting" '1;' >>/etc/amavisd.conf
 cp /etc/amavisd.conf /tmp/amavisd.conf.before
 cp /usr/local/sbin/amavisd-maia /tmp/maiad.before
 echo "changed digest.tpl and amavisd.conf"
+# a script of the site's own beside Maia's, which a job runs, and a file
+# beside the templates (upgrade/own-files.sh)
+printf '#!/bin/sh\necho "$(id -un) ran it" >>/tmp/my-report.ran\n' >/var/amavisd/maia/scripts/my-report.sh
+chmod 755 /var/amavisd/maia/scripts/my-report.sh
+echo '15 4 * * * amavis /var/amavisd/maia/scripts/my-report.sh' >/etc/cron.d/my-report
+echo logo >/var/amavisd/maia/templates/logo.png
 
 note "what this version needs, removed"
 apt-get remove -y libtext-csv-perl >/dev/null 2>&1
@@ -174,6 +180,24 @@ fi
 grep -e 'error:' /tmp/no-upgrade.log
 [ "$(backups)" = 0 ] && cmp -s /usr/local/sbin/amavisd-maia /tmp/maiad.before && ok "nothing was changed" \
     || fail "something was changed"
+
+note "a scripts' folder that is not Maia's alone: the upgrade stops, and changes nothing"
+mkdir -p /opt/tools
+cp -p /var/amavisd/maia/scripts/*.pl /opt/tools/
+for i in $(seq 1 30); do echo "tool $i" >"/opt/tools/tool-$i"; done
+{
+    echo UPGRADE
+    echo UPGRADE_DB
+    sed 's/^\([a-z_]*\)=/LEGACY_\1=/' /tmp/expected.txt | awk -F= '{ printf "%s=%s\n", toupper($1), $2 }' | sed 's|^LEGACY_SCRIPTS=.*|LEGACY_SCRIPTS=/opt/tools|'
+} >installer.tmpl
+MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/shared.log 2>&1
+status=$?
+sed -n '/^\*\*\*/p' /tmp/shared.log
+[ "$status" != 0 ] && grep -q 'THE UPGRADE STOPPED ITSELF: /opt/tools is not Maia' /tmp/shared.log && grep -q 'It has 30 files that are not' /tmp/shared.log \
+    && ok "it stops, and says why" || { fail "it does not stop at a shared folder (status $status)"; tail -n 20 /tmp/shared.log; }
+[ "$(backups)" = 0 ] && [ ! -L /opt/tools ] && [ -f /opt/tools/tool-30 ] && cmp -s /usr/local/sbin/amavisd-maia /tmp/maiad.before \
+    && ok "nothing was changed" || fail "something was changed"
+rm -rf /opt/tools
 
 note "the upgrade"
 {
@@ -234,6 +258,19 @@ done
 differ=0
 for f in linux/maia_scripts/*; do cmp -s "$f" "/var/lib/maia/scripts/$(basename "$f")" || differ=$((differ + 1)); done
 [ "$differ" = 0 ] && ok "every script is this version's" || fail "$differ scripts are not this version's"
+[ "$(cat /var/lib/maia/templates/logo.png 2>&1)" = logo ] && [ -x /var/lib/maia/scripts/my-report.sh ] \
+    && ok "the site's own script, and its file beside the templates, are carried over" || fail "the site's own files are not carried over"
+sed -n '/^\*\*\*/p' /tmp/upgrade.log
+awk '/^\*\*\*  YOUR OWN FILES WERE FOUND/ { on = 1 } on' /tmp/upgrade.log >/tmp/own-words
+grep -q 'run by /etc/cron.d/my-report' /tmp/own-words && ! sed '1,/^\*\*\*\*\*\*/d' /tmp/own-words | grep -q . \
+    && ok "the last words of the upgrade are about them, with the job that runs the script" || fail "the last words of the upgrade are not about the site's own files"
+try=$(sed -n "s/^\*\*\* *try it: //p" /tmp/own-words | head -n 1)
+rm -f /tmp/my-report.ran
+echo "\$ $try"; sh -c "$try"
+[ "$(cat /tmp/my-report.ran 2>&1)" = "amavis ran it" ] && ok "the command to try the script with runs it, as maiad's account" || fail "the command to try the script with does not run it: $(cat /tmp/my-report.ran 2>&1)"
+rm -f /tmp/my-report.ran; su -s /bin/sh amavis -c /var/amavisd/maia/scripts/my-report.sh
+[ -s /tmp/my-report.ran ] && ok "and so does the job's own path" || fail "the job's own path does not lead to it"
+rm -f /tmp/my-report.ran
 cmp -s linux/extras/maiad.service /etc/systemd/system/maiad.service && ok "maiad.service is this version's" || fail "no maiad.service"
 dropin=/etc/systemd/system/maiad.service.d/from-earlier-maia.conf
 grep -q 'chown -R amavis:amavis /var/run/maia' "$dropin" 2>/dev/null && grep -q 'PIDFile=/var/amavisd/var/amavisd.pid' "$dropin" \
@@ -301,6 +338,8 @@ sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh
 cmp -s /tmp/config.php.before /var/www/html/maia/config.php && cmp -s /tmp/login.php.before /var/www/html/maia/login.php \
     && [ -f /var/www/html/maia/site-logo.png ] \
     && ok "the web interface from before 1.05 is in /var/www/html/maia again" || fail "the web interface is not back in /var/www/html/maia"
+[ -x /var/amavisd/maia/scripts/my-report.sh ] && [ ! -L /var/amavisd/maia/scripts ] && [ -f /var/amavisd/maia/templates/logo.png ] \
+    && ok "so are the site's own files" || fail "the site's own files are not where they were"
 [ ! -e /etc/maia ] && [ ! -e /usr/local/sbin/maiad ] && ok "/etc/maia and /usr/local/sbin/maiad are gone" \
     || fail "/etc/maia or /usr/local/sbin/maiad is still there"
 for _ in $(seq 1 90); do systemctl -q is-active amavisd.service && break; sleep 1; done
