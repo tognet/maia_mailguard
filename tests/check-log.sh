@@ -52,6 +52,39 @@ done
 [ -n "${bad:-}" ] || ok "maiad's words for trouble are known, of the message, its scanners and its database"
 : >"$work/maillog"; perl upgrade/check.pl log "$work/maillog" >"$work/out"
 says '^note maiad logged nothing in the last day' "a log with nothing of maiad's"
+# maiad's own log, with the program's path, on standard input (as containers
+# have it: the owners' files and the journal are not looked at then)
+log 500 3; sed 's| maiad\[| /usr/local/sbin/maiad[|' "$work/maillog" >"$work/own"
+perl upgrade/check.pl log - <"$work/own" >"$work/out"
+says '^warn maiad logged trouble in the last day, 3 times, .*(in the log that was given)' "standard input, and lines with the program's path"
+perl upgrade/check.pl log "$work/own" >"$work/out"
+says "^warn maiad logged trouble in the last day, 3 times, .*(in $work/own)" "a file with such lines"
+sed 's/^.\{15\} //' "$work/own" | grep -v 'the day before' | perl upgrade/check.pl log - >"$work/out"
+says '^warn maiad logged trouble in the last day, 3 times (in ' "lines without a time count"
+perl upgrade/check.pl log - </dev/null >"$work/out"
+says '^note maiad logged nothing in the last day that is found here (looked in the log that was given)' "nothing on standard input"
+# a time with a zone, whatever this machine's is
+for z in UTC America/New_York Asia/Tokyo; do
+    { perl -MPOSIX -e 'print strftime("%Y-%m-%dT%H:%M:%S.123456Z", gmtime(time - 3700)), " mx /usr/local/sbin/maiad[7]: (00007-02) (!!)TROUBLE in check_mail: FAILED\n";
+          print strftime("%Y-%m-%dT%H:%M:%S+09:00", gmtime(time - 7300 + 32400)), " mx maiad[7]: (00007-02) (!!)TROUBLE in check_mail: FAILED\n";
+          print strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(time - 90000)), " mx maiad[7]: (00007-02) (!!)TROUBLE of the day before\n"'; } \
+        | sort -r | TZ=$z perl upgrade/check.pl log - >"$work/out"
+    grep -q '^warn maiad logged trouble in the last day, 2 times' "$work/out" || { fail "times with a zone, on a machine in $z: $(cat "$work/out")"; zone=1; }
+done
+[ -n "${zone:-}" ] || ok "times with a zone are right wherever the machine is"
+# the three messages, to a mail server of another name than 127.0.0.1
+perl upgrade/check.pl mail you@example.com localhost:1 1 '' >"$work/out"
+says '^bad nothing takes mail at localhost:1: ' "a mail server elsewhere that does not answer is named"
+python=$(command -v python3)
+if [ -n "$python" ]; then
+    mkdir "$work/sink"; "$python" tests/smtp-sink.py 2526 "$work/sink" >/dev/null 2>&1 &
+    sink=$!
+    n=0; until perl upgrade/check.pl greet 127.0.0.1 2526 2 '^220' >/dev/null 2>&1 || [ "$n" -ge 20 ]; do sleep 1; n=$((n + 1)); done
+    perl upgrade/check.pl mail you@example.com localhost:2526 1 '' >"$work/out"
+    kill "$sink"
+    is=$(ls "$work/sink" | wc -l | tr -d ' ')
+    [ "$is" = 3 ] && ok "one that answers gets all three" || fail "the mail server got $is messages, not 3: $(cat "$work/out")"
+fi
 # a busy server's: with 150 MB of memory at most
 log 300000 5
 if ( ulimit -v 150000 2>/dev/null || ulimit -d 150000 2>/dev/null; perl upgrade/check.pl log "$work/maillog" ) >"$work/out" 2>&1; then
