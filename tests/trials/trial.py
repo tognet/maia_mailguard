@@ -521,6 +521,17 @@ def c_php():
         apachectl -t; for p in php8.4-mcrypt php8.6-mcrypt php-common php-gd php-phpseclib3 php-constant-time php-random-compat php8.4-common; do apt-cache policy $p; done; apt-cache show php8.4-mcrypt php-phpseclib3 | grep -e ^Version -e ^Depends; apt-get -s upgrade | grep -e Inst -e upgraded""")[1])
     show("the installer's log of PHP", sh("grep -n -i -A14 -e 'NEW packages' -e 'be upgraded' install.log | grep -i -e php -e NEW -e upgraded")[1])
 
+def c_pfcert():
+    """the certificate of the RHEL family's Postfix, after it was removed and installed again"""
+    open("/tmp/l.sh", "w").write(r"""
+two() { ls -l /etc/pki/tls/certs/postfix.pem* /etc/pki/tls/private/postfix.key*; openssl x509 -noout -pubkey -in /etc/pki/tls/certs/postfix.pem | md5sum; openssl pkey -pubout -in /etc/pki/tls/private/postfix.key | md5sum; rpm -V postfix; }
+set -x
+dnf -y -q install postfix openssl; two
+rpm -q --scripts postfix | grep -n -i -B2 -A6 ssl; rpm -q --qf '[%{FILEFLAGS:fflags} %{FILENAMES}\n]' postfix | grep pki
+rpm -e --nodeps postfix; ls -l /etc/pki/tls/certs /etc/pki/tls/private; dnf -y install postfix | tail -n 20; two
+""")
+    show("Postfix's certificate", sh("sh /tmp/l.sh")[1])
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -592,7 +603,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert}
 start = time.time()
 try:
     CHAINS[chain]()
