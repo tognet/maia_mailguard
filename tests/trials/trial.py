@@ -738,6 +738,9 @@ for u in sha2 native; do for tls in "" "tls_verify_cert = yes"; do
 done; done
 grep -e signal -e warning /var/log/maillog | sort | uniq -c | tail -n 12
 """)
+    ask = "sh -c '. ./openbsd/scripts/installer-lib.sh; postfix_pgsql_ok; echo is it mended: $?'"
+    show("which Postfix packages there are, and what the installer makes of it", sh("pkg_info -Q postfix; " + ask)[1])
+    sh("pkg_add -I postfix--pgsql%stable"); show("the same with it installed", sh("pkg_info -e 'postfix-*-pgsql'; nm -D /usr/local/libexec/postfix/proxymap | grep -c ' T EVP_DigestInit_ex$'; " + ask)[1]); sh("pkg_delete postfix")
     st, o = sh("sh /tmp/l.sh"); show("Postfix and a MySQL 8 server", o)
     res("139" not in o and "signal 11" not in o, "no lookup crashes")
 
