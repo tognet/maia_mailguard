@@ -3,7 +3,8 @@
 # pages, on MySQL or MariaDB and on PostgreSQL alike: names and addresses typed
 # in capitals, the internal login with the account's name or its primary
 # address, what the page says when an address is another account's, or lacks its
-# domain, and $auth_internal_login.
+# domain, and $auth_internal_login. And that an address or a name is not changed
+# on the settings page where the administrator has turned that off.
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
@@ -212,12 +213,33 @@ for kind in mysql pgsql; do
     login username short two >/dev/null
     page=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php")
     ufid=$(printf '%s' "$page" | sed -n 's/.*name="ufid" value="\([^"]*\)".*/\1/p' | head -n 1)
-    db_do "UPDATE maia_config SET enable_username_changes = 'Y', enable_address_linking = 'Y'"
     set_login() {
-        curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" -d user_id=12 --data-urlencode "new_login_name=$1" -d new_password=two -d confirm_new_password=two \
+        curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" -d user_id=12 --data-urlencode "new_login_name=$1" -d new_password="${2:-two}" -d confirm_new_password="${2:-two}" \
             -d change_login_info=1 "http://127.0.0.1:$port/xsettings.php"
         db_get "SELECT user_name FROM maia_users WHERE id = 12"
     }
+    said() { curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php" | sed 's/<[^>]*>/ /g' | grep -F -c -e "$1"; }
+    # both turned off in the system configuration: the page does not have the
+    # forms, and what is sent all the same changes nothing
+    db_do "UPDATE maia_config SET enable_username_changes = 'N', enable_address_linking = 'N'"
+    page=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php")
+    case "$page" in *'name="add_email_address"'* | *'type="text" name="new_login_name"'*) fail "$db_kind: linking addresses and changing names turned off: the page has the forms" ;;
+    *) ok "$db_kind: linking addresses and changing names turned off: the page has no form for them" ;; esac
+    : >"$work/php.log"
+    curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" --data-urlencode "login=thirteen@terranova.net" -d authpass=three -d add_email_address=1 "http://127.0.0.1:$port/xsettings.php"
+    is "13 1" "$(db_get "SELECT maia_user_id FROM users WHERE id = 13") $(said "Linking addresses is turned off here. Please ask your administrator to link an address to your account.")" \
+        "an address that is sent all the same is not linked, and the page says so"
+    grep -q -F "account 'short' (id 12) asked to link an address: refused" "$work/php.log" && ok "$db_kind: the log has it" || fail "$db_kind: the log: $(cat "$work/php.log")"
+    is "short 1" "$(set_login sneaky new-two) $(said "Your password has been changed.")" "a name that is sent all the same is not taken: the form is for the password"
+    is "in 12" "$(login username short new-two)" "which is the new one"
+    db_do "UPDATE maia_users SET user_level = 'S' WHERE id = 12"
+    ufid=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php" | sed -n 's/.*name="ufid" value="\([^"]*\)".*/\1/p' | head -n 1)
+    is renamed "$(set_login renamed)" "the superadministrator's form has the name, and takes it"
+    db_do "UPDATE maia_users SET user_level = 'U', user_name = 'short' WHERE id = 12"
+    login username short two >/dev/null
+    ufid=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php" | sed -n 's/.*name="ufid" value="\([^"]*\)".*/\1/p' | head -n 1)
+    # and turned on
+    db_do "UPDATE maia_config SET enable_username_changes = 'Y', enable_address_linking = 'Y'"
     is short "$(set_login FOURTEEN)" "another account's name is not free, in capitals either"
     is twelve "$(set_login twelve)" "one that is free is taken"
     curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" --data-urlencode "login=Thirteen@Terranova.net" -d authpass=three -d add_email_address=1 "http://127.0.0.1:$port/xsettings.php"
