@@ -254,7 +254,7 @@ if [ "$_has_mx" = 1 ]; then
 maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
 if [ "$db_local" = 1 ] || [ -n "$db_kept" ]; then _delivery=local; else _delivery=server; fi
 while :; do
-    delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered? Mailboxes on this host are read with IMAP or POP3, and send through port 587." "$_delivery" \
+    delivery=$(ui_menu "Where filtered mail goes" "Where does mail for $maildomain go once it is filtered? Mailboxes on this host are read with IMAP or POP3, and send through port 587 or 465." "$_delivery" \
         local "To mailboxes on this host, for its system accounts" \
         server "On to another mail server, which has the mailboxes" \
         none "Leave that to me: Postfix's routing stays as it is") || leave

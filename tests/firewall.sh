@@ -64,7 +64,7 @@ host() {
     rm -rf "${work:?}/bin" "${work:?}/state"; mkdir "$work/bin" "$work/state"
     for c in uname systemctl "$@"; do cp "$work/$c" "$work/bin/"; done
     # the system's own commands, without its firewalls'
-    for c in grep sed awk cut tr sort cat rm mktemp head tail wc printf; do
+    for c in grep sed awk cut tr sort cat rm mktemp head tail wc printf fold; do
         printf '#!/bin/sh\nPATH=$REAL_PATH; export PATH\nexec %s "$@"\n' "$c" >"$work/bin/$c"
     done
     chmod 755 "$work"/bin/*
@@ -89,17 +89,17 @@ host FreeBSD pfctl; echo "Status: Enabled for 3 days" >"$FW/pf"; is "$(run fw_wh
 echo "Status: Disabled" >"$FW/pf";                is "$(run fw_what)" none "pf, off"
 
 # ---------------------------------------------------- which ports, by parts
-is "$(fw_ports 1 1 0 | fw_list 1 " ")" "25 80" "the ports of mail and the web interface"
-is "$(fw_ports 1 0 1 | fw_list 1 " ")" "25 587 143 993 110 995" "those of a host with mailboxes"
+is "$(fw_ports 1 1 0 | fw_list 1 " ")" "25 80 443" "the ports of mail and the web interface"
+is "$(fw_ports 1 0 1 | fw_list 1 " ")" "25 587 465 143 993 110 995" "those of a host with mailboxes"
 is "$(fw_ports 0 0 0)" "" "none, for a host with the maintenance jobs alone"
 
 # ---------------------------------------------------- firewalld, running
 host Linux firewall-cmd firewall-offline-cmd; : >"$FW/running"; : >"$FW/boot-http"; : >"$FW/now-http"
 parts "database mx scan web cron" local
 run firewall_summary >"$work/out" 2>&1
-says "lets in what Maia needs: ports 25, 80, 587, 143, 993, 110, 995" "firewalld runs: the ports are opened, and said"
+says "lets in what Maia needs: ports 25, 80, 443, 587, 465, 143, 993, 110, 995" "firewalld runs: the ports are opened, and said"
 says_not "OPEN THESE PORTS" "and are not left to the administrator"
-is "$(cd "$FW" && ls | grep -c -e '^now-' -e '^boot-')" 14 "each now, and from the next boot on"
+is "$(cd "$FW" && ls | grep -c -e '^now-' -e '^boot-')" 18 "each now, and from the next boot on"
 host Linux firewall-cmd firewall-offline-cmd; : >"$FW/running"; : >"$FW/broken"
 run firewall_summary >"$work/out" 2>&1
 says "OPEN THESE PORTS YOURSELF" "firewalld runs, and refuses: said, where it cannot be missed"
@@ -114,15 +114,17 @@ says " 25/tcp   mail from other mail servers" "port 25 is named"
 says " 80/tcp   the web interface" "and port 80"
 says_not "587/tcp" "and not those of mailboxes, which this host has none of"
 says "turned none on: a mistake there can lock you out of the host" "and why the installer does not do it"
-says "firewall-offline-cmd --add-service=smtp --add-service=http" "with the command for a firewalld that is off"
+sed 's/^\*\*\* *//' "$work/out" | tr -d '\n' | sed 's/ \\/ /g' >"$work/out1"; grep -q -F -e "firewall-offline-cmd --add-service=smtp --add-service=http --add-service=https" "$work/out1" \
+    && t_ok "with the command for a firewalld that is off, all of it" || t_fail "the command for a firewalld that is off is not whole: $(cat "$work/out1")"
+says "firewall-offline-cmd --add-service=smtp" "with the command for a firewalld that is off"
 says "see that it lets your SSH in" "and a word on SSH"
 is "$(cd "$FW" && ls)" "" "and nothing of firewalld's was changed"
 : >"$FW/enabled"
 run firewall_summary >"$work/out" 2>&1
 says "STARTS WITH THE NEXT BOOT" "firewalld that starts with the next boot: said"
-: >"$FW/boot-smtp"; : >"$FW/boot-80-tcp"
+: >"$FW/boot-smtp"; : >"$FW/boot-80-tcp"; : >"$FW/boot-https"
 run firewall_summary >"$work/out" 2>&1
-says "firewalld on this host lets in what Maia needs: ports 25, 80" "and nothing is left to do where it lets them in then"
+says "firewalld on this host lets in what Maia needs: ports 25, 80, 443" "and nothing is left to do where it lets them in then"
 rm -f "$FW"/boot-*; echo ACCEPT >"$FW/target"
 run firewall_summary >"$work/out" 2>&1
 says "firewalld on this host lets in what Maia needs" "nor in a zone that accepts everything"
@@ -147,14 +149,14 @@ says "ufw allow 25/tcp" "the command for ufw"
 says_not "ufw allow 80/tcp" "for what it does not let in alone"
 sed 's/^25.*/Postfix                    ALLOW       Anywhere/' "$FW/ufw" >"$FW/n" && mv "$FW/n" "$FW/ufw"
 run firewall_summary >"$work/out" 2>&1
-says "ufw on this host lets in what Maia needs: ports 25, 80" "nothing is left to do once ufw lets both in"
+says "ufw on this host lets in what Maia needs: ports 25, 80, 443" "nothing is left to do once ufw lets both in"
 sed 's/^Postfix.*/25,587\/tcp                 LIMIT       Anywhere/' "$FW/ufw" >"$FW/n" && mv "$FW/n" "$FW/ufw"
 run fw_lets ufw 587 smtp-submission && t_ok "a rule for more than one port" || t_fail "a rule for more than one port is not read"
 
 # ---------------------------------------------------------------------- pf
 host FreeBSD pfctl; echo "Status: Enabled for 3 days" >"$FW/pf"
 run firewall_summary >"$work/out" 2>&1
-says "pass in proto tcp to port { 25 80 }" "the line for pf"
+says "pass in proto tcp to port { 25 80 443 }" "the line for pf"
 
 # ------------------------------------------- a host that needs none of them
 host Linux; parts "database cron" none

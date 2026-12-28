@@ -1410,7 +1410,7 @@ maia_routing_summary() {
   local)
     echo "Mail for $(mail_domain) is filtered here and delivered to mailboxes on this host:"
     echo "each system account's ~/Maildir. Mail programs read it over IMAP (ports 143"
-    echo "and 993) or POP3 (110 and 995), and send mail through port 587, logged in"
+    echo "and 993) or POP3 (110 and 995), and send it through port 587 or 465, logged in"
     echo "with the account's name and password. Port 25 takes mail from other servers."
     echo
     mailboxes_summary
@@ -1620,7 +1620,7 @@ dovecot_setup() {
     echo "# Written by Maia's installer (dovecot_setup, installer-lib.sh): IMAP"
     echo "# and POP3 for this host's system accounts, their mail in ~/Maildir,"
     echo "# where Postfix delivers it, and the login service for Postfix's"
-    echo "# submission port (587). The certificate and key are those of"
+    echo "# submission ports (587, 465). The certificate and key are those of"
     echo "# Postfix: put the host's own at those paths, or change the paths."
     case "$_ver" in
     2.3|2.2) ;;
@@ -1653,7 +1653,7 @@ dovecot_setup() {
         ;;
       *)
         # FreeBSD and NetBSD have no PAM service named dovecot: imap's,
-        # for every login (IMAP, POP3, and Postfix's on port 587)
+        # for every login (IMAP, POP3, and Postfix's)
         echo "passdb {"
         echo "  driver = pam"
         echo "  args = imap"
@@ -1761,14 +1761,14 @@ dovecot_start() {
 
 # pf_mailboxes POSTCONF MASTERCF: Postfix delivers the local domains' mail
 # to ~/Maildir, offers TLS with tls_cert and tls_key on port 25, and takes
-# mail from mail programs on port 587 (submission): TLS first, then a login
-# (checked by Dovecot), with no mail taken without one. The submission
-# service is added to master.cf once, between "begin maia submission" and
-# "end maia submission".
+# mail from mail programs on port 587 (submission) and port 465 (TLS from the
+# start, which many of them try first): TLS, then a login (checked by Dovecot),
+# with no mail taken without one. Both services are added to master.cf once,
+# between "begin maia submission" and "end maia submission".
 # ------------------------------------------- a mail setup this host has already
 #
 # Mailboxes on this host (DELIVERY=local) set up Postfix's delivery, its TLS
-# certificate and port 587, and Dovecot. A host may have its own setup of
+# certificate and ports 587 and 465, and Dovecot. A host may have its own setup of
 # these already: the installer asks before it changes them, and keeps them
 # unless it is told otherwise (MAIL_SETUP in installer.tmpl: keep, the
 # default, or replace, which moves them aside and sets up Maia's).
@@ -1832,21 +1832,22 @@ pf_own_delivery() {
   done
   return 0
 }
-# pf_own_submission MASTERCF: whether master.cf has a submission service
-# (port 587) of its own, outside Maia's
+# pf_own_submission MASTERCF [587]: whether master.cf has a submission service
+# (port 587 or 465; or port 587) of its own, outside Maia's
 pf_own_submission() {
   [ -f "$1" ] || return 1
   awk '/^# begin maia submission/ { m = 1 }
        /^# end maia submission/ { m = 0; next }
        !m && $1 !~ /^#/ && $2 == "inet" && $1 ~ /(^|:)(submission|587)$/ { f = 1 }
-       END { exit !f }' "$1"
+       !m && $1 !~ /^#/ && $2 == "inet" && $1 ~ /(^|:)(submissions|smtps|urd|465)$/ && only != 587 { f = 1 }
+       END { exit !f }' only="${2:-}" "$1"
 }
 # pf_comment_submission MASTERCF: the host's own submission service in
 # master.cf commented out, with its -o lines
 pf_comment_submission() {
   awk '/^# begin maia submission/ { m = 1 }
        /^# end maia submission/ { m = 0; print; next }
-       !m && $1 !~ /^#/ && $2 == "inet" && $1 ~ /(^|:)(submission|587)$/ { c = 1; print "#" $0; next }
+       !m && $1 !~ /^#/ && $2 == "inet" && $1 ~ /(^|:)(submission|587|submissions|smtps|urd|465)$/ { c = 1; print "#" $0; next }
        c && /^[ \t]/ { print "#" $0; next }
        { c = 0; print }' "$1" >"$1.maia-new" && cat "$1.maia-new" >"$1" && rm -f "$1.maia-new"
 }
@@ -1866,7 +1867,7 @@ mail_setup_found() {
   esac
   pf_own_delivery "$1" | sed "s/^/Postfix's delivery to the accounts: /"
   _mcf="$($1 -h config_directory 2>/dev/null)/master.cf"
-  pf_own_submission "$_mcf" && echo "a submission service (port 587) in $_mcf"
+  pf_own_submission "$_mcf" && echo "a submission service (port 587 or 465) in $_mcf"
   return 0
 }
 # mail_setup_replace: whether the host's own mail setup is moved aside for
@@ -1890,14 +1891,48 @@ pf_mailboxes() {
     $_pc -e "smtpd_tls_key_file = $(tls_key)"
     $_pc -e "smtpd_tls_security_level = may"
   fi
-  if [ "${pf_keep_submission:-0}" != 1 ] && ! grep -q '^# begin maia submission' "$_mcf"; then
+  # port 587, and port 465 with TLS from the start. Of a host that has some of
+  # its own, which it keeps: neither where it has port 587; else what it has
+  # not
+  _do587=1; _do465=1
+  if [ "${pf_keep_submission:-0}" = 1 ]; then
+    _do465=0
+    pf_own_submission "$_mcf" 587 && _do587=0
+  fi
+  # (and what Maia's own block, of an earlier install, has already)
+  _in587=$_do587; _in465=$_do465
+  awk '/^# begin maia submission/ { m = 1 } m && $1 == "submission" { f = 1 } END { exit !f }' "$_mcf" && _in587=0
+  awk '/^# begin maia submission/ { m = 1 } m && $1 == "465" { f = 1 } END { exit !f }' "$_mcf" && _in465=0
+  if [ "$_in587$_in465" != 00 ]; then
     cp -p "$_mcf" "$_mcf-save-$$"
-    cat >>"$_mcf" <<'SUBMISSION'
-#
-# begin maia submission
-#
-submission inet n       -       n       -       -       smtpd
-    -o syslog_name=postfix/submission
+    {
+      echo "#"
+      echo "# begin maia submission"
+      echo "#"
+      [ "$_in587" = 0 ] || pf_submission_service submission submission
+      [ "$_in465" = 0 ] || pf_submission_service 465 submissions
+      echo "#"
+      echo "# end maia submission"
+      echo "#"
+    } >>"$_mcf"
+  fi
+  if [ "${pf_keep_delivery:-0}" != 1 ]; then
+    ok "Postfix delivers to ~/Maildir"
+  fi
+  if [ "$_do587$_do465" = 11 ]; then
+    ok "Postfix takes mail from mail programs on ports 587 and 465, with a login"
+  elif [ "$_do587" = 1 ]; then
+    ok "Postfix takes mail from mail programs on port 587, with a login"
+  fi
+}
+# pf_submission_service NAME LOG: a service of master.cf for mail programs, on
+# the port NAME, called postfix/LOG in the mail log. 465 has TLS from the
+# start, 587 (submission) after STARTTLS.
+pf_submission_service() {
+  printf '%-10s inet n       -       n       -       -       smtpd\n' "$1"
+  echo "    -o syslog_name=postfix/$2"
+  [ "$1" != 465 ] || echo "    -o smtpd_tls_wrappermode=yes"
+  cat <<'SERVICE'
     -o smtpd_tls_security_level=encrypt
     -o smtpd_sasl_auth_enable=yes
     -o smtpd_sasl_type=dovecot
@@ -1905,17 +1940,7 @@ submission inet n       -       n       -       -       smtpd
     -o smtpd_tls_auth_only=yes
     -o smtpd_client_restrictions=permit_sasl_authenticated,reject
     -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
-#
-# end maia submission
-#
-SUBMISSION
-  fi
-  if [ "${pf_keep_delivery:-0}" != 1 ]; then
-    ok "Postfix delivers to ~/Maildir"
-  fi
-  if [ "${pf_keep_submission:-0}" != 1 ]; then
-    ok "Postfix takes mail from mail programs on port 587, with a login"
-  fi
+SERVICE
 }
 
 # maia_auth_imap FILE: the web interface's logins (config.php, FILE) checked
@@ -1982,12 +2007,12 @@ mailboxes_setup() {
   pf_mailboxes "$1" "$_mcf" || return 1
   if [ $_keep_dc = 1 ]; then
     ok "Dovecot's own configuration is kept as it is: $_own_dc"
-    # port 587 checks its logins with Dovecot, by a socket in Postfix's
+    # ports 587 and 465 check their logins with Dovecot, by a socket in Postfix's
     # queue folder
     _qa="$($1 -h queue_directory)/private/auth"
     if ! doveconf -n 2>/dev/null | grep -q "unix_listener $_qa "; then
-      warn "Dovecot's configuration has no login service for Postfix, which port 587"
-      warn "checks logins with: to have one, add this to $_own_dc, and restart Dovecot:"
+      warn "Dovecot's configuration has no login service for Postfix, which ports 587 and"
+      warn "465 check logins with: to have one, add this to $_own_dc, and restart Dovecot:"
       echo "  service auth {"
       echo "    unix_listener $_qa {"
       echo "      mode = 0660"

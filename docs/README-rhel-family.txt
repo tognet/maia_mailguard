@@ -156,9 +156,9 @@ The firewall
 ------------
 
 Where firewalld runs already, the installer lets in what Maia needs, now and
-from the next boot on: the services smtp and http, and with mailboxes on
-this host (DELIVERY=local) smtp-submission, imap, imaps, pop3 and pop3s.
-It closes nothing.
+from the next boot on: the services smtp, http and https, and with mailboxes
+on this host (DELIVERY=local) smtp-submission, smtps, imap, imaps, pop3 and
+pop3s. It closes nothing.
 
 Where firewalld does not run, the installer neither installs nor starts it,
 out of caution: it would close every port that it has no rule for, SSH's too
@@ -168,12 +168,14 @@ firewalld, for when you turn it on:
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
+  443/tcp   the same with HTTPS, once you have set that up
   587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
-group) has to let them in too. HTTPS is not opened, and not set up: that is
-yours to add. ./install --check looks at firewalld, later on (check.txt).
+group) has to let them in too. HTTPS is not set up: that is yours to add.
+./install --check looks at firewalld, later on (check.txt).
 
 
 SpamAssassin
@@ -214,7 +216,7 @@ All are enabled at boot.
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
-  and sets up Postfix's port 587 for mail programs, with a TLS certificate
+  and sets up Postfix's ports 587 and 465 for mail programs, with a TLS certificate
   signed by itself in /etc/maia/tls, for you to replace with a real one.
   See mail-routing.txt.
 - clamd: the installer replaces /etc/clamd.d/scan.conf with its own

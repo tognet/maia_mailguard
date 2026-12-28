@@ -201,7 +201,9 @@ to be open, for you to open, and with the line for /etc/npf.conf where npf is on
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
+  443/tcp   the same with HTTPS, once you have set that up
   587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
@@ -267,7 +269,7 @@ After a pkgsrc upgrade of one of those packages, compare its script in
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot, whose rc.d script
   the installer puts in /etc/rc.d) for IMAP and POP3, and sets up
-  Postfix's port 587 for mail programs, with a TLS certificate signed by
+  Postfix's ports 587 and 465 for mail programs, with a TLS certificate signed by
   itself in /etc/maia/tls, for you to replace with a real one. See
   mail-routing.txt.
 
@@ -377,7 +379,7 @@ ROOTPASS, if MariaDB's root account has a password, gives it.
 
 DELIVERY says where filtered mail goes: local, to mailboxes on this host,
 its system accounts, with Dovecot for IMAP and POP3 and Postfix's port
-587; server, on to another mail server that has the mailboxes, NEXTHOP
+587 and 465; server, on to another mail server that has the mailboxes, NEXTHOP
 (its name or address, with :PORT when it is not 25); or none, Postfix's
 routing left as it is, for you to set (also when the line is left out).
 With DELIVERY=local or server, Postfix reads the domains it takes mail

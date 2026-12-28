@@ -113,7 +113,9 @@ to be open, for you to open, and with the line for /etc/pf.conf where pf is on:
 
   25/tcp    mail from other mail servers
   80/tcp    the web interface
+  443/tcp   the same with HTTPS, once you have set that up
   587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
   143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
 
 A firewall in front of the host (a router's, a cloud provider's security
@@ -160,7 +162,7 @@ They start at boot: rcctl enable has been run for each.
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
-  and sets up Postfix's port 587 for mail programs, with a TLS certificate
+  and sets up Postfix's ports 587 and 465 for mail programs, with a TLS certificate
   signed by itself in /etc/maia/tls, for you to replace with a real one.
   See mail-routing.txt.
 - clamd listens on /var/db/clamav/clamd.sock, set in /etc/clamd.conf, in
@@ -276,7 +278,7 @@ ROOTPASS, if MariaDB's root account has a password, gives it.
 
 DELIVERY says where filtered mail goes: local, to mailboxes on this host,
 its system accounts, with Dovecot for IMAP and POP3 and Postfix's port
-587; server, on to another mail server that has the mailboxes, NEXTHOP
+587 and 465; server, on to another mail server that has the mailboxes, NEXTHOP
 (its name or address, with :PORT when it is not 25); or none, Postfix's
 routing left as it is, for you to set (also when the line is left out).
 With DELIVERY=local or server, Postfix reads the domains it takes mail
