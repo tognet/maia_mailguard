@@ -50,17 +50,42 @@ https_paths() {
   openbsd) https_file=/etc/httpd-maia-https.conf; https_test="httpd -n"; https_again="rcctl restart httpd" ;;
   esac
 }
+# https_unit NAME: restarts Apache, the service NAME of systemd's, and shows
+# why when it does not start
+https_unit() {
+  # (systemd refuses a service that was started five times in ten seconds)
+  systemctl reset-failed "$1" >/dev/null 2>&1
+  systemctl restart "$1" && return 0
+  journalctl --no-pager -q -o cat -u "$1" -n 12 2>/dev/null | grep -e 'AH[0-9]' -e '[Ee]rror' | tail -n 3
+  return 1
+}
+# https_apache: restarts Debian's and Ubuntu's Apache. It is systemd's service:
+# "apachectl restart" starts one that does not run (after rescue mode, or in a
+# container that starts no services) without systemd, which then says that it is
+# not there, and cannot start its own beside it. One that runs like that is
+# stopped first.
+https_apache() {
+  _hp=/run/apache2/apache2.pid
+  if [ ! -d /run/systemd/system ]; then
+    # (one that was started a moment ago is known by this file: without it, a
+    # second one is started beside it, and fails)
+    _w=0
+    until [ -s "$_hp" ] || ! pgrep -x apache2 >/dev/null 2>&1 || [ "$_w" -ge 15 ]; do sleep 1; _w=$((_w + 1)); done
+    apache2ctl restart
+    return
+  fi
+  if ! systemctl is-active -q apache2 2>/dev/null && pgrep -x apache2 >/dev/null 2>&1; then
+    apache2ctl stop >/dev/null 2>&1
+    _w=0
+    while pgrep -x apache2 >/dev/null 2>&1 && [ "$_w" -lt 30 ]; do sleep 1; _w=$((_w + 1)); done
+  fi
+  https_unit apache2
+}
 # https_go: restarts the web server, and shows why when it does not start
 https_go() {
   case "$https_on" in
-  debian) apache2ctl restart ;;
-  rhel | arch)
-    # (systemd refuses a service that was started five times in ten seconds)
-    systemctl reset-failed httpd >/dev/null 2>&1
-    systemctl restart httpd && return 0
-    journalctl --no-pager -q -o cat -u httpd -n 12 2>/dev/null | grep -e 'AH[0-9]' -e '[Ee]rror' | tail -n 3
-    return 1
-    ;;
+  debian) https_apache ;;
+  rhel | arch) https_unit httpd ;;
   freebsd | netbsd)
     # (it was started a moment ago, and its rc.d script knows it by this file:
     # without it, a second one is started beside the first, and fails)

@@ -70,6 +70,10 @@ for v in 1 1_1; do
     openssl s_client "-tls$v" -connect 127.0.0.1:443 </dev/null 2>/dev/null | grep -q '^ *Cipher *: *[A-Z0-9]*-' && t_fail "it takes TLS $v" || t_ok "it takes no TLS $v"
 done
 https_ours && t_ok "its settings are in $https_file" || t_fail "$https_file is not there, or not Maia's"
+case "$https_on" in debian) unit=apache2 ;; rhel | arch) unit=httpd ;; *) unit= ;; esac
+if [ -n "$unit" ] && [ -d /run/systemd/system ]; then
+    systemctl is-active -q "$unit" && t_ok "the web server runs as systemd's service $unit" || t_fail "the web server does not run as systemd's service $unit"
+fi
 
 # again: nothing is there twice
 https_setup >"$work/again" 2>&1

@@ -201,8 +201,8 @@ broken)
 
     # 2. the daemons, and two settings files
     svc maiad stop >/dev/null 2>&1; svc "$clamd" stop >/dev/null 2>&1; svc "$apache" stop >/dev/null 2>&1
-    # (Debian's, which the installer's "apachectl restart" started in a
-    # container that starts no service by itself: it is not systemd's)
+    # (Debian's, which an earlier installer's "apachectl restart" started in
+    # a container that starts no service by itself: it is not systemd's)
     if listens 80; then apachectl stop >/dev/null 2>&1; fi
     _n=0; while listens 80 && [ "$_n" -lt 30 ]; do sleep 1; _n=$((_n + 1)); done
     listens 80 && fail "the web server could not be stopped for the test"

@@ -109,7 +109,10 @@ answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
     && shown "database is still on this host, as rescue mode left" && shown "Database: the one on this host, kept as it is" && ! shown "with the database elsewhere" \
     && ok "the database that rescue mode kept is used, with the login it has, and nothing is asked of it" \
     || { fail "the database that rescue mode kept (status $status):"; grep -v MAIAPASS installer.tmpl 2>&1; tail -n 5 err; }
-# (what that database has for the mail domain is offered first)
+# (what that database has for the mail domain is offered first. It is asked
+# with Perl, which a FreeBSD host before its first install has not: then it
+# is as with one that cannot be read)
+if command -v perl >/dev/null 2>&1; then
 echo '@example.com smtp:[mail.example.org]:2525' >route
 with_route="$with_kept DBI_ROUTE=$work/route"
 answers '\n\nmx.example.com\n\n\n\n\nyes\n' "$with_route"
@@ -135,6 +138,10 @@ got="$(route "${n}DB_KEPT=yes\n" '@example.com local:')|$(route "${n}DB_KEPT=yes
     && ok "a database kept for this install gets the answer; one that other hosts use does not, and it is said" || { fail "the domain's way is '$got':"; cat said; }
 got=$(route 'DELIVERY=server\nNEXTHOP=mail.example.org\n' '@example.com smtp:mail.example.org')
 [ "$got" = "@example.com smtp:mail.example.org" ] && ! grep -q 'left as it is' said && ok "one that is the same but for its writing is as it was" || { fail "the same way, written otherwise: $got"; cat said; }
+else
+    answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+    [ "$status" = 0 ] && has 'DELIVERY=local' && has 'DB_ROUTE=keep' && ! grep -q perl err && ok "without Perl, where its mail goes stays as it is" || { fail "a kept database without Perl (status $status):"; tail -n 5 err; }
+fi
 rm -f installer.tmpl route maia.conf
 rm -f record
 printf 'DB_KEPT=yes\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2\nDBUSER=mu\nMAIAPASS=%s\n' "o'k\\1" >kept.tmpl
