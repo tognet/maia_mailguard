@@ -63,7 +63,7 @@ fi
 
 # (MAIA_INSTALL_NOTE: what an installer has to say before anything is
 # answered, such as what it does to SELinux)
-if [ "$mode" = menus ]; then _out="Cancel or Esc"; else _out="Ctrl-C"; fi
+if [ "$mode" != menus ]; then _out="Ctrl-C"; elif ui_esc; then _out="Cancel or Esc"; else _out="Cancel"; fi
 ui_screen_on
 ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on this host: this is a new install. It sets up Postfix on this host. Have the system's packages up to date first.${MAIA_INSTALL_NOTE:+
 
