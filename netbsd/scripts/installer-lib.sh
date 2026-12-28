@@ -2490,7 +2490,11 @@ step_time() {
 step_wait() {
   _s_label=$1 _s_pid=$2
   _s_start=$(date +%s)
-  _s_traps=$(mktemp /tmp/maia-step.XXXXXX) || _s_traps=
+  _s_traps=
+  # (not in a shell of its own, "( ... )": in bash "trap" says there what the
+  # shell above it does when it ends, such as removing its folder, and put back
+  # here it would be done while that one goes on)
+  if [ "$(exec sh -c 'echo "$PPID"')" = "$$" ]; then _s_traps=$(mktemp /tmp/maia-step.XXXXXX) || _s_traps=; fi
   [ -n "$_s_traps" ] && trap >"$_s_traps"
   trap 'kill "$_s_pid" 2>/dev/null; progress_on && printf "\r\033[K" >/dev/tty; rm -f "$_s_traps"; exit 130' INT TERM HUP
   if progress_on; then
