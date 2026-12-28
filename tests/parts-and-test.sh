@@ -448,6 +448,13 @@ note "./install --check"
 CHECK_SECTIONS=6 sh tests/check-and-test.sh whole
 failures=$((failures + $?))
 
+# (all of the above is unattended: with someone there, both show the parts that
+# are here as a list to tick)
+note "./install and ./install --check with their questions, on a terminal"
+case "$what" in mx-scan) roles=scan ;; web) roles=web ;; *) roles="web cron" ;; esac
+sh tests/check-and-test.sh asked "$roles"
+failures=$((failures + $?))
+
 if [ "$what" != mx-scan ]; then
     note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
     $pc -e 'content_filter=maia:[127.0.0.1]:10024'

@@ -48,6 +48,7 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/roles.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
@@ -128,6 +129,7 @@ jobs:
             pkg install -y python3
           run: |
             sh tests/front-end.sh || exit 1
+            sh tests/roles.sh || exit 1
             sh tests/freebsd/install-and-test.sh
 
   # The install with the database on a PostgreSQL server, on 15
@@ -200,7 +202,7 @@ jobs:
             [ "$CHOSEN" != upgrade ] && parts=true
           elif [ -z "${changed:-}" ]; then
             parts=true
-          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|tests/parts-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|upgrade/(roles|ask|check|maia-upgrade)\.sh$|tests/(parts|check)-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
             parts=true
           fi
           echo "the upgrade: $upgrade; some of the parts: $parts"
