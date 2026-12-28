@@ -134,7 +134,7 @@ names_ask() {
 # names_plan: the same in a few words, for what the upgrade does
 names_plan() {
     [ "$names_do" = 1 ] || return 0
-    echo "  - $(names_count migrate) accounts are named with their whole address, in place of the part before the @"
+    echo "  - accounts get their whole address for a name, joe@example.com and not joe: $(names_count migrate)"
     case "$names_kind" in short | undone)
         echo "    (\$address_rewriting_type becomes 4 in config.php and maia.conf)" ;;
     esac

@@ -75,7 +75,7 @@ for kind in mysql pgsql; do
         t_ok "short names, IMAP: it is offered, with what goes with it, and no is the answer as it comes"
     else t_fail "short names, IMAP: $(cat "$work/default" "$work/asked" "$work/said")"; fi
     names_plan >"$work/said"
-    grep -q '2 accounts are named with their whole address' "$work/said" && grep -q 'becomes 4 in config.php and maia.conf' "$work/said" && t_ok "the upgrade's plan has it" || t_fail "the plan: $(cat "$work/said")"
+    short_lines "$work/said" && grep -q 'accounts get their whole address for a name, .*: 2$' "$work/said" && grep -q 'becomes 4 in config.php and maia.conf' "$work/said" && t_ok "the upgrade's plan has it" || t_fail "the plan: $(cat "$work/said")"
     do_it
     if [ "$(names)" = "joe@example.com robert.jones@example.net ann@example.com " ] && [ "$(type_of "$web") $(type_of "$maia")" = "4 4" ] && [ "$names_done" = 2 ]; then
         t_ok "the accounts are named with their addresses, and both files go by them"
