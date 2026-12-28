@@ -689,10 +689,10 @@ df -h; uname -a; r=$(uname -r)
 cd /tmp && ftp -o ports.tar.gz https://cdn.openbsd.org/pub/OpenBSD/$r/ports.tar.gz && ls -l ports.tar.gz
 """)
     open("/tmp/b2.sh", "w").write(r"""
-cd /usr && tar xzf /tmp/ports.tar.gz ports/infrastructure ports/Makefile ports/mail/Makefile ports/mail/postfix ports/databases ports/devel ports/security ports/textproc ports/archivers ports/converters ports/shells ports/lang ports/net ports/sysutils 2>/dev/null; ls /usr/ports; df -h /usr
-grep -h '^VERSION\|^REVISION\|^EPOCH' /usr/ports/mail/postfix/stable/Makefile
+cd /usr && tar xzf /tmp/ports.tar.gz; ls /usr/ports; df -h /usr
+grep -E -h '^(VERSION|REVISION|EPOCH)' /usr/ports/mail/postfix/stable/Makefile
 rm -rf /usr/ports/mail/postfix && tar xzf /tmp/openbsd-postfix.tgz -C /usr/ports
-echo "== with the change"; grep -h '^VERSION\|^REVISION\|^EPOCH' /usr/ports/mail/postfix/stable/Makefile; grep -B4 exclude-libs /usr/ports/mail/postfix/Makefile.inc
+echo "== with the change"; grep -E -h '^(VERSION|REVISION|EPOCH)' /usr/ports/mail/postfix/stable/Makefile; grep -B4 exclude-libs /usr/ports/mail/postfix/Makefile.inc
 """)
     open("/tmp/b3.sh", "w").write(r"""
 export PATH=$PATH:/usr/local/sbin:/usr/local/bin
