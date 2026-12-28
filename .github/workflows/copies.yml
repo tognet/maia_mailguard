@@ -32,6 +32,7 @@ on:
       - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/boxes.py'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
       - 'tests/own-files.sh'
@@ -71,6 +72,7 @@ on:
       - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/boxes.py'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
       - 'tests/own-files.sh'
@@ -148,3 +150,9 @@ jobs:
       # what installer.tmpl gets, and that nothing is written before the yes
       - name: The installer's questions
         run: sh tests/front-end.sh
+      # and its menus and lists as whiptail and dialog draw them, on a
+      # terminal of 80 columns and on wider ones
+      - name: The installer's boxes, at 80 columns
+        run: |
+          sudo apt-get install -y -q --no-install-recommends whiptail dialog python3-pyte >/dev/null
+          /usr/bin/python3 tests/boxes.py
