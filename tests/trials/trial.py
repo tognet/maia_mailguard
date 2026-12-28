@@ -654,6 +654,72 @@ done
     db_server("pgsql", "maiapg", "maiapg")
     show("proxymap", sh("sh /tmp/l.sh", env=dict(os.environ, DBPW=PW))[1], 400)
 
+def c_pgport():
+    """OpenBSD: the port of Postfix with its maintainer's change, built as a
+    package, and used with PostgreSQL: before, the package as it is"""
+    sh("cp tests/trials/vendor/openbsd-postfix.tgz /tmp/")
+    env = dict(os.environ, DBPW=PW)
+    open("/tmp/t.sh", "w").write(r"""
+export PATH=$PATH:/usr/local/sbin:/usr/local/bin
+t() { echo "== $*"; "$@" & p=$!; ( sleep 20; kill -9 $p 2>/dev/null ) & w=$!; wait $p; echo "status $?"; kill $w 2>/dev/null; }
+pkg_info | grep -e '^postfix' -e '^postgresql' -e '^openssl'
+for f in /usr/local/sbin/postmap /usr/local/libexec/postfix/proxymap; do echo "$f gives $(nm -D $f | grep ' [TDBRW] ' | grep -c -e 'EVP_' -e 'SSL_' -e 'CRYPTO_' -e 'OPENSSL_' -e 'HMAC' -e 'X509') names of OpenSSL to the libraries"; done
+c() { printf 'hosts = inet:db.maia.test:5432\nuser = maiapg\npassword = %s\ndbname = maiapg\nquery = %s\n' "$DBPW" "$2" >/etc/postfix/$1.cf; chgrp _postfix /etc/postfix/$1.cf; chmod 640 /etc/postfix/$1.cf; }
+c domains "SELECT 1 WHERE '%s' = 'maia.test'"
+c aliases "SELECT 'root@localhost' WHERE '%s' = 'someone@maia.test'"
+[ -f /etc/postfix/k.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -keyout /etc/postfix/k.pem -out /etc/postfix/c.pem -days 30 -subj /CN=mx.maia.test 2>/dev/null
+postconf -e 'inet_interfaces = loopback-only' 'virtual_alias_domains = proxy:pgsql:/etc/postfix/domains.cf' 'virtual_alias_maps = proxy:pgsql:/etc/postfix/aliases.cf' \
+    'smtpd_tls_cert_file = /etc/postfix/c.pem' 'smtpd_tls_key_file = /etc/postfix/k.pem' 'smtpd_tls_security_level = may' 'smtpd_tls_loglevel = 1' 'maillog_file ='
+/etc/rc.d/smtpd stop >/dev/null 2>&1; postfix stop >/dev/null 2>&1; sleep 2; : >/var/log/maillog; pkill -HUP syslogd; sleep 1; postfix start
+t postmap -q maia.test pgsql:/etc/postfix/domains.cf
+t postmap -q someone@maia.test proxy:pgsql:/etc/postfix/aliases.cf
+cat >/tmp/m.py <<E
+import smtplib, ssl
+s = smtplib.SMTP("127.0.0.1", 25, timeout=40)
+x = ssl.create_default_context(); x.check_hostname = False; x.verify_mode = ssl.CERT_NONE
+print(s.starttls(context=x), s.sock.version())
+print(s.sendmail("a@example.com", ["someone@maia.test"], "Subject: through the tables\\r\\n\\r\\nhello\\r\\n"))
+E
+python3 /tmp/m.py 2>&1 | tail -n 3
+sleep 8; grep -e signal -e status= -e 'TLS connection' -e warning /var/log/maillog | cut -c1-210 | head -n 14; postqueue -p | tail -n 4
+grep -h 'connection authorized: user=maiapg' /var/postgresql/data/log/* /var/postgresql/logfile /var/log/messages /var/log/daemon 2>/dev/null | tail -n 2 | cut -c1-250
+""")
+    open("/tmp/b1.sh", "w").write(r"""
+df -h; uname -a; r=$(uname -r)
+cd /tmp && ftp -o ports.tar.gz https://cdn.openbsd.org/pub/OpenBSD/$r/ports.tar.gz && ls -l ports.tar.gz
+""")
+    open("/tmp/b2.sh", "w").write(r"""
+cd /usr && tar xzf /tmp/ports.tar.gz ports/infrastructure ports/Makefile ports/mail/Makefile ports/mail/postfix ports/databases ports/devel ports/security ports/textproc ports/archivers ports/converters ports/shells ports/lang ports/net ports/sysutils 2>/dev/null; ls /usr/ports; df -h /usr
+grep -h '^VERSION\|^REVISION\|^EPOCH' /usr/ports/mail/postfix/stable/Makefile
+rm -rf /usr/ports/mail/postfix && tar xzf /tmp/openbsd-postfix.tgz -C /usr/ports
+echo "== with the change"; grep -h '^VERSION\|^REVISION\|^EPOCH' /usr/ports/mail/postfix/stable/Makefile; grep -B4 exclude-libs /usr/ports/mail/postfix/Makefile.inc
+""")
+    open("/tmp/b3.sh", "w").write(r"""
+export PATH=$PATH:/usr/local/sbin:/usr/local/bin
+pkg_add -I openssl%3.5 sqlite3 pcre2 postgresql-client; mkdir -p /usr/pobj
+cd /usr/ports/mail/postfix/stable && export FLAVOR=pgsql && make package >/tmp/build.log 2>&1; echo "make package: status $?"
+grep -m 3 -n 'exclude-libs' /tmp/build.log | cut -c1-200; grep 'exclude-libs' /tmp/build.log | tail -n 1 | grep -o -- '-Wl,--exclude-libs[^ ]*'; tail -n 25 /tmp/build.log
+make port-lib-depends-check 2>&1 | tail -n 5; make show=PKGFILE; ls -l /usr/ports/packages/*/all/
+""")
+    db_server("pgsql", "maiapg", "maiapg")
+    show("PostgreSQL with TLS, and its connections logged", sh(r"""cd /var/postgresql/data && openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -days 30 -subj /CN=db.maia.test 2>/dev/null; chown _postgresql server.key server.crt; chmod 600 server.key
+printf "ssl = on
+log_connections = on
+logging_collector = on
+log_directory = 'log'
+" >>postgresql.conf; rcctl restart postgresql; sleep 3; tail -n 4 postgresql.conf; grep -v '^#' pg_hba.conf | grep .""")[1])
+    show("the package as it is: installed", sh("PATH=$PATH:/usr/local/sbin; pkg_add -I postfix--pgsql%stable 2>&1 | tail -n 6")[1])
+    st, o = sh("sh /tmp/t.sh", env=env); show("the package as it is: used", o)
+    res("Segmentation fault" in o or "killed by signal 11" in o or "status 139" in o, "the package as it is crashes")
+    for f, what in (("b1", "the ports tree"), ("b2", "the change"), ("b3", "the package, built")):
+        show(what, sh("sh /tmp/%s.sh" % f)[1])
+    show("the new package: installed", sh("PATH=$PATH:/usr/local/sbin; postfix stop; f=$(ls /usr/ports/packages/*/all/postfix-*pgsql*.tgz | head -n 1); echo $f; pkg_add -I -r -D unsigned $f 2>&1 | tail -n 8")[1])
+    st, o = sh("sh /tmp/t.sh", env=env); show("the new package: used", o)
+    res("p0" in o.split("names of OpenSSL")[0], "it is the package that was built")
+    res("signal 11" not in o and "status 139" not in o and o.count("status 0") >= 2 and "root@localhost" in o, "both lookups answer, directly and through proxymap")
+    res("status=sent" in o and "TLSv1" in o, "a message sent with STARTTLS is delivered by way of the tables")
+    res("SSL enabled" in o, "the connection to PostgreSQL is one with TLS")
+
 def c_boxes():
     """the menus and lists as this system's own program draws them"""
     prog = {"FreeBSD": "bsddialog", "NetBSD": "cui", "OpenBSD": "dialog"}.get(OS, "whiptail")
@@ -734,7 +800,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink, "boxes": c_boxes}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink, "pgport": c_pgport, "boxes": c_boxes}
 start = time.time()
 try:
     CHAINS[chain]()
