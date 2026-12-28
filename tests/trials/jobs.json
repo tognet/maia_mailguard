@@ -1,1 +1,1 @@
-{"openbsd-8.0": "pglink"}
+{"freebsd-15": "boxes", "netbsd-11.1": "boxes", "openbsd-8.0": "boxes", "rocky-10": "boxes"}

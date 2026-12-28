@@ -654,6 +654,16 @@ done
     db_server("pgsql", "maiapg", "maiapg")
     show("proxymap", sh("sh /tmp/l.sh", env=dict(os.environ, DBPW=PW))[1], 400)
 
+def c_boxes():
+    """the menus and lists as this system's own program draws them"""
+    prog = {"FreeBSD": "bsddialog", "NetBSD": "cui", "OpenBSD": "dialog"}.get(OS, "whiptail")
+    show("the program for menus", sh("MAIA_INSTALL_UNATTENDED=0 sh -c '. ./frontend/ui.sh; menus_package; [ -z \"$menus_pkg\" ] || menus_install' </dev/null")[1], 20)
+    env = dict(os.environ, PYTHONPATH="tests/trials/vendor")
+    show("the room it has", sh(sys.executable + " tests/boxes.py room " + prog, env=env)[1])
+    st, o = sh(sys.executable + " tests/boxes.py " + prog, env=env)
+    show("the boxes", o)
+    res(st == 0, "the boxes have their sides, and no line is cut by " + prog)
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -725,7 +735,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink, "boxes": c_boxes}
 start = time.time()
 try:
     CHAINS[chain]()
