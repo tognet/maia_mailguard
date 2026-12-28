@@ -107,13 +107,16 @@ for kind in mysql pgsql; do
     # logins by the whole address, and short names
     names_with=$work/maiadbtool.pl names_conf=$web names_maia=$maia
     conf imap 4 0; start; ask_it
-    asked yes && grep -q 'these people cannot log in' "$(tr '\n' ' ' <"$work/asked" >"$work/asked1"; echo "$work/asked1")" && short_lines "$work/asked" && t_ok "logins that are refused: it is offered, with yes as the answer as it comes" || t_fail "logins that are refused: $(cat "$work/default" "$work/asked")"
-    names_left >"$work/said"
-    tr '\n' ' ' <"$work/said" | grep -q '2 of the 3 accounts here are named after .* warning: the whole address, so their logins are refused ./install offers' && t_ok "--check says so, with what helps" || t_fail "--check: $(cat "$work/said")"
+    if asked yes && tr '\n' ' ' <"$work/asked" | grep -q 'Logins here go by the whole address .* and find these accounts by it' && grep -q 'nothing changes for the people' "$work/asked" && short_lines "$work/asked"; then
+        t_ok "logins by the whole address, and short names: it is offered, with yes as the answer as it comes"
+    else t_fail "logins by the whole address, and short names: $(cat "$work/default" "$work/asked")"; fi
+    names_left >"$work/said"; names_noted >>"$work/said"
+    [ "$(grep -c '^2 of the 3 accounts here are named after .* ./install offers to name them with it' "$work/said")$(wc -l <"$work/said" | tr -d ' ')" = 11 ] && t_ok "--check notes it, and warns of nothing" || t_fail "--check: $(cat "$work/said")"
     names_differ | grep -q 'is 4 in config.php and 0 in maia.conf' && t_ok "and that the two files do not agree" || t_fail "the two files: $(names_differ)"
     do_it
     [ "$(names)" = "joe@example.com robert.jones@example.net ann@example.com " ] && [ "$(type_of "$maia")" = 4 ] && [ ! -f "$backup/account-names.sh" ] && t_ok "it is done, maia.conf agrees, and rollback.sh does not undo it" || t_fail "after it: $(names), $(type_of "$maia"); $(cat "$work/said")"
-    [ -z "$(names_left)$(names_differ)" ] && t_ok "then --check has nothing to say" || t_fail "--check after it: $(names_left)$(names_differ)"
+    names_left >"$work/said"; names_differ >>"$work/said"; names_noted >>"$work/said"
+    [ ! -s "$work/said" ] && t_ok "then --check has nothing to say" || t_fail "--check after it: $(cat "$work/said")"
     start; ask_it; [ ! -f "$work/asked" ] && t_ok "and there is no question any more" || t_fail "asked again: $(cat "$work/asked")"
 
     # done, and config.php back at 0
@@ -133,6 +136,22 @@ for kind in mysql pgsql; do
     start; ask_it; [ ! -f "$work/asked" ] && t_ok "with none left that can be renamed there is no question" || t_fail "asked for nothing: $(cat "$work/asked")"
     accounts 11:joe=joe@example.com; conf ldap 0; start; ask_it
     [ ! -f "$work/asked" ] && [ -z "$(names_left)" ] && t_ok "LDAP: short names are right" || t_fail "LDAP: $(cat "$work/asked")"
+
+    # a new host with mailboxes (names_as_database, in installer-lib.sh): the
+    # whole address, but where the database that it joins has short names
+    new_host() {
+        conf internal 0
+        ( cd "$work/new" && cp "$web" config.php && cp "$maia" maia.conf && echo "$1" >delivery &&
+            maia_auth_imap config.php && maia_auth_imap maia.conf && names_as_database >said 2>&1
+          echo "$(setting config.php auth_method) $(setting config.php address_rewriting_type) $(setting maia.conf auth_method) $(setting maia.conf address_rewriting_type)" )
+    }
+    mkdir -p "$work/new"
+    eval "$(for _f in maia_auth_imap maia_names_type maia_short_names names_as_database; do sed -n "/^$_f() {/,/^}/p" linux/scripts/installer-lib.sh; done)"
+    delivery() { cat delivery; }
+    accounts 11:joe@example.com=joe@example.com
+    got=$(new_host local); [ "$got" = "imap 4 imap 4" ] && [ ! -s "$work/new/said" ] && t_ok "a new host with mailboxes goes by the whole address" || t_fail "a new host with mailboxes: $got; $(cat "$work/new/said")"
+    accounts 11:joe=joe@example.com
+    got=$(new_host local); [ "$got" = "imap 0 imap 0" ] && grep -q '(1 of them), and so they are here' "$work/new/said" && t_ok "and by the short names, where the database it joins has them" || t_fail "joining a database with short names: $got; $(cat "$work/new/said")"
     db_close
 done
 [ "$failed" = 0 ] && echo "all checks passed"

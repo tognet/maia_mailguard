@@ -86,8 +86,8 @@ message, in Postfix, in maiad and in the database server.
 The programs and Perl modules: what configtest.pl says.
 
 The database: the login of each of the three files, tried; that they name
-the same one; that its layout is this version's; that the accounts are named
-the way that logins look for them (account-names.txt); and what the maintenance
+the same one; that its layout is this version's; that logins find the accounts
+by what they are named (account-names.txt); and what the maintenance
 jobs should have done in it: mail that is past its days, statistics, and
 SpamAssassin's rules. This tells of the jobs also where another host runs
 them, or none does.

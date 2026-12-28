@@ -13,11 +13,27 @@ second is refused at the login. With whole addresses they are two. Accounts
 that Maia makes itself, when mail comes in, always get the whole address.
 
 $address_rewriting_type says which of the two a login by IMAP (or by POP3
-without a $routing_domain) looks for: 0 the short name, 4 the whole address.
-With 0, the first login of an account that mail has made gives it the short
-name. The setting is in config.php and in maia.conf, for the accounts that
-maiadbtool.pl adds, and has to be the same in both, on every host that uses
-the database.
+without a $routing_domain) goes by:
+
+- 4, the whole address. The mail server is asked for all of it, and the login
+  is for the account that has it as its primary address, even one that still
+  has the short name. Its name stays as it is.
+- 0, the short name. The mail server is asked for the part before the @ alone,
+  whatever domain was typed, and an account that mail has made gets the short
+  name at its first login.
+
+The setting is in config.php and in maia.conf, for the accounts that
+maiadbtool.pl adds, and should be the same in both, on every host that uses
+the database. The installer sets 4 on a new host that has mailboxes of its own
+(DELIVERY=local), unless the database that it joins has accounts with short
+names.
+
+Where Maia filters mail for several domains, and the same name can be
+different people in them, use 4. With 0 the password of one joe is good for
+joe in every domain. For that reason nobody can link an address on the
+settings page then that belongs to another account: an administrator does
+that (Administration, Users). And the first joe to log in gets the account of
+whichever address was typed.
 
 The internal login ($auth_method "internal") takes the account's name or its
 primary address, whichever is typed. With LDAP, SQL, an external program or
@@ -45,8 +61,10 @@ Before it:
 - With IMAP or POP3 logins, the mail server is asked for the whole address
   from then on, joe@example.com and not joe. Try with a mail program whether
   it takes that. Dovecot does where its users are known by their addresses,
-  or where auth_username_format = %n (%{user | username} from Dovecot 2.4 on)
-  has it look at the part before the @ only.
+  or where auth_username_format has it drop the domain. Have it drop only the
+  domains whose people it knows, as Maia's own installer does: with %n
+  (%{user | username} from Dovecot 2.4 on), which drops any, one password is
+  good for that name in every domain again.
 - $address_rewriting_type = 4 in the config.php of every web server that uses
   this database, and in every maia.conf. A login through one that still has 0
   gives the account its short name again.
@@ -73,8 +91,8 @@ people's login changes for real: tell them.
 
 The old names are kept in the table maia_account_names, for
 --restore-account-names. It gives them back where the account still has the
-name that the migration gave it, and nobody else has the old one now. Set
-$address_rewriting_type to 0 again first. The table goes when it is empty.
+name that the migration gave it, and nobody else has the old one now. Logins
+go on working, with 0 as with 4. The table goes when it is empty.
 
 --migrate-account-names does nothing while maia.conf has IMAP or POP3 logins
 and another $address_rewriting_type than 4. --address-rewriting-type 4, on the

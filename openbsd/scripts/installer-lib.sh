@@ -2069,14 +2069,47 @@ pf_submission_service() {
 SERVICE
 }
 
-# maia_auth_imap FILE: the web interface's logins (config.php, FILE) checked
-# by Dovecot on this host, over IMAP: a mailbox's address and password log
-# in to Maia, which makes its account on the first login
+# maia_auth_imap FILE: the web interface's logins checked by Dovecot on this
+# host, over IMAP, in config.php or maia.conf (FILE): a mailbox's address and
+# password log in to Maia, which makes its account on the first login. The
+# account is named with the whole address ($address_rewriting_type 4), so that
+# people of the same name in two domains have one each
 maia_auth_imap() {
   perl -i -p -e '
-    s/^(\s*\$auth_method\s*=\s*)"internal";/$1"imap";/;
+    s/^(\s*\$auth_method\s*=\s*)(["\x27])internal\2;/$1$2imap$2;/;
     s/^(\s*\$auth_imap_host\s*=\s*)"localhost";/$1"127.0.0.1";/;' "$1"
-  grep -q '^[[:space:]]*\$auth_method[[:space:]]*=[[:space:]]*"imap";' "$1"
+  grep -q '^[[:space:]]*\$auth_method[[:space:]]*=[[:space:]]*["'\'']imap["'\''];' "$1" && maia_names_type 4 "$1"
+}
+# maia_names_type TYPE FILE: $address_rewriting_type in it, 0 or 4
+maia_names_type() {
+  _nt=$1 perl -i -p -e 's/^(\s*\$address_rewriting_type\s*=\s*)\d;/$1$ENV{_nt};/' "$2"
+  grep -q "^[[:space:]]*\\\$address_rewriting_type[[:space:]]*=[[:space:]]*$1;" "$2"
+}
+# maia_short_names CONF: how many accounts in Maia's database are named after
+# the part of the address before the @, with the login in CONF, a maia.conf.
+# Status 1 where it cannot be read
+maia_short_names() {
+  perl -MDBI -e '
+    our ($dsn, $username, $password);
+    do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
+    my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0}) or exit 1;
+    my ($n) = $dbh->selectrow_array("SELECT COUNT(*) FROM maia_users WHERE user_name NOT LIKE ?", undef, "%\@%");
+    defined $n or exit 1;
+    print "$n\n";' "$1" 2>/dev/null
+}
+# names_as_database: a host with mailboxes that joins a Maia Mailguard whose
+# accounts have short names goes by those, as the hosts do that made them: the
+# working copies of config.php and maia.conf get $address_rewriting_type 0
+names_as_database() {
+  [ "$(delivery)" = local ] && [ -f config.php ] || return 0
+  _sn=$(maia_short_names maia.conf) || return 0
+  [ "$_sn" != 0 ] || return 0
+  if maia_names_type 0 config.php && maia_names_type 0 maia.conf; then
+    echo "Accounts in this database are named after the part of the address before the @"
+    echo "($_sn of them), and so they are here (\$address_rewriting_type 0). ./install, run"
+    echo "again later, offers to name them with the whole address (docs/account-names.txt)."
+  fi
+  return 0
 }
 
 # mailboxes_setup POSTCONF MASTERCF: mailboxes on this host (DELIVERY=local):
@@ -2181,6 +2214,7 @@ db_reachable() {
     if _err=$(db_try maia.conf); then
       ok "the database details reach the database"
       db_tables_ready
+      names_as_database
       # (what rescue mode left for this install, with the password: used now)
       rm -f /var/backups/maia-rescue-database
       return 0

@@ -164,16 +164,14 @@ WANT
     says 0 "the layout is the current one with that table as well" "The database has the current layout"
 
     # the way back
-    tool --restore-account-names
-    says 1 "with \$address_rewriting_type 4, the way back refuses" "Not restored: \$address_rewriting_type is 4 in maia.conf"
     db_do "UPDATE maia_users SET user_name = 'robert' WHERE id = 13; UPDATE maia_users SET user_name = 'mary' WHERE id = 24"
-    tool --restore-account-names --address-rewriting-type 0
+    tool --restore-account-names
     says 0 "the way back gives the old names again, but where things have changed since" "Renamed: account id 11, 'joe@example.com', is 'joe' again" \
         "Renamed: account id 15, 'jürgen@example.com', is 'jürgen' again" "  - account 'robert' (id 13), which was 'bob': it got another name after the migration" \
-        "  - account 'mary@example.com' (id 14), which was 'Mary': that is account id 24 now" "Done: 2 accounts renamed."
+        "  - account 'mary@example.com' (id 14), which was 'Mary': that is account id 24 now" "Done: 2 accounts renamed." "People go on logging in as before"
     is "11|joe 12|ann@example.com 13|robert 14|mary@example.com 15|jürgen 21|lost 22|kim 23|KIM@example.com 24|mary " "$(names)" "and that is what the database has"
     db_do "UPDATE maia_users SET user_name = 'stray' WHERE id = 24; DELETE FROM maia_users WHERE id = 13"
-    tool --restore-account-names --address-rewriting-type 0 --for-scripts
+    tool --restore-account-names --for-scripts
     lines 0 "what was in the way is gone: the rest, for a program" <<WANT
 restored~14~mary@example.com~Mary
 WANT
@@ -207,7 +205,7 @@ WANT
     start=$(date +%s)
     tool --migrate-account-names --for-scripts
     is "0 3000" "$status $(grep -c '^migrated' "$work/out")" "all of them are migrated ($(($(date +%s) - start)) s)"
-    tool --restore-account-names --address-rewriting-type 0 --for-scripts
+    tool --restore-account-names --for-scripts
     is "0 3000" "$status $(grep -c '^restored' "$work/out")" "and back"
 
     # no database, no lines

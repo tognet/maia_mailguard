@@ -483,8 +483,10 @@ if [ "$db_works" = 1 ]; then
     if [ "$ck_web" = 1 ] && [ -f "$web_dir/config.php" ]; then
         names_with=$scripts_src/maiadbtool.pl names_conf=$web_dir/config.php names_maia=$conf_dir/maia.conf
         if ! ck_left names_left && [ "$names_all" -gt 0 ]; then
-            ck_ok "the accounts are named the way that logins look for them ($names_all)"
+            ck_ok "logins find the accounts by what they are named ($names_all)"
         fi
+        _l=$(names_noted)
+        [ -z "$_l" ] || ck_note "$_l"
         ck_left names_differ || true
     fi
     ck_pl "What the maintenance jobs left in the database" db "$db_conf" "$ck_cron"

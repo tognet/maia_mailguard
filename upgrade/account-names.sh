@@ -21,7 +21,8 @@ names_tool() {
 # names_look TOOL CONFIG_PHP: names_kind says how it stands, and names_short,
 # names_all and the lines in $tmp/names (maiadbtool.pl's --for-scripts) say of
 # how many and which:
-#   refused   logins go by the whole address, and accounts have short names
+#   whole     logins go by the whole address, and accounts have short names:
+#             a login finds them all the same
 #   short     logins go by the part before the @, and accounts are named so
 #   internal  Maia checks the passwords itself, and accounts have short names
 #   undone    accounts were given their whole address, and logins undo it
@@ -42,7 +43,7 @@ names_look() {
     _kept=$(sed -n 's/^kept	//p' "$tmp/names")
     case "$_by$names_type" in
     internal*) [ "$names_short" = 0 ] || names_kind=internal ;;
-    address4) [ "$names_short" = 0 ] || names_kind=refused ;;
+    address4) [ "$names_short" = 0 ] || names_kind=whole ;;
     address0) if [ "${_kept:-0}" != 0 ]; then names_kind=undone; elif [ "$names_short" != 0 ]; then names_kind=short; fi ;;
     esac
     return 0
@@ -69,8 +70,8 @@ names_finding() {
     {
         echo "$(names_of) named after the part of the address before the @: $_old, for $_new."
         case "$names_kind" in
-        refused)
-            echo "\$address_rewriting_type is 4 in config.php, so Maia looks for an account that is named with the whole address, and these people cannot log in."
+        whole)
+            echo "Logins here go by the whole address (\$address_rewriting_type is 4 in config.php), and find these accounts by it. New ones are named with it."
             ;;
         *)
             echo "They can be named with the whole address, as Maia names the accounts that it makes when mail comes in. Then the same name in two domains is two accounts, and not one."
@@ -79,10 +80,11 @@ names_finding() {
     } | fold -s -w 76 | sed 's/ *$//'
     echo
     case "$names_kind" in
-    refused)
-        echo "The upgrade can name them so. Every host that uses this database needs"
-        echo "\$address_rewriting_type = 4 in its config.php and maia.conf; this one's"
-        echo "maia.conf gets it, if it has another."
+    whole)
+        echo "The upgrade can name these so too: nothing changes for the people. Another"
+        echo "host that uses this database and has \$address_rewriting_type = 0 gives an"
+        echo "account its short name again at a login: set it to 4 there as well. This"
+        echo "host's maia.conf gets it, if it has another."
         ;;
     short | undone)
         echo "What goes with it:"
@@ -127,7 +129,7 @@ names_ask() {
     stage "The names of the accounts"
     names_finding >"$tmp/finding"
     _nd=no
-    [ "$names_kind" = refused ] && _nd=yes
+    [ "$names_kind" = whole ] && _nd=yes
     question "$_nd" "The names of the accounts" "Name them with their whole addresses?" && names_do=1
     return 0
 }
@@ -173,8 +175,9 @@ names_migrate() {
     names_done=$(grep -c '^Renamed: ' "$backup/account-names.txt")
     ok "accounts named with their whole address: $names_done (listed in $backup/account-names.txt)"
     # (rollback.sh gives them back, before the files are as they were; not
-    # where the short names kept people from logging in)
-    if [ "$names_kind" != refused ]; then
+    # where logins went by the whole address before: the earlier version may
+    # not find an account by it that has the short name)
+    if [ "$names_kind" != whole ]; then
         cp "$1" "$backup/maiadbtool.pl"
         cat >"$backup/account-names.sh" <<BACK
 #!/bin/sh
@@ -194,20 +197,6 @@ names_left() {
     [ -n "$names_conf" ] || return 0
     names_look "$names_with" "$names_conf"
     case "$names_kind" in
-    refused)
-        echo
-        _of=$(names_of)
-        warn "$_of named after the part of the address before the @, and"
-        warn "\$address_rewriting_type is 4 in config.php: Maia looks for accounts named with"
-        warn "the whole address, so $( [ "$names_short" = 1 ] && echo "its login is" || echo "their logins are") refused"
-        if [ "$(names_count migrate)" != 0 ]; then
-            echo "./install offers to name them so, and maiadbtool.pl --migrate-account-names does"
-            echo "it by itself (docs/account-names.txt)."
-        else
-            echo "maiadbtool.pl --check-account-names says what is in the way of each"
-            echo "(docs/account-names.txt)."
-        fi
-        ;;
     undone)
         echo
         warn "accounts were named with their whole addresses, and \$address_rewriting_type is"
@@ -218,6 +207,11 @@ names_left() {
         ;;
     esac
     return 0
+}
+# names_noted: what can be better, after names_left, in one line
+names_noted() {
+    [ "$names_kind" = whole ] || return 0
+    echo "$(names_of) named after the part of the address before the @; logins find them by the whole address. ./install offers to name them with it, as new ones are (docs/account-names.txt)"
 }
 # names_differ: the same, for accounts that maiadbtool.pl adds: they would be
 # named in another way than logins go by

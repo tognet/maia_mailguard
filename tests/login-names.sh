@@ -33,7 +33,7 @@ cat >"$work/web/who.php" <<'WHO'
 <?php require_once "constants.php"; session_name(MAIA_SESSION); session_start(); echo isset($_SESSION["uid"]) ? $_SESSION["uid"] : "nobody";
 WHO
 python3 tests/imap-stand-in.py 11143 imap-pw "$work/imap.log" testuser testuser@terranova.net new new@terranova.net other other@terranova.net \
-    alias@terranova.net gone@terranova.net 2>"$work/imap.err" &
+    alias@terranova.net gone@terranova.net free free@terranova.net fifteen 2>"$work/imap.err" &
 imap=$!
 php -d include_path=".:$tree/files/composer/net-imap:/usr/share/php" -d display_errors=0 -d log_errors=1 -d error_log="$work/php.log" \
     -d session.save_path="$work/sessions" -d error_reporting=-1 -d opcache.enable=0 -d xdebug.mode=off -S "127.0.0.1:$port" -t "$work/web" >"$work/web.log" 2>&1 &
@@ -96,7 +96,7 @@ for kind in mysql pgsql; do
     : >"$work/php.log"
     is "Login for user Other@Terranova.net failed. Your password is right, but Maia has this address under another account. Please ask your administrator to look into it." \
         "$(login address Other@Terranova.net imap-pw)" "an address that is another account's is refused, and the page says why"
-    if grep -q -F "login refused, though the password is right: the address 'other@terranova.net' belongs to the account 'fourteen' (id 14), and the login is for the account 'other@terranova.net' (id 13)." "$work/php.log"; then
+    if grep -q -F "login refused, though the password is right: the address 'other@terranova.net' belongs to the account 'fourteen' (id 14), and the login is for the account 'other@terranova.net' (id 13). maiadbtool.pl --check-data shows" "$work/php.log"; then
         ok "$db_kind: the log has both accounts"
     else
         fail "$db_kind: the log: $(cat "$work/php.log")"
@@ -107,19 +107,16 @@ for kind in mysql pgsql; do
         "a first login typed with capitals makes an account in lower case"
     is "$id" "$(login address new@terranova.net imap-pw)" "which the next login finds"
 
+    is "Anmeldung für Benutzer other@terranova.net fehlgeschlagen. Ihr Passwort ist richtig, aber Maia führt diese Adresse unter einem anderen Konto. Bitte wenden Sie sich an Ihren Administrator." \
+        "$(lang=de login address other@terranova.net imap-pw)" "the page says it in the language that was chosen"
+
     # an account that still has the part before the @ for its name
     db_do "UPDATE maia_users SET user_name = 'testuser' WHERE id = 11"
-    : >"$work/php.log"
-    is "Login for user testuser@terranova.net failed. Your password is right, but Maia has this address under another account. Please ask your administrator to look into it." \
-        "$(login address testuser@terranova.net imap-pw)" "whole addresses, and the account has the short name: the page says so"
-    if grep -q -F "belongs to the account 'testuser' (id 11), and the login is for an account named 'testuser@terranova.net', which there is not. Accounts are named so with \$address_rewriting_type = 0;" "$work/php.log" &&
-        grep -q -F -- "--migrate-account-names" "$work/php.log"; then
-        ok "$db_kind: the log has the reason, and what helps"
-    else
-        fail "$db_kind: the log: $(cat "$work/php.log")"
-    fi
-    is "Anmeldung für Benutzer testuser@terranova.net fehlgeschlagen. Ihr Passwort ist richtig, aber Maia führt diese Adresse unter einem anderen Konto. Bitte wenden Sie sich an Ihren Administrator." \
-        "$(lang=de login address testuser@terranova.net imap-pw)" "the page says it in the language that was chosen"
+    before=$(accounts)
+    is "in 11" "$(login address Testuser@terranova.net imap-pw)" "whole addresses, and the account has the short name: the address says whose login it is"
+    is "testuser $before" "$(db_get "SELECT user_name FROM maia_users WHERE id = 11") $(accounts)" "its name stays, and no other account is made"
+    is "Login for user alias@terranova.net failed. Attempted login by linked account rejected: (alias@terranova.net). Please use the primary account." \
+        "$(login address alias@terranova.net imap-pw)" "an address that is linked to it does not log in, there either"
 
     # IMAP, with the part before the @ for the name
     config auth_method imap address_rewriting_type 0
@@ -132,6 +129,37 @@ for kind in mysql pgsql; do
     is "in 11" "$(login address TESTUSER@terranova.net imap-pw)" "an account that mail has made, with the address for its name"
     is testuser "$(db_get "SELECT user_name FROM maia_users WHERE id = 11")" "gets the short one, in lower case"
     db_do "UPDATE maia_users SET user_name = 'testuser@terranova.net' WHERE id = 11"
+
+    # two people of the same name, in two domains
+    account 21 fifteen fifteen@terranova.net; account 22 fifteen@example.org fifteen@example.org
+    : >"$work/php.log"
+    login address fifteen@example.org imap-pw >"$work/out"
+    if grep -q "Your password is right, but" "$work/out" && grep -q -F "belongs to the account 'fifteen@example.org' (id 22), and the login is for the account 'fifteen' (id 21). With \$address_rewriting_type = 0 in config.php, people of the same name in two domains" "$work/php.log"; then
+        ok "$db_kind: short names, and the same one in two domains: the second is refused, and the log says why"
+    else
+        fail "$db_kind: the same name in two domains: $(cat "$work/out" "$work/php.log")"
+    fi
+
+    # an address of one's own, on the settings page. link ADDRESS: who has it
+    # then, and what the page says
+    link() {
+        _ufid=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php" | sed -n 's/.*name="ufid" value="\([^"]*\)".*/\1/p' | head -n 1)
+        curl -s -o /dev/null -b "$work/jar" -d ufid="$_ufid" --data-urlencode "login=$1" -d authpass=imap-pw -d add_email_address=1 "http://127.0.0.1:$port/xsettings.php"
+        _said=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php" | sed 's/<[^>]*>/ /g' | grep -o -e 'Address [^ ]* .*\.' | sed 's/ *$//')
+        echo "$(db_get "SELECT maia_user_id FROM users WHERE email = '$(echo "$1" | tr A-Z a-z)'") $_said"
+    }
+    login address fifteen@terranova.net imap-pw >/dev/null
+    : >"$work/php.log"
+    is "22 Address fifteen@example.org belongs to another account. Please ask your administrator to link it to yours." "$(link Fifteen@example.org)" \
+        "short names: another account's address is not linked, as the password is good for the part before the @ alone"
+    grep -q -F "account 'fifteen' (id 21) asked for the address 'fifteen@example.org', which belongs to account 'fifteen@example.org' (id 22): not linked" "$work/php.log" &&
+        ok "$db_kind: the log has it" || fail "$db_kind: the log: $(cat "$work/php.log")"
+    is "21 Address free@terranova.net has been linked to your account." "$(link free@terranova.net)" "one that nobody has is"
+    is "21 Address free@terranova.net has been linked to your account." "$(link free@terranova.net)" "and one's own stays one's own"
+    config auth_method imap address_rewriting_type 4
+    login address free@terranova.net imap-pw >"$work/out"
+    login address testuser@terranova.net imap-pw >/dev/null
+    is "11 Address new@terranova.net has been linked to your account." "$(link New@terranova.net)" "whole addresses: another account's is, as its own password was given"
 
     # an account deleted by hand: its address is left
     db_do "INSERT INTO users (id, priority, policy_id, email, maia_user_id, maia_domain_id) VALUES (917, 7, 1, 'gone@terranova.net', 9917, 0);

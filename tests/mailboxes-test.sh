@@ -89,6 +89,16 @@ esac || fail "tester's password could not be set"
 "$python" tests/mail-logins.py "$domain" tester "$password" "$web_url"
 failures=$((failures + $?))
 
+# the account that the login made: named with the whole address
+if [ "$web_url" != - ]; then
+    conf=$(maia_conf_dir)/maia.conf
+    got=$(perl -MDBI -e 'our ($dsn, $username, $password); do $ARGV[0]; my $d = DBI->connect($dsn, $username, $password) or exit 1;
+        print join(" ", map { $_->[0] } @{$d->selectall_arrayref("SELECT user_name FROM maia_users WHERE user_name LIKE ? ORDER BY id", undef, "tester%")})' "$conf" 2>&1)
+    if [ "$got" = "tester@$domain" ]; then ok "Maia names the account tester@$domain, with the whole address"; else fail "Maia's accounts of tester are '$got', not tester@$domain"; fi
+    got=$(sed -n -e 's/^\$auth_method *= *//p' -e 's/^\$address_rewriting_type *= *//p' "$conf" | tr -d "\n';\"")
+    if [ "$got" = 4imap ]; then ok "maia.conf goes by it too"; else fail "maia.conf's \$address_rewriting_type and \$auth_method: '$got'"; fi
+fi
+
 # the messages sent through ports 465 and 587, in the mailbox
 home=$(getent passwd tester 2>/dev/null | cut -d: -f6)
 [ -n "$home" ] || home=$(grep '^tester:' /etc/passwd | cut -d: -f6)
