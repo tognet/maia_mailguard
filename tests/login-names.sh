@@ -7,8 +7,8 @@
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
-# be used for it, with PHP (curl, PDO's drivers for both, PEAR's Log and
-# Net_Socket, Smarty) and Python:
+# be used for it, with PHP (PDO's drivers for both, PEAR's Log, Net_SMTP,
+# Net_Socket and Auth_SASL, and Smarty), curl and Python:
 #
 #   MAIA_DB_TEST=1 sh tests/login-names.sh
 #
@@ -36,7 +36,7 @@ python3 tests/imap-stand-in.py 11143 imap-pw "$work/imap.log" testuser testuser@
     alias@terranova.net gone@terranova.net 2>"$work/imap.err" &
 imap=$!
 php -d include_path=".:$tree/files/composer/net-imap:/usr/share/php" -d display_errors=0 -d log_errors=1 -d error_log="$work/php.log" \
-    -d session.save_path="$work/sessions" -d error_reporting=-1 -d opcache.enable=0 -S "127.0.0.1:$port" -t "$work/web" >"$work/web.log" 2>&1 &
+    -d session.save_path="$work/sessions" -d error_reporting=-1 -d opcache.enable=0 -d xdebug.mode=off -S "127.0.0.1:$port" -t "$work/web" >"$work/web.log" 2>&1 &
 web=$!
 
 # config KEY VALUE...: config.php, from the template that Linux gets
@@ -195,7 +195,9 @@ for kind in mysql pgsql; do
     curl -s -o /dev/null -b "$work/jar" -d ufid="$ufid" --data-urlencode "login=Thirteen@Terranova.net" -d authpass=three -d add_email_address=1 "http://127.0.0.1:$port/xsettings.php"
     is 12 "$(db_get "SELECT maia_user_id FROM users WHERE id = 13")" "another account's login, typed as its address, brings its address over"
 
-    trouble=$(grep "PHP " "$work/php.log" | grep -v -e "/smarty4/" -e "login refused" | sort | uniq -c | head -5)
+    # (of Maia's own files: the system's PEAR modules and Smarty can be older
+    # than its PHP)
+    trouble=$(grep -E "PHP (Warning|Notice|Deprecated|Fatal|Parse)" "$work/php.log" | grep -F -e " in $work/web/" -e "Fatal" | sort | uniq -c | head -5)
     [ -z "$trouble" ] && ok "$db_kind: PHP has nothing to say" || fail "$db_kind: PHP says: $trouble"
     db_close
 done
