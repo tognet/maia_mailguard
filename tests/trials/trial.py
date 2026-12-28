@@ -29,8 +29,25 @@ def res(good, text):
     out(("ok   - " if good else "FAIL - ") + text)
     return good
 def sh(cmd, **kw):
-    r = subprocess.run(["sh", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
-    return r.returncode, r.stdout.decode("utf-8", "replace")
+    import signal
+    r = subprocess.Popen(["sh", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, **kw)
+    try:
+        o = r.communicate(timeout=1200)[0]
+    except subprocess.TimeoutExpired:
+        res(False, "it did not end in 20 minutes: " + cmd[:160])
+        ps = subprocess.run("ps auxwwd 2>/dev/null || ps auxww; for u in postgres _postgresql pgsql; do su -m $u -c \"psql -U postgres -d postgres -x -c 'select pid, state, wait_event_type, wait_event, xact_start, query from pg_stat_activity where datname is not null'\" 2>/dev/null; done; for f in /var/log/maillog; do tail -n 40 $f; done",
+                            shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).stdout.decode("utf-8", "replace")
+        show("what runs meanwhile", ps, 260)
+        try:
+            os.killpg(r.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            o = r.communicate(timeout=30)[0]
+        except subprocess.TimeoutExpired as e:
+            o = e.stdout or b""
+        return 99, o.decode("utf-8", "replace")
+    return r.returncode, o.decode("utf-8", "replace")
 def show(title, text, most=400):
     out("::group::" + title)
     lines = text.rstrip("\n").split("\n")
