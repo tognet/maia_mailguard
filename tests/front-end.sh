@@ -168,14 +168,23 @@ answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n' "$with_kept"
 fi
 
 # 4. A new Maia Mailguard on a database server there is already:
-#    PostgreSQL, on a port of its own, mail on to another server
-answers '1\n2\ndb.example.com\n2\n5433\nmaiadb\nmaiauser\npw1\nmx.example.com\nwww.example.com\nexample.org\n2\nmail.example.org:2525\nyes\n'
+#    PostgreSQL, on a port of its own, mail on to another server. (OpenBSD's
+#    Postfix cannot use PostgreSQL: that is said first, and Enter leaves.)
+if [ "$os" = openbsd ]; then _on='2\n'; else _on=; fi
+answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\n${_on}example.org\\n2\\nmail.example.org:2525\\nyes\\n"
 [ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_LOAD_TABLES=yes' \
     && has 'DBSERVER=db.example.com' && has 'DBTYPE=pgsql' && has 'DBPORT=5433' && has 'DBNAME=maiadb' \
     && has 'DBUSER=maiauser' && has 'WEBSRV=www.example.com' && has 'MAILDOMAIN=example.org' \
     && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.org:2525' \
     && ok "everything but the database: no DB_INSTALL, its tables loaded if empty, the server as answered" \
     || { fail "everything but the database: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
+if [ "$os" = openbsd ]; then
+    answers '1\n2\ndb.example.com\n2\n5433\nmaiadb\nmaiauser\npw1\nmx.example.com\nwww.example.com\n\n'
+    [ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "PostgreSQL does not work for a mail server on OpenBSD" \
+        && ok "a mail server with PostgreSQL on OpenBSD: it is said, and Enter leaves" || { fail "a mail server with PostgreSQL on OpenBSD (status $status):"; tail -n 8 err; }
+else
+    ! shown "PostgreSQL does not work" && ok "PostgreSQL is not warned of here" || fail "PostgreSQL is warned of here"
+fi
 
 # 5. Joining, with the mail server, the scanner and the web interface: the
 #    database is the other hosts', and has its tables; no database and no
