@@ -720,6 +720,27 @@ log_directory = 'log'
     res("status=sent" in o and "TLSv1" in o, "a message sent with STARTTLS is delivered by way of the tables")
     res("SSL enabled" in o, "the connection to PostgreSQL is one with TLS")
 
+def c_my8():
+    """OpenBSD: Postfix's MySQL tables with a MySQL 8 server on another host
+    (the runner's own), and its password methods"""
+    open("/tmp/l.sh", "w").write(r"""
+export PATH=$PATH:/usr/local/sbin:/usr/local/bin
+t() { echo "== $*"; "$@" & p=$!; ( sleep 20; kill -9 $p 2>/dev/null ) & w=$!; wait $p; echo "status $?"; kill $w 2>/dev/null; }
+pkg_add -I postfix--mysql%stable 2>&1 | tail -n 2; pkg_info | grep -e '^postfix' -e '^mariadb'
+/etc/rc.d/smtpd stop >/dev/null 2>&1
+for u in sha2 native; do for tls in "" "tls_verify_cert = yes"; do
+    printf 'hosts = inet:10.0.2.2:3306\nuser = maia%s\npassword = plain-pw-1\ndbname = maia8\nquery = SELECT 1 WHERE "%%s" = "maia.test"\n%s\n' "$u" "$tls" >/etc/postfix/$u.cf
+    chgrp _postfix /etc/postfix/$u.cf; chmod 640 /etc/postfix/$u.cf
+    echo "=== the password by $u, ${tls:-no word about TLS}"
+    t postmap -q maia.test mysql:/etc/postfix/$u.cf; t postmap -q maia.test mysql:/etc/postfix/$u.cf
+    postconf -e "relay_domains = proxy:mysql:/etc/postfix/$u.cf"; postfix stop >/dev/null 2>&1; sleep 1; postfix start >/dev/null 2>&1; sleep 1
+    t postmap -q maia.test proxy:mysql:/etc/postfix/$u.cf
+done; done
+grep -e signal -e warning /var/log/maillog | sort | uniq -c | tail -n 12
+""")
+    st, o = sh("sh /tmp/l.sh"); show("Postfix and a MySQL 8 server", o)
+    res("139" not in o and "signal 11" not in o, "no lookup crashes")
+
 def c_boxes():
     """the menus and lists as this system's own program draws them"""
     prog = {"FreeBSD": "bsddialog", "NetBSD": "cui", "OpenBSD": "dialog"}.get(OS, "whiptail")
@@ -800,7 +821,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink, "pgport": c_pgport, "boxes": c_boxes}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink, "pgport": c_pgport, "my8": c_my8, "boxes": c_boxes}
 start = time.time()
 try:
     CHAINS[chain]()

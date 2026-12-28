@@ -109,6 +109,14 @@ jobs:
           copyback: false
           prepare: pkg install -y python3
           run: python3 tests/trials/trial.py ${{ matrix.chain }}
+      # (the machine reaches it at 10.0.2.2)
+      - name: The runner's MySQL 8 server
+        if: ${{ matrix.chain == 'my8' }}
+        run: |
+          sudo systemctl start mysql; mysql --version
+          sudo mysql -uroot -proot -e "SELECT VERSION(); CREATE DATABASE maia8;
+            CREATE USER 'maiasha2'@'%' IDENTIFIED WITH caching_sha2_password BY 'plain-pw-1'; CREATE USER 'maianative'@'%' IDENTIFIED WITH mysql_native_password BY 'plain-pw-1';
+            GRANT SELECT ON maia8.* TO 'maiasha2'@'%'; GRANT SELECT ON maia8.* TO 'maianative'@'%'; SELECT user, host, plugin FROM mysql.user;"
       - name: The trial, on OpenBSD
         if: ${{ matrix.os == 'openbsd' }}
         uses: vmactions/openbsd-vm@v1
