@@ -99,7 +99,10 @@ if [ "$txrep" = 1 ]; then
     perl frontend/sa-sql.pl look --dir "$sa_dir" --account "$acct" --no-count >/tmp/sa-sql-look 2>&1
     grep -q '^counts=not tried$' /tmp/sa-sql-look && grep -q '^rows=[0-9]' /tmp/sa-sql-look && grep -q '^wrong=0$' /tmp/sa-sql-look \
         && ok "with --no-count its records are looked at, and no more" || { fail "with --no-count:"; cat /tmp/sa-sql-look; }
-    # (another session that holds the table: the test would wait for it)
+    # (another session that holds the table: the test would wait for it. Once
+    # more where it took longer: a virtual machine can stand still, and its
+    # clock can be set, for half a minute meanwhile.)
+    for try in 1 2; do
     perl -MDBI -e '
         our ($dsn, $username, $password); do $ARGV[0];
         my $dbh = DBI->connect($dsn, $username, $password, {RaiseError => 1, PrintError => 0});
@@ -119,6 +122,9 @@ if [ "$txrep" = 1 ]; then
     kill "$holder" 2>/dev/null
     wait "$holder" 2>/dev/null
     rm -f /tmp/sa-sql-locked
+    [ "$took" -gt 25 ] && [ "$try" = 1 ] || break
+    echo "it took $took seconds, by this machine's clock: once more"
+    done
     grep -q '^late=15$' /tmp/sa-sql-look && grep -q '^txrep=unknown$' /tmp/sa-sql-look && [ "$took" -le 25 ] \
         && ok "with the table held by another session, it stops at its limit ($took seconds), and says so" \
         || { fail "with the table held by another session ($took seconds):"; cat /tmp/sa-sql-look; }
