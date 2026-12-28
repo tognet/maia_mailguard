@@ -30,10 +30,12 @@ the login is for. The web server's error log (PHP's, where it has one of its
 own) has a line that begins with "login refused, though the password is
 right", with the names and the ids of both accounts, and what helps:
 
-- The account has the part before the @ for its name, and $address_rewriting_type
-  is 4, so that Maia looks for one that is named with the whole address. Either
+- The account has the part before the @ for its name, and
+  $address_rewriting_type is 4, so that Maia looks for one that is named with
+  the whole address. Either
   the setting belongs to 0, as it was when the accounts were made, or the
-  accounts get their addresses for names.
+  accounts get their addresses for names: maiadbtool.pl
+  --migrate-account-names, or an upgrade, which offers it (account-names.txt).
 
 - The account that the address belongs to is not there any more: it was deleted
   by hand, say, and added again. maiadbtool.pl --check-data lists such rows,

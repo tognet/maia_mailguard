@@ -2,7 +2,9 @@ name: accounts
 
 # Whose account a login is for: the web interface's own pages, against
 # databases of the test's own on the MySQL and the PostgreSQL server that the
-# runner has. See tests/login-names.sh, which can also be run by hand.
+# runner has; and what accounts are named after: maiadbtool.pl's migration, and
+# the upgrade's part in it. See tests/login-names.sh, tests/account-names.sh and
+# tests/names-upgrade.sh, which can also be run by hand.
 #
 # Pull requests into maiad-hardening and pushes to it start it when they
 # change the pages or what they go by. It takes about a minute.
@@ -15,7 +17,12 @@ on:
       - 'files/maia-pgsql.sql'
       - 'files/composer/net-imap/**'
       - 'linux/cfg_tpl/config.php.tmpl'
+      - 'linux/cfg_tpl/maia.conf.tmpl'
+      - 'linux/maia_scripts/maiadbtool.pl'
+      - 'upgrade/account-names.sh'
       - 'tests/databases.sh'
+      - 'tests/account-names.sh'
+      - 'tests/names-upgrade.sh'
       - 'tests/login-names.sh'
       - 'tests/imap-stand-in.py'
       - '.github/workflows/accounts.yml'
@@ -44,8 +51,12 @@ jobs:
       - name: The databases and what the pages need
         run: |
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
-          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-smtp php-net-socket php-auth-sasl smarty4 >/dev/null
+          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-smtp php-net-socket php-auth-sasl smarty4 libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/dev/null
           sudo systemctl start mysql postgresql
           mysql --version; psql --version; php --version | head -n 1
       - name: Whose account a login is for
         run: sudo -E sh tests/login-names.sh
+      - name: What accounts are named after, and migrating that
+        run: sudo -E sh tests/account-names.sh
+      - name: The upgrade's part in it
+        run: sudo -E sh tests/names-upgrade.sh

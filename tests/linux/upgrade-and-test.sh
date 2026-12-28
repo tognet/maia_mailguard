@@ -355,6 +355,34 @@ else
     fail "TxRep was not set up in SQL here:"; cat /tmp/sa-sql-old.log
 fi
 
+note "accounts named with their whole addresses, with MIGRATE_ACCOUNT_NAMES=yes"
+# (logins by IMAP, as a site has them that asks a mail server: the setting that
+# goes with the names is changed too)
+_kept=/tmp/names-kept; mkdir -p "$_kept"
+cp -p /etc/maia/maia.conf /var/www/html/maia/config.php "$_kept/"
+sed -i "s/^\\( *\\\$auth_method = \\).*;/\\1'imap';/" /etc/maia/maia.conf /var/www/html/maia/config.php
+db_maia "INSERT INTO users (id, priority, policy_id, email, maia_user_id, maia_domain_id) VALUES (9001, 7, 1, 'names-test@example.com', 9001, 0)"
+db_maia "INSERT INTO maia_users (id, user_name, primary_email_id) VALUES (9001, 'names-test', 9001)"
+names_now() { echo "$(db_maia "SELECT user_name FROM maia_users WHERE id = 9001") $(grep -h '^ *\$address_rewriting_type = ' /etc/maia/maia.conf /var/www/html/maia/config.php | tr -dc '0-9')"; }
+MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-names-no.log 2>&1 \
+    && [ "$(names_now)" = "names-test 00" ] && ok "without that line, no name changes" || { fail "without that line: $(names_now)"; tail -n 20 /tmp/upgrade-names-no.log; }
+printf 'UPGRADE\nMIGRATE_ACCOUNT_NAMES=yes\nSPAMASSASSIN=package\n' >installer.tmpl
+MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-names.log 2>&1 \
+    && ok "with it, the upgrade ran to its end" || { fail "with it, the upgrade stopped with status $?"; tail -n 20 /tmp/upgrade-names.log; }
+grep -i -e 'account' /tmp/upgrade-names.log | head -n 12
+[ "$(names_now)" = "names-test@example.com 44" ] && ok "the account has its address for a name, and maia.conf and config.php go by it" || fail "the account, and the two files: $(names_now)"
+_named=$(ls -d /var/backups/maia-upgrade-* | tail -n 1)
+if [ "$_named" != "$backup" ] && sh "$_named/rollback.sh" >/tmp/rollback-names.log 2>&1 && [ "$(names_now)" = "names-test 00" ]; then
+    ok "its rollback.sh gives the old name back, and the files"
+    rm -rf "${_named:?}"
+else
+    fail "after its rollback.sh: $(names_now)"; cat /tmp/rollback-names.log
+fi
+db_maia "DELETE FROM users WHERE id = 9001; DELETE FROM maia_users WHERE id = 9001"
+cat "$_kept/maia.conf" >/etc/maia/maia.conf; cat "$_kept/config.php" >/var/www/html/maia/config.php
+for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+printf 'UPGRADE\nSPAMASSASSIN=package\n' >installer.tmpl
+
 note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
 modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
