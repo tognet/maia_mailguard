@@ -352,6 +352,8 @@ def c_hosts():
         # (its Postfix cannot use PostgreSQL)
         q = new_install("mxscan", delivery="server", cron=False, **a)
         i = next(n for n, x in enumerate(q) if "domain this server takes" in x.title)
+        # (the package that draws the menus, which the first run installs)
+        person("left at the first box", "./install", [Q("Menus for the questions", "enter", maybe=True), Q("a few questions first", "leave")], True, 1)
         b = snapshot()
         person("the mail server and scanner with PostgreSQL: left", "./install", q[:i] + [Q("PostgreSQL does not work for a mail server", "enter")], True, 1)
         unchanged("the mail server and scanner with PostgreSQL: left", b)
