@@ -513,6 +513,14 @@ rpm -V pam shadow-utils libxcrypt dovecot; cat /etc/login.defs | grep -v '^#' | 
     st, o = sh("./install --check --unattended --mail=tester@%s" % DOMAIN)
     show("after", sh("sh tests/mailboxes-test.sh %s http://127.0.0.1/maia %s; doveadm auth test t2 Maia-test-0a1b2c3d4e5f; doveadm auth test t1 Maia-test-0a1b2c3d4e5f" % (DOMAIN, sys.executable))[1])
 
+def c_php():
+    """which PHP a host ends up with"""
+    unattended("an install to start from", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan web cron\nDB_INSTALL\n" % DOMAIN)
+    show("packages", sh("""dpkg -l | grep -i -e php -e debsury; ls -l /etc/apache2/mods-enabled | grep -e php -e mpm; ls -l /etc/alternatives/php; php -v; php -m | tr '\\n' ' '
+        cat /etc/apt/sources.list.d/php.list; ls /etc/apt/preferences.d; echo '<?php echo phpversion(), " ", implode(" ", get_loaded_extensions());' >/var/www/html/v.php; curl -s http://127.0.0.1/v.php; rm /var/www/html/v.php
+        apachectl -t; for p in php8.4-mcrypt php8.6-mcrypt php-common php-gd php-phpseclib3 php-constant-time php-random-compat php8.4-common; do apt-cache policy $p; done; apt-cache show php8.4-mcrypt php-phpseclib3 | grep -e ^Version -e ^Depends; apt-get -s upgrade | grep -e Inst -e upgraded""")[1])
+    show("the installer's log of PHP", sh("grep -n -i -A14 -e 'NEW packages' -e 'be upgraded' install.log | grep -i -e php -e NEW -e upgraded")[1])
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -584,7 +592,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php}
 start = time.time()
 try:
     CHAINS[chain]()

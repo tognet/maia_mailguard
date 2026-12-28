@@ -51,7 +51,7 @@ else
         v=$(pkg_info -e 'postgresql*-client' 2>/dev/null | sed -n 's/^postgresql\([0-9]*\)-client.*/\1/p' | head -n 1)
         pkgin -y install "postgresql$v-server" && install -m 555 /usr/pkg/share/examples/rc.d/pgsql /etc/rc.d/pgsql && echo pgsql=YES >>/etc/rc.conf \
             && echo 'pgsql_init_flags="--encoding=UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256"' >>/etc/rc.conf \
-            && /etc/rc.d/pgsql initdb && /etc/rc.d/pgsql start; me=pgsql ;;
+            && env -u LANG LC_ALL=C /etc/rc.d/pgsql initdb && env -u LANG LC_ALL=C /etc/rc.d/pgsql start; me=pgsql ;;
     *)
         me=postgres
         if has apt-get; then DEBIAN_FRONTEND=noninteractive apt-get install -y -q postgresql && systemctl start postgresql
