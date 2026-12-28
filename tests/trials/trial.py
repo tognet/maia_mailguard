@@ -728,8 +728,11 @@ export PATH=$PATH:/usr/local/sbin:/usr/local/bin
 t() { echo "== $*"; "$@" & p=$!; ( sleep 20; kill -9 $p 2>/dev/null ) & w=$!; wait $p; echo "status $?"; kill $w 2>/dev/null; }
 pkg_add -I postfix--mysql%stable 2>&1 | tail -n 2; pkg_info | grep -e '^postfix' -e '^mariadb'
 /etc/rc.d/smtpd stop >/dev/null 2>&1
+gw=$(route -n get default | awk '/gateway:/ { print $2 }'); ifconfig | grep 'inet '; echo "gateway $gw"
+for h in $gw 10.0.2.2 192.168.122.1; do nc -w 5 $h 3306 </dev/null 2>&1 | head -c 60 | strings | head -n 2 >/tmp/nc.out; [ -s /tmp/nc.out ] && { cat /tmp/nc.out; break; }; echo "nothing at $h"; h=; done
+[ -n "$h" ] || exit 0
 for u in sha2 native; do for tls in "" "tls_verify_cert = yes"; do
-    printf 'hosts = inet:10.0.2.2:3306\nuser = maia%s\npassword = plain-pw-1\ndbname = maia8\nquery = SELECT 1 WHERE "%%s" = "maia.test"\n%s\n' "$u" "$tls" >/etc/postfix/$u.cf
+    printf 'hosts = inet:%s:3306\nuser = maia%s\npassword = plain-pw-1\ndbname = maia8\nquery = SELECT 1 WHERE "%%s" = "maia.test"\n%s\n' "$u" "$tls" >/etc/postfix/$u.cf
     chgrp _postfix /etc/postfix/$u.cf; chmod 640 /etc/postfix/$u.cf
     echo "=== the password by $u, ${tls:-no word about TLS}"
     t postmap -q maia.test mysql:/etc/postfix/$u.cf; t postmap -q maia.test mysql:/etc/postfix/$u.cf
