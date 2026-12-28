@@ -38,6 +38,8 @@ on:
       - 'tests/check-log.sh'
       - 'tests/site-settings.sh'
       - 'tests/conf-update.sh'
+      - 'tests/rescue-apt.sh'
+      - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
       - 'upgrade/conf-update.*'
@@ -75,6 +77,8 @@ on:
       - 'tests/check-log.sh'
       - 'tests/site-settings.sh'
       - 'tests/conf-update.sh'
+      - 'tests/rescue-apt.sh'
+      - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
       - 'upgrade/conf-update.*'
@@ -131,6 +135,10 @@ jobs:
         run: |
           sh tests/site-settings.sh
           sh tests/conf-update.sh
+      # rescue mode's packages, removed and installed again by apt, with
+      # small ones of the test's own
+      - name: Rescue mode's packages, with apt
+        run: sudo sh tests/rescue-apt.sh
       # the ports that have to be open, and the firewalls that it knows of,
       # with stand-ins for their commands
       - name: The installer's word on the firewall
