@@ -343,9 +343,10 @@ markers_there && [ "$(backups)" = 0 ] && [ "$(sql 'SELECT id FROM other_app.t')"
 # a certificate in Maia's tls/ (mailboxes on this host), which may be a real
 # one put there: --rescue leaves it where it is
 install -d -m 755 "$conf/tls"
-echo "rescue-test certificate" >"$conf/tls/mail.crt"
-echo "rescue-test key" >"$conf/tls/mail.key"
+printf '[req]\nprompt = no\ndistinguished_name = dn\n[dn]\nCN = rescue-test certificate\n' >/tmp/rescue-test.cnf
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -config /tmp/rescue-test.cnf -keyout "$conf/tls/mail.key" -out "$conf/tls/mail.crt" 2>/dev/null
 chmod 600 "$conf/tls/mail.key"
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" >/tmp/rescue-test.tls
 
 note "3. --rescue, unattended, Maia's database wiped, with a dump, and ClamAV kept as it is"
 # (the settings of the mail server and of the scanner's programs: where
@@ -434,7 +435,7 @@ backup=$(ls -d /var/backups/maia-rescue-* 2>/dev/null | tail -n 1)
     && ok "the new install has neither marker" || fail "a marker is still there"
 grep -q "$pass3" "$conf/maia.conf" && ok "maia.conf has the new password" || fail "maia.conf has not the new password"
 [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && ok "the other database stays" || fail "the other database is gone"
-grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'rescue-test key' "$conf/tls/mail.key" 2>/dev/null \
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" 2>/dev/null | cmp -s - /tmp/rescue-test.tls \
     && [ ! -e "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/tls" ] \
     && ok "the TLS certificate and key in $conf/tls stayed where they were" \
     || fail "the TLS certificate and key in $conf/tls did not stay where they were"

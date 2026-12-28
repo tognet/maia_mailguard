@@ -170,9 +170,10 @@ note "4. --rescue once more, with MySQL 8.4 usable: Maia's database is dropped, 
 # a certificate in Maia's tls/ (mailboxes on this host), which may be a real
 # one put there: --rescue leaves it where it is
 install -d -m 755 "$conf/tls"
-echo "rescue-test certificate" >"$conf/tls/mail.crt"
-echo "rescue-test key" >"$conf/tls/mail.key"
+printf '[req]\nprompt = no\ndistinguished_name = dn\n[dn]\nCN = rescue-test certificate\n' >/tmp/rescue-test.cnf
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -config /tmp/rescue-test.cnf -keyout "$conf/tls/mail.key" -out "$conf/tls/mail.crt" 2>/dev/null
 chmod 600 "$conf/tls/mail.key"
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" >/tmp/rescue-test.tls
 sql "CREATE TABLE maia.rescue_marker (id INT); INSERT INTO maia.rescue_marker VALUES (1);"
 echo "# rescue-test marker" >>"$conf/maia.conf"
 n=$(backups)
@@ -250,7 +251,7 @@ _said=$(sed -n '/^==> Rescue mode$/,/Ready for a new install/p' /tmp/install-aga
     && ok "the old configuration is in the backup folder" || fail "the old configuration is not in the backup folder"
 [ -z "$(sql "SHOW TABLES FROM maia LIKE 'rescue_marker'")" ] && grep -q "$pass4" "$conf/maia.conf" \
     && ok "the new install has neither marker, and the new password" || fail "the new install is not a new one"
-grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'rescue-test key' "$conf/tls/mail.key" 2>/dev/null \
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" 2>/dev/null | cmp -s - /tmp/rescue-test.tls \
     && [ ! -e "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/tls" ] \
     && ok "the TLS certificate and key in $conf/tls stayed where they were" \
     || fail "the TLS certificate and key in $conf/tls did not stay where they were"
