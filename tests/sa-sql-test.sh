@@ -86,7 +86,7 @@ case "$left" in 0 | 00) ok "the installer's own tests left nothing in the databa
 
 if [ "$txrep" = 1 ]; then
     if [ "$scanned" = 1 ]; then
-        got=$(db "SELECT count(*), min(username), max(username), max(signedby), min(msgcount) FROM txrep")
+        got=$(db "SELECT count(*), min(username), max(username), max(signedby), min(msgcount) FROM txrep WHERE ip <> 'signer'")
         case "$got" in
         "0|"* | *[!0-9a-z\|]*) fail "TxRep has no records of the mail that was scanned: $got" ;;
         *"|maia|maia||"[1-9]*) ok "TxRep has records of the senders of the mail that was scanned, all under one name, none kept by signer ($got)" ;;
@@ -159,6 +159,26 @@ fi
 grep -v 'Learned tokens' /tmp/sa-sql-learn | grep -q . && { fail "sa-learn had more to say:"; grep -v 'Learned tokens' /tmp/sa-sql-learn | head -n 5; }
 as_acct "PATH=$path; $learn --forget $msg" >/dev/null 2>&1
 [ "$txrep" = 1 ] && db "DELETE FROM txrep WHERE email LIKE '%learn.example' OR email = '192.0.2.9'"
+# Spam that came through two relays, and is learned as spam and then as ham:
+# all of it is for the relay that its scan chose (a fix of Maia's, which the
+# system's package has not)
+if [ "$txrep" = 1 ] && as_acct "PATH=$path; spamassassin -V" 2>/dev/null | grep -q 'version .*-maia'; then
+    {
+        echo "Received: from relay.learn.example (relay.learn.example [198.51.100.7]) by here.example; $(date '+%a, %d %b %Y %H:%M:%S +0000')"
+        echo "Received: from origin.learn.example (origin.learn.example [203.0.113.9]) by relay.learn.example; $(date '+%a, %d %b %Y %H:%M:%S +0000')"
+        sed -e 1d -e 's/test@learn/two@learn/' -e 's/sa-sql-test/sa-sql-two/' -e 's/carpets/rugs/' "$msg"
+    } >"$msg-two"
+    chmod 644 "$msg-two"
+    as_acct "PATH=$path; spamassassin -L --cf='body MAIA_TWO /wholesale rugs/' --cf='score MAIA_TWO 12' <$msg-two" >/tmp/sa-sql-two 2>&1
+    as_acct "PATH=$path; $learn --spam $msg-two; $learn --ham $msg-two" >>/tmp/sa-sql-two 2>&1
+    got=$(db "SELECT ip, msgcount, round(totscore) FROM txrep WHERE email = 'two@learn.example' ORDER BY ip" | tr '\n' ' ')
+    other=$(db "SELECT count(*) FROM txrep WHERE email = '203.0.113.9' OR ip LIKE '203.0%'")
+    grep -q 'MAIA_TWO' /tmp/sa-sql-two && [ "$got" = "198.51|2|-20 none|2|-20 " ] && [ "$other" = 0 ] \
+        && ok "spam of two relays, learned as spam and then as ham, is all for the relay that the scan chose" \
+        || { fail "spam of two relays, learned as spam and then as ham: '$got', and $other records of the other relay"; tail -n 20 /tmp/sa-sql-two; db "SELECT email, ip, msgcount, totscore FROM txrep WHERE email LIKE '%learn.example' OR email LIKE '203.0%' OR email LIKE '198.51%'"; }
+    as_acct "PATH=$path; $learn --forget $msg-two" >/dev/null 2>&1
+    db "DELETE FROM txrep WHERE email LIKE '%learn.example' OR email IN ('198.51.100.7', '203.0.113.9')"
+fi
 
 # The nightly job
 job="$scripts/maiadbtool.pl --expire-bayes --expire-txrep 120"
