@@ -76,8 +76,10 @@ install_web_packages() {
   apt-get install -y php-xml
   apt-get install -y php-pear
 
-  # add supplemental repo
-  add-php-extras.sh
+  # mcrypt: the web interface decrypts quarantined mail that maiad stored
+  # encrypted ($key_file) with it; and phpseclib, with what it needs
+  apt-get install -y php8.4-mcrypt
+  apt-get install -y php-phpseclib3 php-constant-time php-random-compat
 
   apt-get install -y smarty3
   [ -e /usr/share/php/Smarty ] || ln -s /usr/share/php/smarty3/ /usr/share/php/Smarty
