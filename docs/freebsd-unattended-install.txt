@@ -171,7 +171,9 @@ ROLES= gives them, and leaves an unused web interface from before 1.05
 where it is, unless there is a line OLD_WEB=move or
 OLD_WEB=upgrade. What this version needs that is missing is installed.
 The configuration files are brought up to date ("The configuration files" in
-upgrade.txt), unless there is a line UPGRADE_CONF=no.
+upgrade.txt), unless there is a line UPGRADE_CONF=no. Accounts with short names
+keep them, unless there is a line MIGRATE_ACCOUNT_NAMES=yes
+(account-names.txt).
 
 For rescue mode instead, the installer takes --rescue (or
 MAIA_INSTALL_RESCUE=1): Maia's folders move aside, and so do the settings of
