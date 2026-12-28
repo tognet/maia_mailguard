@@ -1634,10 +1634,6 @@ if [ -s "$tmp/scan-missing" ] || [ -s "$tmp/web-missing" ] || [ "$need_php" = 1 
         else
             echo "It is installed first, as installers/$pk_name.sh installs it (linux/packages/$pk_name.sh:"
             echo "$( [ "$need_scan" = 1 ] && echo 'the Perl modules')$( [ "$need_scan$need_web" = 11 ] && echo ' and ')$( [ "$need_web" = 1 ] && echo "the web interface's packages"))."
-            if [ "$need_web" = 1 ] && grep -q add-php-extras "linux/packages/$pk_name.sh"; then
-                echo "On this system that adds the packages.sury.org repository for PHP's extras, as"
-                echo "the installer does."
-            fi
         fi
         echo "That can upgrade packages already installed."
     fi

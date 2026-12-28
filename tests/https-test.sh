@@ -123,8 +123,26 @@ https_conf_as_it_is=$(cat "$https_file")
 ( https_conf() { echo "$https_mark"; echo "ThisIsNoSetting on"; }; https_setup; echo "is $https_is, $web_scheme" ) >"$work/bad" 2>&1
 grep -q '^is failed, http$' "$work/bad" && grep -q 'HTTPS could not be set up' "$work/bad" && [ -f "$https_file.failed" ] && [ ! -f "$https_file" ] \
     && t_ok "settings that the web server does not take are put away, and it is said" || { t_fail "settings that the web server does not take:"; cat "$work/bad"; }
+rm -f "$https_file.failed"
+# the same, where it is the certificate and the key that do not go together,
+# which Apache finds out only when it starts: its reason is shown
+openssl genrsa -out "$work/other.key" 2048 2>/dev/null
+( https_conf() { printf '%s\n' "$https_conf_as_it_is" | sed "s|$(tls_key)|$work/other.key|"; }; https_setup; echo "is $https_is, $web_scheme" ) >"$work/bad" 2>&1
+if grep -q '^is failed, http$' "$work/bad" && [ ! -f "$https_file" ] && { [ "$https_on" = openbsd ] || grep -q 'AH0[0-9]*: ' "$work/bad"; }; then
+    t_ok "with a key that is not the certificate's, the web server's own reason is shown"
+else t_fail "a key that is not the certificate's:"; cat "$work/bad"; fi
 page http://localhost/maia/login.php "and http goes on"
 rm -f "$https_file.failed"
+
+# and where installer.tmpl names a key of another certificate, or a file that
+# is no certificate: it is not tried, and what is wrong is said
+for pair in "$crt $work/other.key" "$work/other.key $work/other.key"; do
+    printf 'TLS_CERT=%s\nTLS_KEY=%s\n' "${pair% *}" "${pair#* }" >>installer.tmpl
+    ( maia_tls_cert=; maia_tls_key=; pf_own_cert() { :; }; https_setup; echo "is $https_is, $web_scheme" ) >"$work/pair" 2>&1
+    grep -q '^is failed, http$' "$work/pair" && grep -q -e 'is not the one of the certificate' -e 'is not a certificate that can be read' "$work/pair" \
+        && t_ok "a wrong certificate or key is named: $(grep -m 1 'TLS_CERT and TLS_KEY' "$work/pair")" || { t_fail "a wrong certificate or key:"; cat "$work/pair"; }
+    cat "$work/tmpl" >installer.tmpl
+done
 
 # settings of the site's own on port 443: left as they are
 https_setup >/dev/null 2>&1
