@@ -209,14 +209,6 @@ box_height() {
     _need=$(box_need "$1" "$2") _most=$(box_rows)
     if [ "$_need" -gt "$_most" ]; then echo "$_most"; else echo "$_need"; fi
 }
-# scroll_if_tall TEXT EXTRA: whiptail cuts a text taller than its box
-# short, unless told to let it scroll (dialog and bsddialog scroll it
-# themselves); prints the option, when it is needed
-scroll_if_tall() {
-    [ "$menu_prog" = whiptail ] || return 0
-    [ "$(box_need "$1" "$2")" -gt "$(box_rows)" ] && echo --scrolltext
-    return 0
-}
 # wt ARGS: one box, drawn by $menu_prog on the terminal; the answer is
 # printed. The programs take the same boxes and arguments; the options that
 # differ are in no_names, default_no, text_as_is and stars. They write the
@@ -238,14 +230,74 @@ wt() {
     fi
 }
 
+# ui_pages TITLE TEXT EXTRA: a text that is taller than there is room for, in
+# a box that needs EXTRA rows beside it: all but its last part, in boxes of
+# their own, with Enter for the next. ui_text is what is left for the box
+# itself, and ui_title its title; both are what they were where all of it
+# fits. Status 1 when it was left (Esc).
+#
+# (Else whiptail puts the cursor into such a text, and takes no Enter for an
+# answer before a Tab, or cuts it short above a list. dialog shows no box at
+# all where there is no room for a list under its text.) A page ends with a
+# paragraph where it can, but for the last, which would leave a question with
+# nothing above it; or before a line of a list.
+ui_pages() {
+    ui_title=$1 ui_text=$2
+    [ "$(box_need "$2" "$3")" -gt "$(box_rows)" ] || return 0
+    _most=$(box_rows)
+    _pages=$(printf '%s\n' "$2" | fold -s -w "$(($(box_cols) - 6))" | awk -v full="$((_most - 7))" -v last="$((_most - $3))" '
+        { sub(/[ \t]+$/, ""); line[++n] = $0 }
+        function put(from, to,   i) {
+            while (from <= to && line[from] == "") from++
+            while (to >= from && line[to] == "") to--
+            for (i = from; i <= to; i++) print line[i]
+        }
+        END {
+            if (last < 3) last = 3
+            for (i = 1; i <= n; i++) if (line[i] == "") final = i
+            more = int((n - last + full - 1) / full)
+            at = 0
+            while (more > 0) {
+                # the page ends after this many lines at least, and at most
+                low = n - at - last - (more - 1) * full
+                if (low < 1) low = 1
+                high = full < n - at - 1 ? full : n - at - 1
+                end = 0
+                for (i = high; i >= low && !end; i--) if (line[at + i] == "" && at + i != final) end = i
+                for (i = high; i >= low && !end; i--) if (line[at + i + 1] ~ /^ *- /) end = i
+                if (!end && final > at && final - at >= low && final - at <= high) end = final - at
+                if (!end) end = high
+                put(at + 1, at + end); print "\f"
+                at += end; more--
+            }
+            put(at + 1, n)
+        }')
+    _of=$(($(printf '%s\n' "$_pages" | grep -c "$(printf '\f')") + 1))
+    _ok=--ok-label
+    [ "$menu_prog" = whiptail ] && _ok=--ok-button
+    _page=1
+    while [ "$_page" -lt "$_of" ]; do
+        ui_text=$(printf '%s\n' "$_pages" | awk -v page="$_page" 'BEGIN { p = 1 } /^\f$/ { p++; next } p == page')
+        wt --title "$1 ($_page of $_of)" "$_ok" More --msgbox "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)" || return 1
+        _page=$((_page + 1))
+    done
+    ui_text=$(printf '%s\n' "$_pages" | awk -v page="$_of" 'BEGIN { p = 1 } /^\f$/ { p++; next } p == page')
+    ui_title="$1 ($_of of $_of)"
+}
+
 # show_text TEXT: for plain text questions, wrapped and set in a little
 show_text() { printf '%s\n' "$1" | fold -s -w 74 | sed -e 's/[[:space:]]*$//' -e 's/^/  /' >&2; }
 
 # ui_note TITLE TEXT: status 1 when it was left (Esc)
-# shellcheck disable=SC2046
 ui_note() {
     case "$mode" in
-    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" "$(box_cols)" || return 1 ;;
+    menus)
+        ui_title=$1 ui_text=$2
+        # (dialog, bsddialog and cui.pl scroll a text alone themselves, and
+        # Enter is an answer there)
+        [ "$menu_prog" != whiptail ] || ui_pages "$1" "$2" 7 || return 1
+        wt --title "$ui_title" --msgbox "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)" || return 1
+        ;;
     *) say ""; say "$1"; show_text "$2" ;;
     esac
 }
@@ -338,7 +390,9 @@ ui_input() {
     menus)
         _box=--inputbox _stars=
         if [ "${4:-}" = secret ]; then _box=--passwordbox _stars=$stars; fi
-        wt --title "$1" $_stars "$_box" "$2" "$(box_height "$2" 8)" "$(box_cols)" "$3" || return 1
+        ui_title=$1 ui_text=$2
+        [ "$menu_prog" = cui ] || ui_pages "$1" "$2" 8 || return 1
+        wt --title "$ui_title" $_stars "$_box" "$ui_text" "$(box_height "$ui_text" 8)" "$(box_cols)" "$3" || return 1
         ;;
     *)
         say ""
@@ -403,8 +457,10 @@ ui_menu() {
             _n=$((_n - 1))
         done
         [ "$_count" -gt 12 ] && _count=12
-        wt --title "$_title" --default-item "$_default" $no_names \
-            --menu "$_text" "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@" || return 1
+        ui_title=$_title ui_text=$_text
+        [ "$menu_prog" = cui ] || ui_pages "$_title" "$_text" $((7 + _count)) || return 1
+        wt --title "$ui_title" --default-item "$_default" $no_names \
+            --menu "$ui_text" "$(box_height "$ui_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@" || return 1
         ;;
     *)
         say ""
@@ -456,8 +512,10 @@ ui_checklist() {
             _n=$((_n - 1))
         done
         [ "$_count" -gt 14 ] && _count=14
-        _got=$(wt --title "$_title" $no_names --checklist "$_text" \
-            "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@") || return 1
+        ui_title=$_title ui_text=$_text
+        [ "$menu_prog" = cui ] || ui_pages "$_title" "$_text" $((7 + _count)) || return 1
+        _got=$(wt --title "$ui_title" $no_names --checklist "$ui_text" \
+            "$(box_height "$ui_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@") || return 1
         # (whiptail puts each tag in quotes)
         printf '%s\n' $_got | tr -d '"' | sed '/^$/d'
         ;;
@@ -503,15 +561,16 @@ yes_label= no_label=
 ui_yesno() {
     case "$mode" in
     menus)
-        _opts=$(scroll_if_tall "$2" 7)
-        [ "$3" = yes ] || _opts="$_opts $default_no"
+        ui_title=$1 ui_text=$2 _opts=
+        [ "$menu_prog" != whiptail ] || ui_pages "$1" "$2" 7 || return 255
+        [ "$3" = yes ] || _opts=$default_no
         if [ -n "$yes_label" ]; then
             _yl=--yes-label _nl=--no-label
             [ "$menu_prog" = whiptail ] && _yl=--yes-button _nl=--no-button
-            wt --title "$1" $_opts "$_yl" "$yes_label" "$_nl" "$no_label" --yesno "$2" "$(box_height "$2" 7)" "$(box_cols)"
+            wt --title "$ui_title" $_opts "$_yl" "$yes_label" "$_nl" "$no_label" --yesno "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)"
             return
         fi
-        wt --title "$1" $_opts --yesno "$2" "$(box_height "$2" 7)" "$(box_cols)"
+        wt --title "$ui_title" $_opts --yesno "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)"
         ;;
     *)
         say ""
