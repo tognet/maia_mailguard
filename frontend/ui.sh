@@ -361,6 +361,11 @@ ui_input() {
     esac
 }
 
+# ui_room: how long a line of a menu or a list can be: a box's width less what
+# the programs draw beside it: the sides of the box, and of the list in it,
+# "[*] " before each line, and a bar where the list scrolls
+# (tests/boxes.py room PROGRAM measures it)
+ui_room() { echo $(($(box_cols) - 12)); }
 # ui_fit ROOM LABEL: a line of a menu or a list, no longer than ROOM. What is
 # after a tab in it, a path for instance, is there only where all of it fits;
 # a line that is too long without that ends with "..." after a whole word.
@@ -391,8 +396,7 @@ ui_menu() {
     case "$mode" in
     menus)
         _count=$(($# / 2))
-        # (the box's sides, and what whiptail sets beside a list that scrolls)
-        _room=$(($(box_cols) - 6)) _n=$_count
+        _room=$(ui_room) _n=$_count
         while [ "$_n" -gt 0 ]; do
             set -- "$@" "$1" "$(ui_fit "$_room" "$2")"
             shift 2
@@ -445,8 +449,7 @@ ui_checklist() {
     case "$mode" in
     menus)
         _count=$(($# / 3))
-        # (the box's sides, and "[*] " before each)
-        _room=$(($(box_cols) - 9)) _n=$_count
+        _room=$(ui_room) _n=$_count
         while [ "$_n" -gt 0 ]; do
             set -- "$@" "$1" "$(ui_fit "$_room" "$2")" "$3"
             shift 3

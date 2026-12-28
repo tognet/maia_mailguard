@@ -1355,12 +1355,13 @@ fi
 tick_maiadb=off
 _wipe="   Wipe Maia's database: "
 if [ -n "$db_state" ]; then
-    _wipe="${_wipe}reinstall Maia's schema ($db_db, "
+    # (what is after the tab is there where the box has the room)
+    _wipe="   Wipe Maia's database" _again=": reinstall Maia's schema$(printf '\t') ($db_db, $db_size MB)"
     case "$db_state" in
-    empty) found_maiadb="${_wipe}empty already)" ;;
-    damaged) found_maiadb="${_wipe}$db_size MB, not in order)"; tick_maiadb=on ;;
-    nologin) found_maiadb="${_wipe}$db_size MB, its login fails)"; tick_maiadb=on ;;
-    *) found_maiadb="${_wipe}$db_size MB)" ;;
+    empty) found_maiadb="$_wipe: reinstall Maia's schema$(printf '\t') ($db_db, empty already)" ;;
+    damaged) found_maiadb="$_wipe, not in order$_again"; tick_maiadb=on ;;
+    nologin) found_maiadb="$_wipe, login fails$_again"; tick_maiadb=on ;;
+    *) found_maiadb="$_wipe$_again" ;;
     esac
 elif [ "$can_drop" = 1 ]; then
     found_maiadb="${_wipe}there is no $db_db here"

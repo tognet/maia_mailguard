@@ -335,7 +335,10 @@ roles_find() {
             _by="no web server here serves it"
         fi
         why_web="$_what: $_by"
-        tick_web="$_short: ${_by%% (*}$_tab ($web_here)"
+        # (without the file that says so; the bracket as a variable, as OpenBSD's
+        # ksh takes one in ${ } for the beginning of something)
+        _open=' ('
+        tick_web="$_short: ${_by%%"$_open"*}$_tab ($web_here)"
     fi
 
     mx_find
