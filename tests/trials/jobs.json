@@ -1,3 +1,1 @@
-{"rocky-9": "ownmail text", "rocky-10": "clear options", "almalinux-9": "unattended", "almalinux-10": "later", "centos-10": "text", "fedora-44": "hosts", "fedora-45": "older",
- "debian-13": "oldweb clear unfinished", "debian-12": "legacy earlier", "ubuntu-24": "options unattended", "arch": "ownmail oldweb",
- "freebsd-15": "legacy clear older hosts", "openbsd-7.9": "hosts older", "openbsd-8.0": "ownmail clear", "netbsd-10.2": "hosts", "netbsd-11.1": "clear unfinished"}
+{"rocky-9": "logins", "openbsd-8.0": "menus", "netbsd-10.2": "hosts", "netbsd-11.1": "unfinished"}

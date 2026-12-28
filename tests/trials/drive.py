@@ -210,6 +210,13 @@ class Person:
         lines = text.split("\n")
         return lines[-34:]
 
+    def kill(self, pid):
+        for what in (lambda: os.killpg(os.getpgid(pid), signal.SIGKILL), lambda: os.kill(pid, signal.SIGKILL)):
+            try:
+                what()
+                return
+            except OSError as e:
+                self.write(">>>> it could not be stopped: %s" % e)
     def run(self):
         self.screen = pyte.Screen(self.size[1], self.size[0])
         self.stream = pyte.Stream(self.screen)
@@ -229,7 +236,7 @@ class Person:
             alive = self.read(0.8, 30)
             if not alive:
                 break
-            if self.when:
+            if self.when and any(re.search("Install Maia Mailguard|answers that were given", t) for t, _ in self.asked):
                 pattern, what = self.when
                 if re.search(pattern, self.plain()):
                     self.write("", ">>>> at '%s': %s" % (pattern, what))
@@ -237,21 +244,21 @@ class Person:
                     if what == "ctrl-c":
                         self.send("\x03")
                     elif what == "kill":
-                        os.killpg(os.getpgid(pid), signal.SIGKILL)
+                        self.kill(pid)
                     self.text = ""
                     continue
             if time.time() - start > self.limit:
                 self.write(">>>> stopped: it took more than %d seconds; the screen:" % self.limit, *self.rows())
                 self.unforeseen.append("it did not end")
-                os.killpg(os.getpgid(pid), signal.SIGKILL)
+                self.kill(pid)
                 break
             got = self.question()
             if got is None:
                 if time.time() - self.last > 900:
                     self.write(">>>> stopped: nothing came for 15 minutes; the screen:", *self.rows())
-                    self.write("it runs:", os.popen("ps ax | tail -n 25").read())
+                    self.write("it runs:", os.popen("ps ax -o pid,ppid,stat,command | tail -n 40").read())
                     self.unforeseen.append("it stands still:\n" + "\n".join([r for r in self.rows() if r][-6:]))
-                    os.killpg(os.getpgid(pid), signal.SIGKILL)
+                    self.kill(pid)
                     break
                 continue
             # (twice the same, half a second apart: it waits for an answer)

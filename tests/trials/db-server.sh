@@ -46,8 +46,10 @@ else
             && su -l _postgresql -c "initdb -D /var/postgresql/data -U postgres --auth-local=trust --auth-host=scram-sha-256 -E UTF8 --locale=C" \
             && rcctl enable postgresql && rcctl start postgresql; me=_postgresql ;;
     NetBSD)
-        p=$(pkgin -p search '^postgresql[0-9]*-server' 2>/dev/null | sed 's/-server-.*/-server/' | grep '^postgresql' | sort | tail -n 1)
-        pkgin -y install "$p" && install -m 555 /usr/pkg/share/examples/rc.d/pgsql /etc/rc.d/pgsql && echo pgsql=YES >>/etc/rc.conf \
+        # (the version whose client Perl's driver uses)
+        ( . ./netbsd/scripts/installer-lib.sh; . ./netbsd/scripts/packages-lib.sh; pkgin_all p5-DBD-postgresql )
+        v=$(pkg_info -e 'postgresql*-client' 2>/dev/null | sed -n 's/^postgresql\([0-9]*\)-client.*/\1/p' | head -n 1)
+        pkgin -y install "postgresql$v-server" && install -m 555 /usr/pkg/share/examples/rc.d/pgsql /etc/rc.d/pgsql && echo pgsql=YES >>/etc/rc.conf \
             && echo 'pgsql_init_flags="--encoding=UTF8 --locale=C --auth-local=trust --auth-host=scram-sha-256"' >>/etc/rc.conf \
             && /etc/rc.d/pgsql initdb && /etc/rc.d/pgsql start; me=pgsql ;;
     *)

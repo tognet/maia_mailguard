@@ -496,6 +496,23 @@ def c_clear():
     p = rescue("rescue mode: the whole database server, and the web server", False, erase=True, more=new_install(dbname="maia2", dbuser="maia2", sa=None))
     verify("after all of it", p.log, "database mx scan web cron", "local", expect_tmpl={"DBNAME": "maia2"})
 
+def c_logins():
+    """why an account's password is refused"""
+    unattended("an install to start from", "DBSERVER=localhost\nMAILDOMAIN=%s\nDELIVERY=local\nPARTS=database mx scan web cron\nDB_INSTALL\n" % DOMAIN)
+    open("/tmp/l.sh", "w").write(r"""
+set -x
+useradd -m -s /usr/sbin/nologin t1; useradd -m t2
+for t in t1 t2; do echo "$t:Maia-test-0a1b2c3d4e5f" | chpasswd; echo "chpasswd $?"; grep "^$t:" /etc/shadow; doveadm auth test $t Maia-test-0a1b2c3d4e5f; done
+python3 -W ignore -c 'import crypt,spwd; h=spwd.getspnam("t2").sp_pwdp; print(crypt.crypt("Maia-test-0a1b2c3d4e5f",h)==h)'
+rpm -V pam shadow-utils libxcrypt dovecot; cat /etc/login.defs | grep -v '^#' | grep -i -e crypt -e pass
+""")
+    show("logins", sh("sh /tmp/l.sh")[1])
+    show("before --check", sh("sh tests/mailboxes-test.sh %s http://127.0.0.1/maia %s; true" % (DOMAIN, sys.executable))[1])
+    sh("useradd -m tester")
+    show("without", sh("sh tests/mailboxes-test.sh %s http://127.0.0.1/maia %s" % (DOMAIN, sys.executable))[1])
+    st, o = sh("./install --check --unattended --mail=tester@%s" % DOMAIN)
+    show("after", sh("sh tests/mailboxes-test.sh %s http://127.0.0.1/maia %s; doveadm auth test t2 Maia-test-0a1b2c3d4e5f; doveadm auth test t1 Maia-test-0a1b2c3d4e5f" % (DOMAIN, sys.executable))[1])
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -567,7 +584,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins}
 start = time.time()
 try:
     CHAINS[chain]()
