@@ -46,8 +46,9 @@ learned, or leave its database locked. What they mend:
   then as ham, had its points taken from the record of another of these
   servers than the one that had got them at the scan. That record's average
   then was far below any score, and the first kept its points. (Maia's own
-  fix. SpamAssassin has mended the same for mail that is known by its DKIM
-  signature or by SPF, which Maia's settings for TxRep leave out.)
+  fix, reported as SpamAssassin's bug 8691. SpamAssassin has mended the same
+  for mail that is known by its DKIM signature or by SPF, which Maia's
+  settings for TxRep leave out.)
 - Bayes in PostgreSQL: a scan and a message being learned at the same time
   could block each other (a deadlock). PostgreSQL ends one of them, and when
   that was the learning, the message's words were lost. So were some when

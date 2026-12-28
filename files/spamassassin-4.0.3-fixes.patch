@@ -13,7 +13,9 @@ were made there, unchanged, but for its tests:
   r1942440  bug 8639  TxRep: a message's relays are read before it is
                       forgotten
   r1942448  bug 8640  TxRep: a message is learned for the DKIM or SPF signer
-                      that its scan found (Maia's settings leave both out)
+                      that its scan found (Maia's settings leave both out);
+                      without its part in sa-awl, which is for a TxRep that
+                      is kept in a file
   r1942450  bug 8641  TxRep learns after Bayes, whichever is loaded first: a
                       message learned as spam, and then as ham, counted three
                       times for its sender (-60 points, for -20)
@@ -34,9 +36,10 @@ were made there, unchanged, but for its tests:
                       ASN plugin's lookups off)
   r1942646  bug 8658  the score of --add-addr-to-welcomelist is kept
 
-And one of Maia Mailguard's own, which SpamAssassin does not have yet:
+And one of Maia Mailguard's own, which SpamAssassin does not have yet. It was
+reported there on 28 December 2026:
 
-  maia1               TxRep: a message is learned, and forgotten, for the
+  maia1     bug 8691  TxRep: a message is learned, and forgotten, for the
                       relay that its scan chose. A scan goes by the message's
                       score there: the first relay that is not trusted, or
                       the last of all at less than 2 points. Learning went by
@@ -670,32 +673,3 @@ needs no patch.
  
  our @ISA = qw();
  
---- a/sa-awl.raw
-+++ b/sa-awl.raw
-@@ -90,7 +90,7 @@
- 
- if (not $opt_clean or $opt_dryrun) {  # just pretend to be cleaning
-   while (my($key, $count) = each %h) {
--    next if $key =~ /totscore$/;
-+    next if $key =~ /(?:totscore|\|signer)$/;
-     next if (($count >= $opt_min) and ($opt_dryrun and $opt_clean));
-     my $totscore = $h{"$key|totscore"};
-     next unless defined($totscore);
-@@ -106,7 +106,7 @@
-     my @delete_keys;
-     my $more;
-     while (my($key, $count) = each %h) {
--      next if $key =~ /totscore$/;
-+      next if $key =~ /(?:totscore|\|signer)$/;
-       my $totscore = $h{"$key|totscore"};
-       next unless defined($totscore);
-       next if $count >= $opt_min;
-@@ -118,7 +118,7 @@
-       #   Exception: It is always safe to delete the item most recently
-       #   returned by each(),
-       delete $h{$key};  # this is safe
--      push(@delete_keys, "$key|totscore");  # this should be postponed
-+      push(@delete_keys, "$key|totscore", "$key|signer");  # this should be postponed
-       # see Bug 6793 - reduce sa-awl memory usage
-       if (@delete_keys >= 10000) { $more = 1; last }  # avoid worst case
-     }
