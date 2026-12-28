@@ -80,7 +80,11 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 --
 
   process-quarantine.pl          trains the Bayes database with what users have
-                                 confirmed, and reports the spam among it
+                                 confirmed, and reports the spam among it; with
+                                 $autolearn_ham_threshold and
+                                 $autolearn_spam_threshold in maia.conf, also
+                                 with suspected spam and delivered mail that
+                                 nobody has confirmed, by its score alone
   stats-snapshot.pl              takes a snapshot of the statistics, for the
                                  web interface's charts
   expire-quarantine-cache.pl     removes unconfirmed spam and cached mail
