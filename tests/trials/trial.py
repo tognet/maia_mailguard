@@ -632,7 +632,7 @@ for f in "" "-Wl,--exclude-libs,ALL"; do
     n=t$( [ -z "$f" ] && echo 1 || echo 2 )
     cc -o $n t.c -I/usr/local/include/eopenssl35 -I/usr/local/include/postgresql $o/libssl.a $o/libcrypto.a -L/usr/local/lib -lpq -lpthread $f || echo "not built"
     echo "== $n ($f): names of libcrypto and libssl that it gives to the libraries"; nm -D $n | grep -c ' T '; nm -D $n | grep ' T ' | grep EVP_ | head -n 40
-    t ./$n "host=db.maia.test dbname=maiapg user=maiapg password=$DBPW"
+    PGPASSWORD=$DBPW; export PGPASSWORD; t ./$n "host=db.maia.test dbname=maiapg user=maiapg"; unset PGPASSWORD
 done
 nm -D /usr/local/lib/libpq.so.* | grep ' U ' | grep -e EVP_ -e HMAC
 cat > /etc/pgtest.cf <<E
@@ -647,7 +647,7 @@ tar xzf p.tar.gz && cd postfix-3.11.8 && for f in "" "-Wl,--exclude-libs,ALL"; d
     make tidy >/dev/null 2>&1
     make makefiles CCARGS='-DUSE_TLS -DNO_EAI -DHAS_PGSQL -DNO_NIS -I/usr/local/include -I/usr/local/include/eopenssl35 -I/usr/local/include/postgresql' \
         AUXLIBS="$o/libssl.a $o/libcrypto.a -L/usr/local/lib -lpq -lpthread $f" OPT=-O1 >/tmp/b/m.log 2>&1 && make -j4 >>/tmp/b/m.log 2>&1 || tail -n 15 /tmp/b/m.log
-    ls -l bin/postmap; mkdir -p /tmp/b/c; touch /tmp/b/c/main.cf
+    ls -l bin/postmap; mkdir -p /tmp/b/c; printf "mail_owner = _smtpd\\nsetgid_group = _smtpq\\ndefault_privs = nobody\\ncompatibility_level = 3.6\\n" >/tmp/b/c/main.cf
     echo "== postmap ($f)"; t ./bin/postmap -c /tmp/b/c -q maia.test pgsql:/etc/pgtest.cf
 done
 """)
