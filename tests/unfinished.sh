@@ -77,8 +77,10 @@ if [ -d /proc/self/fd ]; then
     is "$st $([ -e "$MAIA_PACMAN_LOCK" ] && echo there)" "0 " "and taken away"
     sleep 30 9>"$MAIA_PACMAN_LOCK" &
     holder=$!
-    patient pacman "1 1" -S --noconfirm --needed foo
+    patience=3 patient pacman "1 1" -S --noconfirm --needed foo
     is "$st $([ -e "$MAIA_PACMAN_LOCK" ] && echo there)" "1 there" "one that a program has open stays"
+    says "waiting for it" "and it is waited for"
+    unset patience
     kill "$holder"; rm -f "$MAIA_PACMAN_LOCK"
 fi
 unset MAIA_PACMAN_LOCK
