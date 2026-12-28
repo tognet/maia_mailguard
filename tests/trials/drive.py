@@ -62,6 +62,14 @@ class Person:
             x += 1
         return self.style(y, x + 1) != self.body_style()
 
+    @property
+    def no_esc(self):
+        try:
+            rel = open("/etc/os-release").read()
+        except OSError:
+            return False
+        return sys.platform == "linux" and not re.search(r"^(ID|ID_LIKE)=.*(debian|ubuntu)", rel, re.M)
+
     # ---- the program
     def send(self, keys):
         os.write(self.fd, keys if isinstance(keys, bytes) else keys.encode())
@@ -148,7 +156,16 @@ class Person:
         self.text = ""
         before = self.rows()
         if do == "leave":
-            self.send("\x1b" if kind == "box" else "\x03")
+            if kind == "box" and self.no_esc:
+                # (whiptail takes Esc on Debian and Ubuntu alone)
+                for _ in range(6):
+                    w = self.find(r"[<\[]\s*(Cancel|No|Leave)\s*[>\]]")
+                    if not w or self.lit(w):
+                        break
+                    self.send("\t"); self.read(0.4, 3)
+                self.send("\r")
+            else:
+                self.send("\x1b" if kind == "box" else "\x03")
         elif kind == "line":
             if do in ("yes", "no"):
                 self.send(do + "\r")

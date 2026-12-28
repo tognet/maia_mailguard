@@ -272,7 +272,10 @@ def c_menus():
     """everything on one host, with menus and a person's slips; left, checked,
     upgraded; rescue mode, which keeps the database"""
     b = snapshot()
-    person("left at the first box", "./install", [Q("Menus for the questions", "enter", maybe=True), Q("a few questions first", "leave")], True, 1)
+    esc = OS != "Linux" or re.search(r"^(ID|ID_LIKE)=.*(debian|ubuntu)", open("/etc/os-release").read(), re.M)
+    p = person("left at the first box, or the one after it where Esc does nothing", "./install", [Q("Menus for the questions", "enter", maybe=True)]
+               + ([Q("a few questions first", "leave")] if esc else [Q("a few questions first", "enter"), Q("How this host begins", "leave")]), True, 1)
+    res(bool(re.search(r"Cancel or[\s\u2502|]+Esc", p.log)) == bool(esc), "the first box promises Esc where it leaves, and only there")
     b = snapshot()
     person("no at the summary", "./install", new_install(final="no"), True, 1)
     unchanged("no at the summary", b)
