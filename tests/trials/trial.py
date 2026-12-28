@@ -603,6 +603,57 @@ postconf -F '*/*/chroot' | grep proxy; tail -n 25 /var/log/maillog
     db_server("pgsql", "maiapg", "maiapg")
     show("proxymap", sh("sh /tmp/l.sh", env=dict(os.environ, DBPW=PW))[1])
 
+def c_pglink():
+    """OpenBSD: the same crash in a program of a few lines, and whether hiding
+    the built-in OpenSSL's names (-Wl,--exclude-libs,ALL) ends it, there and
+    in Postfix itself"""
+    open("/tmp/l.sh", "w").write(r"""
+export PATH=$PATH:/usr/local/sbin:/usr/local/bin
+t() { echo "== $*"; "$@" & p=$!; ( sleep 20; kill -9 $p 2>/dev/null ) & w=$!; wait $p; echo "status $?"; kill $w 2>/dev/null; }
+pkg_add -I openssl%3.5 sqlite3 pcre2; pkg_add -I gmake; pkg_info | grep -e postgres -e openssl; uname -a
+mkdir -p /tmp/b && cd /tmp/b
+cat >t.c <<E
+#include <stdio.h>
+#include <libpq-fe.h>
+#include <openssl/ssl.h>
+#include <openssl/evp.h>
+int main(int c, char **v) {
+    SSL_CTX *x = SSL_CTX_new(TLS_method());
+    EVP_MD_CTX *m = EVP_MD_CTX_new();
+    PGconn *p;
+    if (!x || !EVP_DigestInit_ex(m, EVP_sha256(), NULL)) return 2;
+    p = PQconnectdb(v[1]);
+    printf("%s, to PostgreSQL: %s\n", OpenSSL_version(0), PQstatus(p) == CONNECTION_OK ? "connected" : PQerrorMessage(p));
+    return PQstatus(p) != CONNECTION_OK;
+}
+E
+o=/usr/local/lib/eopenssl35
+for f in "" "-Wl,--exclude-libs,ALL"; do
+    n=t$( [ -z "$f" ] && echo 1 || echo 2 )
+    cc -o $n t.c -I/usr/local/include/eopenssl35 -I/usr/local/include/postgresql $o/libssl.a $o/libcrypto.a -L/usr/local/lib -lpq -lpthread $f || echo "not built"
+    echo "== $n ($f): names of libcrypto and libssl that it gives to the libraries"; nm -D $n | grep -c ' T '; nm -D $n | grep ' T ' | grep EVP_ | head -n 40
+    t ./$n "host=db.maia.test dbname=maiapg user=maiapg password=$DBPW"
+done
+nm -D /usr/local/lib/libpq.so.* | grep ' U ' | grep -e EVP_ -e HMAC
+cat > /etc/pgtest.cf <<E
+hosts = inet:db.maia.test:5432
+user = maiapg
+password = $DBPW
+dbname = maiapg
+query = SELECT 1 WHERE '%s' = 'maia.test'
+E
+for u in https://de.postfix.org/ftpmirror/official https://postfix-mirror.horus-it.com/postfix-release/official https://archive.mgm51.com/mirrors/postfix-source/official; do ftp -o p.tar.gz $u/postfix-3.11.8.tar.gz && break; done
+tar xzf p.tar.gz && cd postfix-3.11.8 && for f in "" "-Wl,--exclude-libs,ALL"; do
+    make tidy >/dev/null 2>&1
+    make makefiles CCARGS='-DUSE_TLS -DNO_EAI -DHAS_PGSQL -DNO_NIS -I/usr/local/include -I/usr/local/include/eopenssl35 -I/usr/local/include/postgresql' \
+        AUXLIBS="$o/libssl.a $o/libcrypto.a -L/usr/local/lib -lpq -lpthread $f" OPT=-O1 >/tmp/b/m.log 2>&1 && make -j4 >>/tmp/b/m.log 2>&1 || tail -n 15 /tmp/b/m.log
+    ls -l bin/postmap; mkdir -p /tmp/b/c; touch /tmp/b/c/main.cf
+    echo "== postmap ($f)"; t ./bin/postmap -c /tmp/b/c -q maia.test pgsql:/etc/pgtest.cf
+done
+""")
+    db_server("pgsql", "maiapg", "maiapg")
+    show("proxymap", sh("sh /tmp/l.sh", env=dict(os.environ, DBPW=PW))[1], 400)
+
 OLD_CONFIG = "tests/upgrade/config-1.0.php"
 def c_oldweb():
     """a web interface from before 1.05 that no web server serves: left, moved
@@ -674,7 +725,7 @@ def rescue(name, menus, tick=(), more=(), dump="no", keep=(), wipe=False, erase=
     q += [Q("Maia's folders:|Database server:|Wipe Maia's|Postfix:|Dovecot:|ClamAV:|SpamAssassin:|Cron jobs:|eb server", "enter", times=0)]
     return person(name, "./install", q, menus, **kw)
 
-CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap}
+CHAINS = {"menus": c_menus, "text": c_text, "hosts": c_hosts, "web": c_web, "ownmail": c_ownmail, "unfinished": c_unfinished, "unattended": c_unattended, "older": c_older, "options": c_options, "clear": c_clear, "oldweb": c_oldweb, "later": c_later, "legacy": c_legacy, "logins": c_logins, "php": c_php, "pfcert": c_pfcert, "pgmap": c_pgmap, "pglink": c_pglink}
 start = time.time()
 try:
     CHAINS[chain]()
