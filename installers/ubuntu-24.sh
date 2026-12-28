@@ -312,7 +312,8 @@ chown www-data:"$(acct_or maia www-data)" /var/www/cache
 chmod 775 /var/www/cache
 
 stage "Restarting the web server"
-apachectl restart
+. ./frontend/https.sh
+https_apache
 fi
 
 ok "stage 2 complete"
