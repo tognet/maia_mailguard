@@ -30,6 +30,7 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/roles.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
@@ -85,6 +86,7 @@ jobs:
             pkg_add -I python%3
           run: |
             sh tests/front-end.sh || exit 1
+            sh tests/roles.sh || exit 1
             sh tests/openbsd/install-and-test.sh
 
   upgrade:
@@ -144,7 +146,7 @@ jobs:
             parts=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             parts=true
-          elif echo "$changed" | grep -q -E '^(frontend/|openbsd/scripts/|installers/openbsd\.sh$|tests/parts-and-test\.sh$|\.github/workflows/openbsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(frontend/|openbsd/scripts/|installers/openbsd\.sh$|upgrade/(roles|ask|check|maia-upgrade)\.sh$|tests/(parts|check)-and-test\.sh$|\.github/workflows/openbsd\.yml$)'; then
             parts=true
           fi
           echo "some of the parts: $parts"

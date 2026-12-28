@@ -14,6 +14,12 @@
 #        --mail=ADDRESS: the clean message, the sample of spam and that of a
 #        virus go through, and the report says of each what it is; to an
 #        address of a domain that this host takes no mail for, that too
+#   sh tests/check-and-test.sh asked "ROLE..."
+#        ./install and ./install --check on a terminal, as someone at the
+#        keyboard has them, with Enter at every question: with menus, which
+#        the installer brings where there is no program for them, both have
+#        those roles ticked in the list of what this host does; and ./install,
+#        left at its last question, has changed nothing. Needs python3
 #
 # CHECK_PROBLEM: a problem that this host has all the same (a REGEXP, too).
 # CHECK_SECTIONS: how many parts the report has at least (14, on a host that has
@@ -25,7 +31,7 @@ cd "$(dirname "$0")/.." || exit 2
 failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
-what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...], or mail ADDRESS}
+what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...], mail ADDRESS, or asked ROLES}
 shift
 
 conf=/etc/maia; scripts=/var/lib/maia/scripts; web=/var/www/html/maia; sa=/etc/mail/spamassassin
@@ -270,7 +276,36 @@ mail)
     [ "$status" = 2 ] && grep -q 'takes no mail for not-here.example: nothing was sent' /tmp/check-mail-no.log && ok "an address that this host takes no mail for is a problem in the report" \
         || { fail "an address that this host takes no mail for (status $status):"; sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail-no.log; }
     ;;
-*) echo "check-and-test.sh: whole, broken or mail, not $what" >&2; exit 2 ;;
+asked)
+    roles=${1:?usage: sh tests/check-and-test.sh asked "ROLE..."}
+    python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v -e config -e '-' | head -n 1)
+    [ -n "$python" ] || { fail "python3 is needed"; exit 1; }
+    enter=$(awk 'BEGIN { for (i = 0; i < 200; i++) printf "%s\\r", i ? "|" : "" }')
+    # (without an installer.tmpl, as after an install by hand)
+    [ ! -f installer.tmpl ] || mv installer.tmpl "$work/installer.tmpl"
+    : >"$work/stamp"
+    sleep 1
+    for how in "./install" "./install --check"; do
+        case "$how" in *check) log=/tmp/asked-check.log; end='What wants a look: |Nothing is wrong with what was checked' ;; *) log=/tmp/asked-install.log; end='nothing was changed' ;; esac
+        # (with room for the longest text: where there is not, whiptail takes no
+        # Enter for an answer before a Tab)
+        ON_TERMINAL_SIZE=40x100 ON_TERMINAL_SECONDS=1500 "$python" tests/on-terminal.py "keys:$enter" "sh $how" >"$log" 2>&1
+        status=$?
+        # (without the colours, and what moves the cursor)
+        tr -d '\r' <"$log" | sed "s/$(printf '\033')\\[[0-9;?]*[A-Za-z]//g" >"$work/asked"
+        if grep -a -q "This host's roles: $roles *\$" "$work/asked" && grep -a -q -E -e "$end" "$work/asked" \
+                && ! grep -a -i -e 'syntax error' -e 'unbound variable' -e 'parameter not set' -e ': not found$' "$work/asked"; then
+            ok "$how on a terminal, with menus: asked, this host's roles are $roles, and it runs to its end (status $status)"
+        else
+            fail "$how on a terminal, with Enter at each question (status $status), where the roles are $roles:"
+            grep -a -v '^ *$' "$work/asked" | cut -c1-200 | tail -n 40
+        fi
+    done
+    find "$conf" "$scripts" "$web" /usr/local/sbin/maiad -newer "$work/stamp" -type f ! -path '*/compiled/*' ! -name 'bayes*' 2>/dev/null >"$work/new"
+    [ ! -s "$work/new" ] && ok "left at its last question, ./install changed nothing" || fail "./install changed something: $(tr '\n' ' ' <"$work/new")"
+    [ ! -f "$work/installer.tmpl" ] || mv "$work/installer.tmpl" installer.tmpl
+    ;;
+*) echo "check-and-test.sh: whole, broken, mail or asked, not $what" >&2; exit 2 ;;
 esac
 [ "$failures" = 0 ] || echo "$failures check(s) of ./install --check failed"
 exit "$failures"

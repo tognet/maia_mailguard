@@ -275,6 +275,8 @@ db_describe() {
 # tab, for a box that has the room (ui_fit, in frontend/ui.sh)
 roles_find() {
     _tab=$(printf '\t')
+    # (a part that is not here has none of the lines below)
+    tick_scan= tick_web= tick_cron=
     here_scan=$has_scanner; here_cron=$has_scripts
     here_web=0; [ -n "$web_here" ] && here_web=1
 
@@ -465,8 +467,9 @@ roles_tick() {
         } >"$tmp/roles-box"
         set --
         for _p in scan web cron; do
-            eval "_h=\$here_$_p; _r=\$role_$_p; _y=\$tick_$_p"
+            eval "_h=\$here_$_p"
             [ "$_h" = 1 ] || continue
+            eval "_r=\$role_$_p; _y=\$tick_$_p"
             if [ "$_r" = 1 ]; then _on=on; else _on=off; fi
             set -- "$@" "$_p" "$(printf '%-5s %s' "$_p" "$_y")" "$_on"
         done

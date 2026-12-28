@@ -202,6 +202,13 @@ jobs:
                 done
               fi
             done
+            # the upgrade's questions, and the check: hosts with some of
+            # Maia's parts are asked too
+            if echo "$changed" | grep -q -E '^(upgrade/(roles|ask|check|maia-upgrade)|tests/check-and-test)\.sh$'; then
+              for target in debian-13-mx-scan debian-13-web-cron rocky-10-web; do
+                case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
+              done
+            fi
             if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin(\.pin|-.*\.patch)$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/(found-screen|check-and-test)\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi

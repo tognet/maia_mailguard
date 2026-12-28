@@ -957,6 +957,23 @@ else
         && grep -q 'after: quietly_ok=1 quietly_fine=0' "$work/out" \
         && ok "a status that is no failure for a command (sa-update's 1) is said as ok, for that step alone" \
         || { fail "quietly_fine:"; cat -v "$work/out"; }
+    # a step in a shell of its own, "( ... )" or "$( ... )", does not do there
+    # what the shell above it does when it ends (bash is sh on many a Linux)
+    cat >"$work/own-shell.sh" <<OWN
+. ./$os/scripts/installer-lib.sh
+MAIA_INSTALL_TTY=1; MAIA_INSTALL_LOG=$work/steps.log
+trap 'echo at-its-end' EXIT
+( cd / && behind "One in a shell of its own" sleep 1 )
+answer=\$(behind "Another one" echo its-answer)
+echo "between: \$answer"
+OWN
+    for s in sh dash bash mksh ksh; do
+        [ "$s" = sh ] || { [ "$os" = linux ] && command -v "$s" >/dev/null 2>&1; } || continue
+        "$python" tests/on-terminal.py "" "$s '$work/own-shell.sh'" >"$work/out" 2>&1
+        [ "$(grep -c 'at-its-end' "$work/out")" = 1 ] && grep -q 'between: its-answer' "$work/out" && grep -q 'One in a shell of its own  [-|/\\]  0:0' "$work/out" \
+            && ok "$s: a step in a shell of its own leaves what the installer does at its end to the installer" \
+            || { fail "$s: a step in a shell of its own:"; cat -v "$work/out"; }
+    done
     # ./install itself, with an installer of the test's for this system in
     # a tree of the test's: it is ./install that says a terminal shows the
     # installer, and where the log is
