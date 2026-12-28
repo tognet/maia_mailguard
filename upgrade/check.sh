@@ -765,11 +765,18 @@ if [ $((ck_scan + role_mx)) -gt 0 ] || { [ $((ck_web + ck_cron)) -gt 0 ] && [ -n
                 my ($pid, $conf, $sa, $rules) = @ARGV;
                 my $start = (stat($pid))[9] or exit;
                 for ($conf, glob("$sa/*.cf $sa/*.pre")) { print "conf $_\n" if -f && (stat _)[9] > $start + 2 }
+                # (when it was put there: a package gives its files the time
+                # they were made at)
+                my ($pm) = grep { -f } map { "$_/Mail/SpamAssassin.pm" } @INC;
+                print "sa\n" if defined $pm && (stat($pm))[10] > $start + 2;
                 my $n = 0;
                 find({ no_chdir => 1, wanted => sub { return unless /\.cf$/; my $m = (stat)[9]; $n = $m if $m > $n } }, $rules) if $rules ne "" && -d $rules;
                 # (a job looks for them each hour: not at once)
                 print "rules\n" if $n > $start + 2 && time() - $n > 5400;' \
                 "$maiad_pidfile" "$conf_dir/maiad.conf" "$sa_dir" "$rules_dir" >"$tmp/ck-since" 2>/dev/null
+            if grep -q -x sa "$tmp/ck-since"; then
+                ck_warn "SpamAssassin was installed or updated after maiad was started: maiad still runs the one it started with" "restart maiad"
+            fi
             sed -n 's/^conf //p' "$tmp/ck-since" >"$tmp/ck-since2"
             if [ -s "$tmp/ck-since2" ]; then
                 ck_warn "maiad was started before these were last changed, and reads them only then: $(ck_names "$tmp/ck-since2")" "restart maiad"

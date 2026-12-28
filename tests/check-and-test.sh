@@ -184,6 +184,9 @@ broken)
         echo 'deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ trixie main' >"$sury"
     else sury=; fi
     sleep 6; touch "$sa/local.cf"
+    # (as an update of SpamAssassin does: its time stays, its inode's does not)
+    pm=$(perl -e 'for (@INC) { if (-f "$_/Mail/SpamAssassin.pm") { print "$_/Mail/SpamAssassin.pm"; last } }' 2>/dev/null)
+    [ ! -f "$pm" ] || touch -r "$pm" "$pm"
     check /tmp/check-broken1.log
     sed -n '/^==> What wants/,$p' /tmp/check-broken1.log
     [ "$status" = 2 ] && ok "its status is 2, with a problem" || fail "its status is $status, where 2 was expected"
@@ -197,6 +200,7 @@ broken)
     reports /tmp/check-broken1.log warning "stats-snapshot.pl is run by more than one job" "a job that is there twice"
     [ "$aged" = 0 ] || reports /tmp/check-broken1.log warning "is kept for 30: Maia's maintenance jobs do not run as they should (expire-quarantine-cache.pl)" "mail that is kept past its days"
     reports /tmp/check-broken1.log warning "maiad was started before these were last changed, and reads them only then: $sa/local.cf" "settings that maiad has not read"
+    reports /tmp/check-broken1.log warning "SpamAssassin was installed or updated after maiad was started" "a SpamAssassin that maiad does not run yet"
     [ -z "$sury" ] || reports /tmp/check-broken1.log warning "once added the packages.sury.org repository" "the repository that Debian 13's installer added before"
     # put back
     [ -z "$sury" ] || rm -f "$sury"
