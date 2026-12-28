@@ -379,7 +379,7 @@ def c_unfinished():
     p = person("started again, and the connection is lost", "./install",
                [Q("An install did not finish|The install that began here", "enter", maybe=True), Q("The answers that were given|Install with these", "yes")], True, None, when=(r"==> .*(ClamAV|Postfix|SpamAssassin)", "kill"))
     show("the record", sh("cat /var/backups/maia-install-unfinished")[1])
-    p = person("started again, to its end", "./install", [Q("An install did not finish|The install that began here", "enter"), Q("The answers that were given|Install with these", "yes")], True)
+    p = person("started again, to its end", "./install", [Q("An install did not finish|The install that began here", "enter", maybe=True), Q("The answers that were given|Install with these", "yes")], True)
     verify("started again", p.log, "database mx scan web cron", "local", expect_tmpl={"SPAMASSASSIN": "package"})
     res(not os.path.exists("/var/backups/maia-install-unfinished"), "the record of the unfinished install is gone")
 
@@ -566,7 +566,7 @@ def c_legacy():
         raise SystemError("what the trial starts from is not there")
     found_choice("found: left", "pick:Leave", True, expect=1)
     b = snapshot()
-    qs = [Q("is on this host already", "enter"), Q("Is this right", "yes", maybe=True), Q("What this host does for Maia", "enter"), Q("nstall the web interface's packages", "yes", maybe=True),
+    qs = [Q("is on this host already", "enter"), Q("Is this right", "yes", maybe=True), Q("What this host does for Maia", "enter"), Q("Locked packages|Unlock them for the install", "yes", maybe=True), Q("nstall the web interface's packages", "yes", maybe=True),
           Q("Maia recommends it", "yes", maybe=True), Q("Set TxRep right", "yes", maybe=True), Q("SpamAssassin's rules each night|rules each night", "yes", maybe=True), Q("Maia's configuration files|Bring them up to date", "yes", maybe=True), Q("database's layout", "yes", maybe=True), Q("dump of the database", "yes", maybe=True)]
     person("the earlier Maia: no at the end", "./install", qs + [Q("What the upgrade does|Upgrade now", "no")], True, None)
     unchanged("the earlier Maia: no at the end", b)

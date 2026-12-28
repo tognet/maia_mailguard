@@ -55,6 +55,22 @@ jobs:
         run: |
           git fetch -q --depth 1 origin 6225f220227f03b3731d11ce04546a3ff15efe5b
           mkdir upgrade-from && git archive FETCH_HEAD | tar -x -C upgrade-from
+      # The runner's AppArmor (Ubuntu 24.04's) has a profile for unix_chkpwd,
+      # PAM's helper that checks a password, which attaches to the test
+      # system's unix_chkpwd too, by its path: it denies the helper the
+      # capabilities it needs to read /etc/shadow where that is mode 000 (the
+      # RHEL family, Fedora), and every login through PAM there, Dovecot's,
+      # would fail, as on no real host of theirs. It is unloaded here, on the
+      # runner, which is thrown away after the job.
+      - name: The runner's AppArmor profile for unix_chkpwd, unloaded
+        run: |
+          if sudo grep -q '^unix-chkpwd ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            printf 'unix-chkpwd' | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+            echo "unloaded the runner's unix-chkpwd profile"
+          else
+            echo "the runner has no unix-chkpwd profile loaded"
+          fi
+
       - name: A fresh ${{ matrix.image }}, with systemd
         run: bash tests/linux/start-system.sh "${{ matrix.image }}"
       - name: The trial
