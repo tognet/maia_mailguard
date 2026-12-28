@@ -4134,8 +4134,9 @@ sub data_show($) {
 # to name accounts after the part of the address before the @, which is
 # $address_rewriting_type 0; with 4 the name is the whole address, so that
 # joe@example.com and joe@example.net are two accounts. Which one a site has is
-# in config.php and maia.conf, and the accounts have to agree with it: a login
-# finds no account of the other kind (docs/account-names.txt).
+# in config.php and maia.conf. With 0, each login gives an account the short
+# name; with 4, the account whose primary address was typed is found though it
+# still has the short one (docs/account-names.txt).
 #
 # The check says what the accounts are named after now, and changes nothing. The
 # migration gives each account without an @ in its name its primary address for
@@ -4335,15 +4336,6 @@ sub names_restore($$$$$$$) {
         $say->("There are no old names to restore.");
         return 0;
     }
-    my $method = lc($auth_method);
-    if (($method eq 'imap' || ($method eq 'pop3' && $routing_domain eq '')) && $address_rewriting_type == 4) {
-        output("Not restored: \$address_rewriting_type is 4 in maia.conf: with that, the web interface looks for " .
-               "accounts named with the whole address, and a login would find none. Set it to what it was, in " .
-               "maia.conf and in the config.php of every web server, first.");
-        output("(--address-rewriting-type 0 says that they all have it already, whatever this maia.conf has.)");
-        output("Nothing was changed.");
-        return 1;
-    }
     my (@done, @left);
     my $ok = eval {
         eval { $dbh->do("SET SESSION innodb_lock_wait_timeout = 60"); } if $mysql;
@@ -4396,6 +4388,8 @@ sub names_restore($$$$$$$) {
                                              : "it got another name after the migration")) foreach @left;
     }
     $say->("Done: " . $some->(scalar(@done), 'account') . " renamed.");
+    $say->("People go on logging in as before: with \$address_rewriting_type 4, the whole address finds the " .
+           "account, whatever its name.") if @done;
     return 0;
 }
 
