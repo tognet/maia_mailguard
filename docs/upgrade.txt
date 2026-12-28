@@ -117,14 +117,9 @@ What it does
    A Linux install from before maiad moved to /usr/local/sbin/maiad gets it
    there, and its old place, /var/lib/maia/maiad, becomes a link to it.
 
-   What the configuration files, maiad.conf, maia.conf and config.php, say
-   is never changed (but for a config.php from before 1.05, which is
-   converted, and maia.conf's $sa_learn where Maia's SpamAssassin takes
-   the place of the system's: see "The patched SpamAssassin").
-   Where this version's defaults differ, this version's file goes beside
-   each as <file>.pkgnew, with the host's own database, host name and web
-   address settings already in it, so that the two differ only where the
-   defaults do.
+   The configuration files, maiad.conf, maia.conf and config.php, are
+   brought up to date (see "The configuration files"). What this host set
+   in them stays. A config.php from before 1.05 is converted.
 
    The mail templates, the web interface's themes, maiad's systemd unit or
    FreeBSD, OpenBSD or NetBSD rc script, and the SpamAssassin files Maia
@@ -214,6 +209,40 @@ replaced until then.
 
 Running the upgrade again changes nothing more: it says the host has this
 version, and lists the .pkgnew files still waiting to be merged.
+
+
+The configuration files
+-----------------------
+
+What this host set in maiad.conf, maia.conf and config.php stays as it is. The
+upgrade changes these things in them alone, lists them first, and asks:
+
+- It adds a setting that is new in this version and that the file does not
+  name, with the text that explains it, where this version's file has it:
+  $sevenzip in maiad.conf (sevenzip-decoder.txt), and $enable_public_stats in
+  config.php, which stays off. One that is there and commented out counts as
+  named: that is a way to do without it.
+- It comments out one that has no effect any more, and says why above it:
+  $enable_global_cache, $enable_db and $db_home in maiad.conf; and in
+  config.php the three $auth_exchange_... settings, unless $auth_method still
+  is "exchange".
+- $X_HEADER_LINE in maiad.conf gets this version's number, where it is
+  "Maia Mailguard" and an earlier one.
+- maia.conf's $sa_learn is pointed at Maia's SpamAssassin where that takes the
+  place of the system's (see "The patched SpamAssassin").
+
+The new file is read by Perl or PHP before it goes in place. When that fails,
+the file stays as it was. The files as they were are in the backup folder, and
+rollback.sh puts them back.
+
+At its end the upgrade names the settings that this host has otherwise than
+this version sets them on a new one, and saves the differences under diffs/ in
+the backup folder: most are the site's own choice, and there is nothing to do.
+
+With no as the answer, or with a line UPGRADE_CONF=no in installer.tmpl for an
+unattended upgrade, the files are not changed, and this version's goes beside
+each that differs, as <file>.pkgnew, with the host's own database, names and
+logins in it, to be merged by hand.
 
 
 Roles
@@ -328,7 +357,7 @@ and Microsoft Exchange Server takes IMAP logins when its IMAP service is
 on, so the imap method does what it was for. On a host whose config.php
 still names it, the upgrade says at its end that no one can log in until
 $auth_method is "imap", with $auth_imap_host and $auth_imap_port naming the
-Exchange server. config.php is not changed: it is the site's. Its
+Exchange server. That is not changed in config.php: it is the site's. Its
 $auth_exchange_ settings can go. A PHP imap extension that is installed
 already is left as it is.
 
@@ -472,9 +501,7 @@ connect, leaves the web interface as it is.
     one, and its code is upgraded as usual.
   The old config.php is in the backup folder, with the difference
   (diffs/.../config.php.converted.diff) and what the conversion did
-  (config.php-conversion.txt). Like any config.php, the converted one gets
-  this version's beside it as .pkgnew where its settings differ from this
-  version's defaults.
+  (config.php-conversion.txt).
 - An unused one (web is not a role of the host) is old code, with the
   database password in its config.php, in a folder a web server could
   serve. The upgrade asks whether to leave it where it is, which is what
@@ -561,8 +588,7 @@ Then, besides what an upgrade of 1.05 or later does:
   everything is in the backup folder first. Its message about removing the
   vscan account by hand does not apply: maiad still runs as vscan.
 - It moves the configuration from /usr/local/etc/maia to
-  /usr/local/etc/maia-mailguard, as it is, with .pkgnew files beside it as
-  above. A mail template changed on the host (unlike its .dist copy) is
+  /usr/local/etc/maia-mailguard, brought up to date as above. A mail template changed on the host (unlike its .dist copy) is
   kept; the others are this version's. The .bak and .dist files stay in the
   backup folder.
 - It leaves links at the old places, so that paths in the configuration and
@@ -627,9 +653,8 @@ upgrade again.
 
 Besides what an upgrade of 1.05 or later does, it then:
 
-- moves the daemon's configuration and maia.conf, as they are, to
-  /etc/maia/maiad.conf and /etc/maia/maia.conf, with .pkgnew files beside
-  them; and the mail templates to /var/lib/maia/templates, where one that
+- moves the daemon's configuration and maia.conf to /etc/maia/maiad.conf and
+  /etc/maia/maia.conf, brought up to date as above; and the mail templates to /var/lib/maia/templates, where one that
   is not as Maia shipped it is kept, with this version's as .pkgnew;
 - installs this version's maiad as /usr/local/sbin/maiad, and the scripts
   in /var/lib/maia/scripts;

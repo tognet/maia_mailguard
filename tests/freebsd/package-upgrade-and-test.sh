@@ -300,9 +300,13 @@ for pair in "/usr/local/etc/maia $conf" "/usr/local/share/maia /usr/local/share/
     set -- $pair
     [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2"
 done
-cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" \
-    || fail "maiad.conf did not move as it was"
-[ -f "$conf/maiad.conf.pkgnew" ] && ok "this version's maiad.conf is beside it as .pkgnew" || fail "no maiad.conf.pkgnew"
+conf_moved() {
+    [ -z "$(diff /tmp/maiad.conf.before "$conf/maiad.conf" | grep '^<' | grep -v -e X_HEADER_LINE -e 'enable_db = ' -e 'enable_global_cache = ')" ] \
+        && ok "maiad.conf moved to $conf, and what the site set in it is there" || { fail "maiad.conf has lost something as it moved:"; diff /tmp/maiad.conf.before "$conf/maiad.conf"; }
+}
+conf_moved
+[ ! -e "$conf/maiad.conf.pkgnew" ] && grep -q '^\$sevenzip' "$conf/maiad.conf" && ! grep -q '^\$enable_db' "$conf/maiad.conf" \
+    && ok "maiad.conf is brought up to date, and there is no .pkgnew to merge" || { fail "maiad.conf is not brought up to date:"; ls -l "$conf"; grep -n -e sevenzip -e enable_ "$conf/maiad.conf"; }
 grep -q "this site's own change" "$conf/templates/digest.tpl" && cmp -s maia_templates/digest.tpl "$conf/templates/digest.tpl.pkgnew" \
     && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" || fail "the changed digest.tpl is not kept with a .pkgnew"
 for t in newuser.tpl reminder.tpl digest-text.tpl; do
@@ -462,7 +466,7 @@ grep -q 'The maia package is no longer installed' /tmp/upgrade-gone.log && ok "i
     || fail "it does not say the package is no longer installed"
 role_shown /tmp/upgrade-gone.log scan 'in use' '/usr/local/etc/maia/maiad.conf: set to start at boot, not running now'
 [ "$(readlink /usr/local/etc/maia)" = "$conf" ] && ok "/usr/local/etc/maia is a link to $conf" || fail "/usr/local/etc/maia is not a link to $conf"
-cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" || fail "maiad.conf did not move as it was"
+conf_moved
 grep -q "this site's own change" "$conf/templates/digest.tpl" && ok "the changed digest.tpl is kept" || fail "the changed digest.tpl is not kept"
 cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" || fail "maiad is not this version's"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"

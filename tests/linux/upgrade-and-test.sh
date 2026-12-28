@@ -120,6 +120,7 @@ had_dgm=0
 # for rollback.sh to put back
 modes() { stat -c '%U:%G %a %n' /etc/maia/maiad.conf /etc/maia/maia.conf /var/www/html/maia/config.php; }
 modes >/tmp/modes.before
+mkdir -p /tmp/conf.before && cp /etc/maia/maiad.conf /etc/maia/maia.conf /var/www/html/maia/config.php /tmp/conf.before/
 sed 's/^/  /' /tmp/modes.before
 
 note "without UPGRADE in installer.tmpl, the upgrade stops and changes nothing"
@@ -207,7 +208,14 @@ grep -q "this site's own change" "/var/www/html/maia/$theme_file" \
     || fail "no difference saved for digest.tpl"
 cmp -s php/login.php /var/www/html/maia/login.php && ok "the web interface's code is this version's" \
     || fail "login.php is not this version's"
-grep -q "this site's own setting" /etc/maia/maia.conf && ok "maia.conf is unchanged" || fail "maia.conf was changed"
+grep -q "this site's own setting" /etc/maia/maia.conf && ok "maia.conf has the site's own setting" || fail "maia.conf has lost the site's own setting"
+# the configuration files, brought up to date (upgrade/conf-update.sh)
+grep -q '^\$sevenzip' /etc/maia/maiad.conf && ! grep -q '^\$enable_\(db\|global_cache\)' /etc/maia/maiad.conf && grep -q '^#\$enable_db = 1;' /etc/maia/maiad.conf \
+    && grep -q '^ *\$enable_public_stats = false' /var/www/html/maia/config.php && grep -q '^ *//\$auth_exchange_params' /var/www/html/maia/config.php \
+    && ok "maiad.conf and config.php have what is new, and what does nothing any more is commented out" \
+    || { fail "maiad.conf or config.php is not brought up to date:"; grep -n -e sevenzip -e enable_ /etc/maia/maiad.conf; grep -n -e public_stats -e auth_exchange /var/www/html/maia/config.php; }
+[ -z "$(ls /etc/maia/*.pkgnew /var/www/html/maia/config.php.pkgnew 2>/dev/null)" ] && ok "there is no .pkgnew of them to merge" || fail "a .pkgnew is beside a configuration file"
+grep -q '^Configuration files brought up to date' /tmp/upgrade.log && ok "the upgrade's last words say so" || fail "the upgrade's last words do not say what became of the configuration files"
 # every account could read them; now only the group that needs them can
 for spec in "/etc/maia/maiad.conf maia" "/etc/maia/maia.conf maia" "/var/www/html/maia/config.php $web_group"; do
     f=${spec% *}; g=${spec#* }
@@ -351,6 +359,8 @@ note "rollback.sh puts the earlier version back"
 sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
 modes | cmp -s - /tmp/modes.before && ok "the configuration files have their owner and mode from before again" \
     || { fail "the configuration files' owner and mode are not as before:"; modes | sed 's/^/  /'; }
+cmp -s /tmp/conf.before/maiad.conf /etc/maia/maiad.conf && cmp -s /tmp/conf.before/maia.conf /etc/maia/maia.conf && cmp -s /tmp/conf.before/config.php /var/www/html/maia/config.php \
+    && ok "and what they said before" || fail "the configuration files are not as they were before the upgrade"
 [ -f /var/lib/maia/maiad ] && [ ! -L /var/lib/maia/maiad ] && cmp -s /var/lib/maia/maiad /tmp/maiad.before \
     && ok "/var/lib/maia/maiad is the earlier version's again" || fail "/var/lib/maia/maiad is not the earlier version's"
 [ ! -e /usr/local/sbin/maiad ] && ok "/usr/local/sbin/maiad, new in the upgrade, is gone" \

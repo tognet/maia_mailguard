@@ -37,10 +37,12 @@ on:
       - 'tests/own-files.sh'
       - 'tests/check-log.sh'
       - 'tests/site-settings.sh'
+      - 'tests/conf-update.sh'
       - 'tests/rescue-apt.sh'
       - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
+      - 'upgrade/conf-update.*'
       - 'upgrade/linux-legacy.sh'
       - 'upgrade/freebsd-package.sh'
       - 'upgrade/check.pl'
@@ -74,10 +76,12 @@ on:
       - 'tests/own-files.sh'
       - 'tests/check-log.sh'
       - 'tests/site-settings.sh'
+      - 'tests/conf-update.sh'
       - 'tests/rescue-apt.sh'
       - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
+      - 'upgrade/conf-update.*'
       - 'upgrade/linux-legacy.sh'
       - 'upgrade/freebsd-package.sh'
       - 'upgrade/check.pl'
@@ -128,7 +132,9 @@ jobs:
       # the configuration as each platform's installer writes it, which an
       # upgrade must not take for one that the site changed
       - name: The configuration after an install
-        run: sh tests/site-settings.sh
+        run: |
+          sh tests/site-settings.sh
+          sh tests/conf-update.sh
       # rescue mode's packages, removed and installed again by apt, with
       # small ones of the test's own
       - name: Rescue mode's packages, with apt
