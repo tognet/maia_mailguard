@@ -849,7 +849,7 @@ space bar, as plain text a yes or no for each line:
   [x] Postfix: installed, /etc/postfix
   [ ] Dovecot: not installed
   [x] ClamAV: installed, /etc/clamav
-  [x] SpamAssassin: installed, 4.0.3-maia20261227, /etc/spamassassin
+  [x] SpamAssassin: installed, 4.0.3-maia20261228, /etc/spamassassin
   [x] Cron jobs: the installer's, of maia, root
   [ ] Web server (Apache): installed, /etc/apache2
 

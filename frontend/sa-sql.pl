@@ -329,8 +329,10 @@ sub setup {
     my $bayes_name = $name_of->('SELECT username, spam_count + ham_count FROM bayes_vars ORDER BY 2 DESC, 1');
     my $txrep_name = $table_why ? 'maia'
         : $name_of->('SELECT username, count(*) FROM txrep GROUP BY username ORDER BY 2 DESC, 1');
+    # (a record with "signer" for its address is none of a sender: it is what
+    # a message's scan went by, for when it is learned)
     my $by_signer = $table_why ? 0
-        : ($dbh->selectrow_array("SELECT count(*) FROM txrep WHERE signedby <> '' AND username NOT LIKE '$test_names%'"))[0];
+        : ($dbh->selectrow_array("SELECT count(*) FROM txrep WHERE signedby <> '' AND ip <> 'signer' AND username NOT LIKE '$test_names%'"))[0];
 
     # (in SpamAssassin's settings a "#" starts a comment, unless it has a \)
     my ($u, $p) = map { my $t = defined $_ ? $_ : ''; $t =~ s/#/\\#/g; $t } ($username, $password);

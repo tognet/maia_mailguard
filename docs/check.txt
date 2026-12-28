@@ -32,7 +32,7 @@ a short list of the warnings and problems alone. This is what some of it
 looks like:
 
   ==> SpamAssassin
-    ok        Maia's patched SpamAssassin 4.0.3-maia20261227
+    ok        Maia's patched SpamAssassin 4.0.3-maia20261228
     ok        it reads its settings and rules without a complaint (--lint)
 
   ==> The jobs that run by themselves
