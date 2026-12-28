@@ -70,8 +70,20 @@ def draw(program, script, cols, rows=24):
     shown = list(screen.display)
     os.write(fd, b"\r")
     answer = b""
-    if select.select([r], [], [], 8)[0]:
-        answer = os.read(r, 4096)
+    # (the terminal is read meanwhile: on the BSDs a program waits, as it ends,
+    # until what it wrote is taken)
+    end = time.time() + 8
+    from_terminal = [fd]
+    while time.time() < end and not answer:
+        ready = select.select([r] + from_terminal, [], [], 0.2)[0]
+        if r in ready:
+            answer = os.read(r, 4096) or b"nothing"
+        elif fd in ready:
+            try:
+                if not os.read(fd, 65536):
+                    from_terminal = []
+            except OSError:
+                from_terminal = []
     try:
         os.kill(pid, signal.SIGKILL)
     except OSError:
