@@ -95,6 +95,7 @@ On a host that has no Maia Mailguard
 6. A summary of all this, and one question: install Maia Mailguard on this
    host now? Only yes starts the install. Until then nothing is installed,
    written or changed: no, Cancel, Esc or Ctrl-C at any question leaves.
+   (Esc not with whiptail, but on Debian and Ubuntu; Ctrl-C with plain text.)
 
 The answers are written to installer.tmpl, in the source tree, readable by
 root alone (it holds the database password): the file an unattended install

@@ -159,6 +159,12 @@ ui_screen_off() {
     fi
 }
 
+# ui_esc: whether Esc leaves a box. Debian and Ubuntu have taught it to their
+# whiptail; everywhere else whiptail takes no notice of it.
+ui_esc() {
+    [ "$menu_prog" != whiptail ] || grep -q -E '^(ID|ID_LIKE)=.*(debian|ubuntu)' "${MAIA_OS_RELEASE:-/etc/os-release}" 2>/dev/null
+}
+
 # leave: Cancel, Esc, "no" at the summary, or the end of the answers
 leave() {
     ui_screen_off
