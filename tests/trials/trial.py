@@ -659,7 +659,6 @@ def c_boxes():
     prog = {"FreeBSD": "bsddialog", "NetBSD": "cui", "OpenBSD": "dialog"}.get(OS, "whiptail")
     show("the program for menus", sh("MAIA_INSTALL_UNATTENDED=0 sh -c '. ./frontend/ui.sh; menus_package; [ -z \"$menus_pkg\" ] || menus_install' </dev/null")[1], 20)
     env = dict(os.environ, PYTHONPATH="tests/trials/vendor")
-    show("the room it has", sh(sys.executable + " tests/boxes.py room " + prog, env=env)[1])
     st, o = sh(sys.executable + " tests/boxes.py " + prog, env=env)
     show("the boxes", o)
     res(st == 0, "the boxes have their sides, and no line is cut by " + prog)
