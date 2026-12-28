@@ -108,8 +108,9 @@ to start at boot; and that something keeps ClamAV's signatures up to date.
 
 The mail's way through: that Postfix, maiad, and Postfix where maiad hands
 the mail back, answer on their ports; that maiad was restarted since its
-settings, SpamAssassin's or the rules changed; and whether mail waits in
-Postfix's queue because maiad did not take it.
+settings, SpamAssassin's or the rules changed, and since SpamAssassin itself
+was updated, as it goes on with the one it started with; and whether mail
+waits in Postfix's queue because maiad did not take it.
 
 The virus scanner: clamd is asked as maiad asks it, from maiad's account and
 in its groups, and says how old its signatures are.
@@ -141,7 +142,8 @@ scores without them. And whether there are newer rules than those here.
 Room on the disks: where the mail, the database and the logs are.
 
 What maiad logged: the trouble it wrote to the log in the last day, each
-kind once, with how often it came.
+kind once, with how often it came, and how long ago the last of it was: trouble
+that is over, as when a disk was slow for an hour, is out of the report after a day.
 
 
 Sending mail through it

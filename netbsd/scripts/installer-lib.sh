@@ -501,6 +501,11 @@ tmpl_check() {
     fail "($(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//')) nor a channel file that is there, by its full path"
     _bad=1
   done
+  # (docs/README-openbsd.txt)
+  if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx; then
+    warn "OpenBSD's Postfix crashes when it logs in to a PostgreSQL server with a password:"
+    warn "a mail server here cannot look up Maia's domains there, and puts all mail off."
+  fi
   _dbbad=$_bad
   delivery_check || _dbbad=1
   return $_dbbad
@@ -973,9 +978,14 @@ pf_maia_routing() {
     for (i = 1; i <= n; i++) if (a[i] != "relay_domains") s = s (s == "" ? "" : ",") a[i]
     print s }')
   $_pc -e "parent_domain_matches_subdomains = $_pm"
-  # a lookup as Postfix makes it: anything said is an error (a domain that
-  # is not there is no answer)
-  _err=$("$($_pc -h command_directory)/postmap" -q maia.invalid "$_lt:$_dir/maia-transport.cf" 2>&1)
+  # a lookup as Postfix makes it: anything said is an error (a domain
+  # that is not there is no answer, and status 1)
+  _st=0
+  _err=$("$($_pc -h command_directory)/postmap" -q maia.invalid "$_lt:$_dir/maia-transport.cf" 2>&1) || _st=$?
+  if [ "$_st" -gt 1 ]; then
+    fail "Postfix cannot look up Maia's domains in its database: its lookup crashes (status $_st), and Postfix puts all mail off"
+    return 0
+  fi
   [ -n "$_err" ] && warn "a lookup in Maia's database, as Postfix makes it, failed: $_err"
   ok "Postfix takes Maia's domains from its database ($_lt, $_hosts)"
 }
@@ -995,12 +1005,44 @@ pf_append() {
   esac
 }
 
+# maia_domain_has CONF DOMAIN: DOMAIN's transport in Maia's maia_domains
+# table, as "=local:", with the login in CONF, a maia.conf. Status 2 where the
+# domain is not in the table; 1, with the reason, where it cannot be read.
+maia_domain_has() {
+  perl -MDBI -e '
+    our ($dsn, $username, $password);
+    do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
+    my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0})
+      or do { print STDERR "$DBI::errstr\n"; exit 1 };
+    my $row = $dbh->selectrow_arrayref("SELECT transport FROM maia_domains WHERE domain = ?", undef, "\@$ARGV[1]");
+    defined $row or do { print STDERR ($dbh->errstr // ""), "\n"; exit 2 if !$dbh->err; exit 1 };
+    print "=", ($row->[0] // ""), "\n";' "$1" "$2" 2>&1
+}
+# maia_domain_set CONF DOMAIN TRANSPORT: gives it that one; what went wrong is
+# printed, with status 1
+maia_domain_set() {
+  perl -MDBI -e '
+      our ($dsn, $username, $password);
+      do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
+      my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0})
+        or do { print "$DBI::errstr\n"; exit 1 };
+      my $n = $dbh->do("UPDATE maia_domains SET transport = ? WHERE domain = ?", undef, $ARGV[2], "\@$ARGV[1]");
+      defined $n && $n == 1 or do { print(($dbh->errstr // "no such domain"), "\n"); exit 1 };' "$1" "$2" "$3" 2>&1
+}
+# route_same A B: two transports to the same place, whether with the port that
+# smtp has anyway, and with the brackets, or without
+route_same() { [ "$(route_plain "$1")" = "$(route_plain "$2")" ]; }
+route_plain() { echo "$1" | sed -e 's/[][]//g' -e 's/:25$//' | tr '[:upper:]' '[:lower:]'; }
+
 # maia_domain_route TOOL: the mail domain (mail_domain) is in Maia's
 # maia_domains table, with the transport for DELIVERY: local: for mailboxes
 # on this host, smtp:[NEXTHOP] for another mail server. A domain that is
 # not there is added with TOOL (maiadbtool.pl --add-domain, which adds it as
 # the web interface does: with its policy and its domain default user) and
-# given that transport. One that is there is left exactly as it is.
+# given that transport. One that is there gets it too where the database is
+# this install's own, or one that rescue mode kept for it (the answer was asked
+# for with the one that is there shown). In a database that other hosts use it
+# is left exactly as it is, and said: they go by it as well.
 maia_domain_route() {
   _tool=$1
   _dl=$(delivery)
@@ -1015,24 +1057,34 @@ maia_domain_route() {
     warn "is kept there: every Maia host that uses this database delivers $_dom to"
     warn "mailboxes of its own."
   fi
-  _have=$(perl -MDBI -e '
-    our ($dsn, $username, $password);
-    do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
-    my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0})
-      or do { print STDERR "$DBI::errstr\n"; exit 1 };
-    my $row = $dbh->selectrow_arrayref("SELECT transport FROM maia_domains WHERE domain = ?", undef, "\@$ARGV[1]");
-    defined $row or do { print STDERR ($dbh->errstr // ""), "\n"; exit 2 if !$dbh->err; exit 1 };
-    print "=", ($row->[0] // ""), "\n";' maia.conf "$_dom" 2>&1)
+  _have=$(maia_domain_has maia.conf "$_dom")
   case "$?:$_have" in
   0:=*)
     _have=${_have#=}
+    if route_same "$_have" "$_tr"; then
+      ok "the domain $_dom is in Maia's table already, with the transport $_have"
+      return 0
+    fi
+    if grep -q -x -e DB_INSTALL -e 'DB_KEPT=yes' installer.tmpl && ! grep -q -x 'DB_ROUTE=keep' installer.tmpl; then
+      if ! _err=$(maia_domain_set maia.conf "$_dom" "$_tr"); then
+        fail "the transport of $_dom could not be set: $_err"
+        return 1
+      fi
+      ok "the domain $_dom was in Maia's table already, with the transport ${_have:-(none)}: it is $_tr now"
+      return 0
+    fi
     case "$_have" in
     ""|:)
       warn "the domain $_dom is in Maia's table already, with no transport. It is left as"
       warn "it is: Postfix takes no mail for it until one is set, on the domain's page in"
       warn "the web interface (Administration, Domains: $_tr)."
       ;;
-    *) ok "the domain $_dom is in Maia's table already, with the transport $_have: left as it is" ;;
+    *)
+      warn "the domain $_dom is in Maia's table already, with the transport $_have. It is"
+      warn "left as it is, as every host that uses this database goes by it: mail for"
+      warn "$_dom goes there, and not by $_tr, as was answered here. It is"
+      warn "changed on the domain's page in the web interface (Administration, Domains)."
+      ;;
     esac
     return 0
     ;;
@@ -1046,13 +1098,7 @@ maia_domain_route() {
     fail "$_tool --add-domain $_dom: $_out"
     return 1
   fi
-  if _err=$(perl -MDBI -e '
-      our ($dsn, $username, $password);
-      do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
-      my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0})
-        or do { print "$DBI::errstr\n"; exit 1 };
-      my $n = $dbh->do("UPDATE maia_domains SET transport = ? WHERE domain = ?", undef, $ARGV[2], "\@$ARGV[1]");
-      defined $n && $n == 1 or do { print(($dbh->errstr // "no such domain"), "\n"); exit 1 };' maia.conf "$_dom" "$_tr" 2>&1); then
+  if _err=$(maia_domain_set maia.conf "$_dom" "$_tr"); then
     ok "the domain $_dom is in Maia's table, with the transport $_tr"
   else
     fail "the transport of $_dom could not be set: $_err"
@@ -1408,12 +1454,24 @@ cron_summary() {
 
 # maia_routing_summary: where filtered mail goes, for the end of the install
 maia_routing_summary() {
-  case "$(delivery)" in
-  server)
+  # (as the database has it, which can be another than was answered here)
+  _tr=
+  case "$(delivery)" in local) _tr=local: ;; server) _tr=$(next_hop_transport) ;; esac
+  if [ -n "$_tr" ] && _have=$(maia_domain_has "$(maia_conf_dir)/maia.conf" "$(mail_domain)") && ! route_same "${_have#=}" "$_tr"; then
+    _have=${_have#=}
+    warn "Mail for $(mail_domain) goes where Maia's database had it go already: its"
+    warn "transport there is ${_have:-not set}, not $_tr, as was answered here."
+    echo
+    _tr=other
+  fi
+  case "$(delivery):$_tr" in
+  server:other) ;;
+  local:other) mailboxes_summary ;;
+  server:*)
     echo "Mail for $(mail_domain) is filtered here and sent on to $(tmpl NEXTHOP)"
     echo "(its transport in Maia's database: $(next_hop_transport))."
     ;;
-  local)
+  local:*)
     echo "Mail for $(mail_domain) is filtered here and delivered to mailboxes on this host:"
     echo "each system account's ~/Maildir. Mail programs read it over IMAP (ports 143"
     echo "and 993) or POP3 (110 and 995), and send it through port 587 or 465, logged in"

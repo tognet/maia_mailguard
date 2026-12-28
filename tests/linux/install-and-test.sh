@@ -465,6 +465,16 @@ ps -e -o user:12,args | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ariadbd' -e '[m]ys
 note "PHP"
 php -m 2>/dev/null | grep -i -x mcrypt >/dev/null && echo "PHP's command line has the mcrypt extension" \
     || echo "PHP's command line has no mcrypt extension (configtest.php below says what the web interface uses)"
+# Debian and Ubuntu: one PHP, and the system's own: from another repository,
+# apt takes a newer one as well (Debian 13's installer added such a one once)
+if command -v dpkg-query >/dev/null 2>&1; then
+    got=$(dpkg-query -W -f '${db:Status-Abbrev}${Package} ${Version}\n' 'php*-common' 2>/dev/null | sed -n 's/^ii *\(php[0-9.]*[0-9]-common\)/\1/p')
+    if [ "$(printf '%s\n' "$got" | wc -l)" = 1 ] && ! grep -r -q packages.sury.org /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null; then
+        ok "there is one PHP, the system's: ${got:-none, as there is no web interface}"
+    else
+        fail "more than one PHP, or another repository for it: $(echo $got) $(grep -r -h packages.sury.org /etc/apt/sources.list.d /etc/apt/sources.list 2>/dev/null)"
+    fi
+fi
 
 note "SpamAssassin"
 sa_log=/tmp/install.log

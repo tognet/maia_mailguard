@@ -1095,6 +1095,14 @@ rescue_install() {
             rescue_policy_rc=1
             printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d
         fi
+        # (A package that stayed may need one that was removed. apt then
+        # installs no newer version of the others, as that takes their
+        # dependencies along: "Unmet dependencies". So what is needed is put
+        # back first, and nothing removed for it.)
+        if ! apt-get check -q >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFMISS=1 apt-get install -y -q -f --no-remove \
+                -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confdef
+        fi
         DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFMISS=1 apt-get install -y -q \
             -o Dpkg::Options::=--force-confmiss -o Dpkg::Options::=--force-confdef "$@"
         _st=$?

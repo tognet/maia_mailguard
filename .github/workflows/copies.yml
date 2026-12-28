@@ -36,7 +36,11 @@ on:
       - 'tests/unfinished.sh'
       - 'tests/own-files.sh'
       - 'tests/check-log.sh'
+      - 'tests/site-settings.sh'
+      - 'tests/rescue-apt.sh'
+      - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
+      - 'upgrade/merge-site-settings.pl'
       - 'upgrade/linux-legacy.sh'
       - 'upgrade/freebsd-package.sh'
       - 'upgrade/check.pl'
@@ -69,7 +73,11 @@ on:
       - 'tests/unfinished.sh'
       - 'tests/own-files.sh'
       - 'tests/check-log.sh'
+      - 'tests/site-settings.sh'
+      - 'tests/rescue-apt.sh'
+      - 'upgrade/rescue.sh'
       - 'upgrade/own-files.sh'
+      - 'upgrade/merge-site-settings.pl'
       - 'upgrade/linux-legacy.sh'
       - 'upgrade/freebsd-package.sh'
       - 'upgrade/check.pl'
@@ -117,6 +125,14 @@ jobs:
         run: sh tests/own-files.sh
       - name: The check of a busy log
         run: sh tests/check-log.sh
+      # the configuration as each platform's installer writes it, which an
+      # upgrade must not take for one that the site changed
+      - name: The configuration after an install
+        run: sh tests/site-settings.sh
+      # rescue mode's packages, removed and installed again by apt, with
+      # small ones of the test's own
+      - name: Rescue mode's packages, with apt
+        run: sudo sh tests/rescue-apt.sh
       # the ports that have to be open, and the firewalls that it knows of,
       # with stand-ins for their commands
       - name: The installer's word on the firewall

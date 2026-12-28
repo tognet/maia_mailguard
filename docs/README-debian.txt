@@ -97,15 +97,20 @@ Everything comes from Debian's own packages with apt, except:
   Auth_SASL, Log, Net_POP3, Numbers_Roman, Numbers_Words, and what these
   need, with Maia's copies of Mail_mimeDecode and of its IMAP client.
 - HTML Purifier 4.18.0, from files/ in the source tree.
-- On Debian 13, a third-party repository: packages.sury.org, added by
-  linux/scripts/add-php-extras.sh (/etc/apt/sources.list.d/php.list). It
-  supplies php8.4-mcrypt, which Debian 13 does not have.
-  apt may take later PHP 8.4 updates from it as well.
+
+On Debian 13, the installer added a third-party repository until December
+2026, packages.sury.org (/etc/apt/sources.list.d/php.list), for PHP's mcrypt.
+Debian 13 has that itself, and the installer adds it no longer: "apt upgrade"
+took PHP's packages from it, and with them a newer PHP than Debian's. On a
+host that still has it, ./install --check says so, unless PHP comes from it
+already. To take it away:
+
+   rm /etc/apt/sources.list.d/php.list
+   apt-get update
 
 mcrypt, which the web interface needs only to show mail that maiad stored
-encrypted, is the php-mcrypt package on Debian 12, php8.4-mcrypt from
-packages.sury.org on Debian 13, and phpseclib's mcrypt_compat in
-/usr/share/php on Debian 11.
+encrypted, is the php-mcrypt package on Debian 12, php8.4-mcrypt on Debian
+13, and phpseclib's mcrypt_compat in /usr/share/php on Debian 11.
 
 The installer removes Exim (apt-get remove --purge exim4 and its
 packages), as Postfix takes its place. It adds en_US.UTF-8 to

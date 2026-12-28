@@ -8,7 +8,8 @@
 #     and pacman stop at once then, and the install would go on without
 #     what they were to bring
 #   - tries once more when it fails, as a mirror can be out for a moment; and
-#     finishes what an install that was interrupted left half done (dpkg)
+#     finishes what an install that was interrupted left half done (dpkg), or
+#     takes away the lock that it left (pacman)
 #   - writes down what failed twice, for the install's last words
 #
 # What changes no packages goes to the program as it is.
@@ -44,6 +45,7 @@ pkg_add) changes=1 ;;
 esac
 [ "$changes" = 1 ] || exec "$real" "$@"
 
+pacman_lock=${MAIA_PACMAN_LOCK:-/var/lib/pacman/db.lck}
 # held: the files that say another program has the packages, and which one
 # has them (/proc/locks: its fifth field is the process, its sixth the file)
 held() {
@@ -56,8 +58,9 @@ held() {
         return 1
         ;;
     pacman)
-        # (one that is left behind by a pacman that is gone is said by pacman)
-        [ -e /var/lib/pacman/db.lck ] && ps -e -o pid=,comm= 2>/dev/null | awk '$2 == "pacman" || $2 == "yay" || $2 == "paru" || $2 == "packagekitd" { print $1; f = 1; exit } END { exit !f }'
+        # (whoever holds it has it open: pacman, or what installs with its
+        # library)
+        [ -e "$pacman_lock" ] && find /proc/[0-9]*/fd -lname "$pacman_lock" 2>/dev/null | awk -F/ '{ print $3; f = 1; exit } END { exit !f }'
         ;;
     *) return 1 ;;
     esac
@@ -70,8 +73,18 @@ wait_for_it() {
     while [ "$_n" -lt "${MAIA_PATIENCE:-900}" ] && held >/dev/null; do sleep 3; _n=$((_n + 3)); done
     if held >/dev/null; then echo "It still does: $name is tried all the same"; else echo "It is done, after $_n seconds"; fi
 }
+# left_lock: pacman's lock is a file that is there, and pacman refuses to work
+# for as long as it is. One that was killed, or that a power cut ended, leaves
+# it behind.
+left_lock() {
+    [ -e "$pacman_lock" ] && [ -d /proc/self/fd ] || return 0
+    if held >/dev/null; then return 0; fi
+    echo "$pacman_lock is left of a pacman that no longer runs, an install that was cut off: it is removed"
+    rm -f "$pacman_lock"
+}
 go() {
     wait_for_it
+    [ "$name" != pacman ] || left_lock
     case "$name" in
     # (for one that comes just now)
     apt-get) "$real" -o "DPkg::Lock::Timeout=${MAIA_PATIENCE:-900}" "$@" ;;
