@@ -560,6 +560,8 @@ removed_theme_ours() {
 # config TEMPLATE TARGET: a configuration file, brought up to date, or this
 # version's beside it as .pkgnew
 . ./upgrade/conf-update.sh
+# the names of the accounts: the whole address, or the part before the @
+. ./upgrade/account-names.sh
 
 # The configuration files hold the database password. The installers before
 # 1.0.6 copied them with root's umask, so every account could read them; they
@@ -737,10 +739,13 @@ write_rollback() {
     cat >"$backup/rollback.sh" <<ROLLBACK
 #!/bin/sh
 # Puts back what maia-upgrade.sh replaced on $(date '+%Y-%m-%d %H:%M'), and
-# removes what it added. Run as root. The database is not touched: to undo a
-# layout upgrade, restore the dump in this folder, if one was made.
+# removes what it added. Run as root. The database is not touched, but for the
+# names of accounts where the upgrade changed those: to undo a layout upgrade,
+# restore the dump in this folder, if one was made.
 cd "\$(dirname "\$0")" || exit 1
 $maiad_stop_line
+# the names of the accounts, while maia.conf is still the upgrade's
+[ -f account-names.sh ] && { sh ./account-names.sh || names=1; }
 # SpamAssassin: the system's package again, if the upgrade put its own
 # release in its place (this needs the system's package archive). First, as
 # the release's record is among what the upgrade added, and the maia package
@@ -789,6 +794,10 @@ $( [ "$OS" = linux ] && [ "$has_scanner" = 1 ] && echo 'systemctl daemon-reload'
 $( rollback_start )
 if [ "\${status:-0}" != 0 ]; then
     echo "put back what the upgrade replaced, but for SpamAssassin: see above"
+    exit 1
+fi
+if [ "\${names:-0}" != 0 ]; then
+    echo "put back what the upgrade replaced, but for the names of the accounts: see above"
     exit 1
 fi
 echo "put back what the upgrade replaced"
@@ -1599,6 +1608,7 @@ layout_check() {
 
 room_check
 layout_check first
+[ "$web_check" = 1 ] && [ -z "$web_hold" ] && [ -n "$web_cfg" ] && names_ask "$web_cfg"
 
 # On FreeBSD, what pkg would do with the package lines that will run, before
 # anything changes: it may remove packages, and leaves locked ones alone
@@ -1748,6 +1758,7 @@ elif [ "$sa_lock_stays" = 1 ]; then
     echo "    installer.tmpl has no line UPGRADE_UNLOCK"
 fi
 conf_plan
+names_plan
 loose=
 for f in "$conf_dir/maiad.conf" "$conf_dir/maia.conf" "${pkg_old_conf:-/nonexistent}/maiad.conf" \
         "${pkg_old_conf:-/nonexistent}/maia.conf" "${lg_maiad_conf:-/nonexistent}" \
@@ -2220,6 +2231,13 @@ if [ "$has_web" = 1 ] && [ -f "$web_path/config.php" ]; then
     fi
 fi
 
+# the names of the accounts, by this version's files, before anyone logs in
+if [ "$names_do" = 1 ] && [ "$has_web" = 1 ] && [ -f "$web_path/config.php" ]; then
+    names_migrate "$scripts_dir/maiadbtool.pl" "$web_path/config.php" "$conf_dir/maia.conf"
+elif [ "$names_do" = 1 ]; then
+    warn "the accounts keep their names, as the web interface is left as it is"
+fi
+
 # maiad's work folder, where clamd cannot read it (FreeBSD; see clamd_reach)
 [ "$OS" = freebsd ] && [ "$has_scanner" = 1 ] && [ -f "$conf_dir/maiad.conf" ] && clamd_reach
 # the web interface at /maia/ (FreeBSD; see web_alias_maia)
@@ -2332,6 +2350,9 @@ fi
 
 # what is said, and not changed: upgrade/left.sh
 . ./upgrade/left.sh
+if [ "$has_web$role_web" = 11 ]; then
+    names_with=$scripts_dir/maiadbtool.pl names_conf=$web_path/config.php names_maia=$conf_dir/maia.conf
+fi
 
 stage "The upgrade is done"
 if [ "$backup_made" = 0 ]; then
@@ -2341,6 +2362,8 @@ if [ "$backup_made" = 0 ]; then
     size_left
     clamd_socket_left
     imap_left
+    names_left
+    names_differ
     exchange_left
     netbsd_postfix_left
     sa_left
@@ -2424,6 +2447,8 @@ filter_left
 size_left
 clamd_socket_left
 imap_left
+names_left
+names_differ
 exchange_left
 netbsd_postfix_left
 sa_left
