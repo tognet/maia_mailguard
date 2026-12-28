@@ -1029,6 +1029,23 @@ maia_domain_set() {
       my $n = $dbh->do("UPDATE maia_domains SET transport = ? WHERE domain = ?", undef, $ARGV[2], "\@$ARGV[1]");
       defined $n && $n == 1 or do { print(($dbh->errstr // "no such domain"), "\n"); exit 1 };' "$1" "$2" "$3" 2>&1
 }
+# maia_lets_through CONF DOMAIN: spam and viruses go to DOMAIN's users as any
+# mail does, by the settings that Maia has for the domain, or else for all: so
+# it is with a new database, until an administrator sets a protection level.
+# Status 1 where one of the two is stopped, or it cannot be read.
+maia_lets_through() {
+  perl -MDBI -e '
+    our ($dsn, $username, $password);
+    do($ARGV[0] =~ m{^\.?/} ? $ARGV[0] : "./$ARGV[0]");
+    my $dbh = DBI->connect($dsn, $username, $password, {PrintError => 0, RaiseError => 0}) or exit 1;
+    for my $who ("\@$ARGV[1]", "\@.") {
+      my $p = $dbh->selectrow_arrayref("SELECT policy.virus_lover, policy.bypass_virus_checks, policy.spam_lover, policy.bypass_spam_checks " .
+                                       "FROM users, policy WHERE policy.id = users.policy_id AND users.email = ?", undef, $who);
+      defined $p or next;
+      exit((($p->[0] // "") eq "Y" || ($p->[1] // "") eq "Y") && (($p->[2] // "") eq "Y" || ($p->[3] // "") eq "Y") ? 0 : 1);
+    }
+    exit 1;' "$1" "$2" 2>/dev/null
+}
 # route_same A B: two transports to the same place, whether with the port that
 # smtp has anyway, and with the brackets, or without
 route_same() { [ "$(route_plain "$1")" = "$(route_plain "$2")" ]; }
@@ -1468,11 +1485,11 @@ maia_routing_summary() {
   server:other) ;;
   local:other) mailboxes_summary ;;
   server:*)
-    echo "Mail for $(mail_domain) is filtered here and sent on to $(tmpl NEXTHOP)"
+    echo "Mail for $(mail_domain) comes through this host, and is sent on to $(tmpl NEXTHOP)"
     echo "(its transport in Maia's database: $(next_hop_transport))."
     ;;
   local:*)
-    echo "Mail for $(mail_domain) is filtered here and delivered to mailboxes on this host:"
+    echo "Mail for $(mail_domain) comes through this host, and is delivered to mailboxes here:"
     echo "each system account's ~/Maildir. Mail programs read it over IMAP (ports 143"
     echo "and 993) or POP3 (110 and 995), and send it through port 587 or 465, logged in"
     echo "with the account's name and password. Port 25 takes mail from other servers."
@@ -1481,6 +1498,11 @@ maia_routing_summary() {
     ;;
   *) return 0 ;;
   esac
+  if maia_lets_through "$(maia_conf_dir)/maia.conf" "$(mail_domain)"; then
+    echo "Nothing is filtered yet: a new Maia lets spam and viruses through until an"
+    echo "administrator sets a protection level in the web interface."
+    echo
+  fi
   echo "Postfix reads the domains it takes mail for, and where each one's mail goes,"
   echo "from Maia's database. Another domain is added, or a domain's transport changed,"
   echo "on its page in the web interface (Administration, Domains), with nothing to"
