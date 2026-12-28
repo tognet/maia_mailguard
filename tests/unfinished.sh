@@ -69,6 +69,19 @@ patient pkg "1 1" install -y foo
 is "$st $(tr '\n' ';' <"$work/calls")" "1 pkg install -y foo;pkg install -n -y foo;pkg install -y foo;" "pkg: once more, and no more"
 patient pacman "0" -S --noconfirm --needed foo
 is "$st $(cat "$work/calls")" "0 pacman -S --noconfirm --needed foo" "pacman as it is, when nothing is in the way"
+MAIA_PACMAN_LOCK=$work/db.lck; export MAIA_PACMAN_LOCK
+if [ -d /proc/self/fd ]; then
+    : >"$MAIA_PACMAN_LOCK"
+    patient pacman "0" -S --noconfirm --needed foo
+    says "is left of a pacman that no longer runs" "the lock that a pacman left which was cut off is named"
+    is "$st $([ -e "$MAIA_PACMAN_LOCK" ] && echo there)" "0 " "and taken away"
+    sleep 30 9>"$MAIA_PACMAN_LOCK" &
+    holder=$!
+    patient pacman "1 1" -S --noconfirm --needed foo
+    is "$st $([ -e "$MAIA_PACMAN_LOCK" ] && echo there)" "1 there" "one that a program has open stays"
+    kill "$holder"; rm -f "$MAIA_PACMAN_LOCK"
+fi
+unset MAIA_PACMAN_LOCK
 patient yum "130" install -y foo
 is "$st $(wc -l <"$work/calls" | tr -d ' ')" "130 1" "one that is stopped is not begun again"
 
