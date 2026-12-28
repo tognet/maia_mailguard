@@ -3,11 +3,12 @@ name: accounts
 # Whose account a login is for: the web interface's own pages, against
 # databases of the test's own on the MySQL and the PostgreSQL server that the
 # runner has; and what accounts are named after: maiadbtool.pl's migration, and
-# the upgrade's part in it. See tests/login-names.sh, tests/account-names.sh and
-# tests/names-upgrade.sh, which can also be run by hand.
+# the upgrade's part in it; and what process-quarantine.pl learns from the
+# quarantine, and as what. See tests/login-names.sh, tests/account-names.sh,
+# tests/names-upgrade.sh and tests/learning.sh, which can also be run by hand.
 #
 # Pull requests into maiad-hardening and pushes to it start it when they
-# change the pages or what they go by. It takes about a minute.
+# change the pages, that script, or what they go by. It takes about a minute.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -19,9 +20,11 @@ on:
       - 'linux/cfg_tpl/config.php.tmpl'
       - 'linux/cfg_tpl/maia.conf.tmpl'
       - 'linux/maia_scripts/maiadbtool.pl'
+      - 'linux/maia_scripts/process-quarantine.pl'
       - 'upgrade/account-names.sh'
       - 'tests/databases.sh'
       - 'tests/account-names.sh'
+      - 'tests/learning.sh'
       - 'tests/names-upgrade.sh'
       - 'tests/login-names.sh'
       - 'tests/imap-stand-in.py'
@@ -60,3 +63,5 @@ jobs:
         run: sudo -E sh tests/account-names.sh
       - name: The upgrade's part in it
         run: sudo -E sh tests/names-upgrade.sh
+      - name: What is learned from the quarantine, and as what
+        run: sudo -E sh tests/learning.sh
