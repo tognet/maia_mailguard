@@ -251,6 +251,16 @@ delivery=
 nexthop=
 mail_setup=
 case " $parts " in *" mx "*) _has_mx=1 ;; *) _has_mx=0 ;; esac
+# (its Postfix has OpenSSL built in, and PostgreSQL's library uses LibreSSL:
+# the two get mixed up when the password is worked out)
+if [ "$_has_mx" = 1 ] && [ "$OS" = openbsd ] && [ "$dbtype" = pgsql ]; then
+    _go=$(ui_menu "PostgreSQL does not work for a mail server on OpenBSD" "OpenBSD's Postfix package crashes when it logs in to a PostgreSQL server with a password (Postfix 3.11, on OpenBSD 7.9 and 8.0). It has to, for each message, to look up the domains that Maia filters: this host would put all mail off.
+
+Use a MariaDB or MySQL server for Maia's database; or have the mail server on another system, and only the web interface here, which works with PostgreSQL." leave \
+        leave "Leave the installer" \
+        go "Go on all the same") || leave
+    [ "$_go" = go ] || leave
+fi
 if [ "$_has_mx" = 1 ]; then
 maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
 if [ "$db_local" = 1 ] || [ -n "$db_kept" ]; then _delivery=local; else _delivery=server; fi
