@@ -91,10 +91,22 @@ https_go() {
     # without it, a second one is started beside the first, and fails)
     _w=0
     until [ -s /var/run/httpd.pid ] || [ "$_w" -ge 15 ]; do sleep 1; _w=$((_w + 1)); done
-    timeout 120 $https_again
+    # (--foreground: FreeBSD's timeout otherwise waits for the daemon that
+    # was started as well, and ends it when the time is up)
+    timeout --foreground 120 $https_again
     ;;
-  *) timeout 120 $https_again ;;
+  *) timeout --foreground 120 $https_again ;;
   esac
+}
+# https_why FILE: why the web server does not start, or has no HTTPS: what
+# its restart said, in FILE, and what its error logs have since. (Apache's
+# word on the host's name, AH00557 and AH00558, is no reason.)
+https_why() {
+  grep -v -e AH00557 -e AH00558 -e 'sanity check' "$1" | head -n 5
+  for _l in /var/log/apache2/error.log /var/log/httpd/error_log /var/log/httpd/ssl_error_log /var/log/httpd-error.log; do
+    if [ ! -f "$_l" ] || [ "$1.before" -nt "$_l" ]; then continue; fi
+    tail -n 12 "$_l" | grep -E '[:[](emerg|alert|crit|error)\]' | grep -v -e AH00557 -e AH00558 | tail -n 3
+  done
 }
 # https_modules: LoadModule lines for the modules that are not loaded yet
 https_modules() {
@@ -286,6 +298,7 @@ https_setup() {
   openbsd) https_include /etc/httpd.conf 'include "/etc/httpd-maia-https.conf"' ;;
   esac
   _hg=0
+  touch "$_he.before"
   if $https_test >"$_he" 2>&1 </dev/null; then
     https_go >"$_he" 2>&1 </dev/null
     _n=0
@@ -300,13 +313,13 @@ https_setup() {
     # (the web server has to work without it, as before)
     https_is=failed
     fail "HTTPS could not be set up, and the web interface has http alone:"
-    head -n 5 "$_he" | sed 's/^/  /'
+    https_why "$_he" | sed 's/^/  /'
     cp "$https_file" "$https_file.failed"
     https_off
     https_go >/dev/null 2>&1 </dev/null
     echo "The settings that did not work are in $https_file.failed."
   fi
-  rm -f "$_he"
+  rm -f "$_he" "$_he.before"
   return 0
 }
 
