@@ -1,0 +1,51 @@
+name: accounts
+
+# Whose account a login is for: the web interface's own pages, against
+# databases of the test's own on the MySQL and the PostgreSQL server that the
+# runner has. See tests/login-names.sh, which can also be run by hand.
+#
+# Pull requests into maiad-hardening and pushes to it start it when they
+# change the pages or what they go by. It takes about a minute.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths: &paths
+      - 'php/**'
+      - 'files/maia-mysql.sql'
+      - 'files/maia-pgsql.sql'
+      - 'files/composer/net-imap/**'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'tests/databases.sh'
+      - 'tests/login-names.sh'
+      - 'tests/imap-stand-in.py'
+      - '.github/workflows/accounts.yml'
+  push:
+    branches: [maiad-hardening]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accounts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accounts:
+    name: Logins and account names
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MAIA_DB_TEST: 1
+      MAIA_TEST_ROOTPASS: root
+    steps:
+      - uses: actions/checkout@v5
+      - name: The databases and what the pages need
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-socket php-auth-sasl smarty4 >/dev/null
+          sudo systemctl start mysql postgresql
+          mysql --version; psql --version; php --version | head -n 1
+      - name: Whose account a login is for
+        run: sudo -E sh tests/login-names.sh
