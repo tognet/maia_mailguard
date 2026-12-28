@@ -501,6 +501,11 @@ tmpl_check() {
     fail "($(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//')) nor a channel file that is there, by its full path"
     _bad=1
   done
+  # (docs/README-openbsd.txt)
+  if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx; then
+    warn "OpenBSD's Postfix crashes when it logs in to a PostgreSQL server with a password:"
+    warn "a mail server here cannot look up Maia's domains there, and puts all mail off."
+  fi
   _dbbad=$_bad
   delivery_check || _dbbad=1
   return $_dbbad
@@ -973,9 +978,14 @@ pf_maia_routing() {
     for (i = 1; i <= n; i++) if (a[i] != "relay_domains") s = s (s == "" ? "" : ",") a[i]
     print s }')
   $_pc -e "parent_domain_matches_subdomains = $_pm"
-  # a lookup as Postfix makes it: anything said is an error (a domain that
-  # is not there is no answer)
-  _err=$("$($_pc -h command_directory)/postmap" -q maia.invalid "$_lt:$_dir/maia-transport.cf" 2>&1)
+  # a lookup as Postfix makes it: anything said is an error (a domain
+  # that is not there is no answer, and status 1)
+  _st=0
+  _err=$("$($_pc -h command_directory)/postmap" -q maia.invalid "$_lt:$_dir/maia-transport.cf" 2>&1) || _st=$?
+  if [ "$_st" -gt 1 ]; then
+    fail "Postfix cannot look up Maia's domains in its database: its lookup crashes (status $_st), and Postfix puts all mail off"
+    return 0
+  fi
   [ -n "$_err" ] && warn "a lookup in Maia's database, as Postfix makes it, failed: $_err"
   ok "Postfix takes Maia's domains from its database ($_lt, $_hosts)"
 }
