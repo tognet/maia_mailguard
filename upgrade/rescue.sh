@@ -1252,7 +1252,8 @@ for _it in $rescue_items; do
     fi
     if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then _fs="its settings stay too"; fi
     echo "$(rescue_item_name "$_it"): $_fi; $_fs"
-    # the list's line, which has to fit in a box: "installed, /etc/postfix"
+    # the list's line: "installed, /etc/postfix". The path comes after a tab:
+    # it is there only where the box has the room (ui_fit, in frontend/ui.sh)
     if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fl="OpenBSD's own"
     elif [ "$_it" = spamassassin ] && [ -n "$rescue_sa" ]; then
         if [ -n "$rescue_sa_has" ]; then
@@ -1271,7 +1272,7 @@ for _it in $rescue_items; do
         [ "$_it" = spamassassin ] && _fl="installed, $(sa_perl_version | cut -d ' ' -f 1) (system package)"
     elif [ -s "$tmp/rescue-add-$_it" ]; then _fl="removed by a rescue that stopped"
     else _fl="not installed"; fi
-    [ -s "$tmp/rescue-set-$_it" ] && _fl="$_fl, $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
+    [ -s "$tmp/rescue-set-$_it" ] && _fl="$_fl$(printf '\t'), $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
     eval "rescue_found_$_it=\$_fl"
     if [ "$_it" = postfix ]; then
         : >"$tmp/rescue-domains"
@@ -1354,12 +1355,13 @@ fi
 tick_maiadb=off
 _wipe="   Wipe Maia's database: "
 if [ -n "$db_state" ]; then
-    _wipe="${_wipe}reinstall Maia's schema ($db_db, "
+    # (what is after the tab is there where the box has the room)
+    _wipe="   Wipe Maia's database" _again=": reinstall Maia's schema$(printf '\t') ($db_db, $db_size MB)"
     case "$db_state" in
-    empty) found_maiadb="${_wipe}empty already)" ;;
-    damaged) found_maiadb="${_wipe}$db_size MB, not in order)"; tick_maiadb=on ;;
-    nologin) found_maiadb="${_wipe}$db_size MB, its login fails)"; tick_maiadb=on ;;
-    *) found_maiadb="${_wipe}$db_size MB)" ;;
+    empty) found_maiadb="$_wipe: reinstall Maia's schema$(printf '\t') ($db_db, empty already)" ;;
+    damaged) found_maiadb="$_wipe, not in order$_again"; tick_maiadb=on ;;
+    nologin) found_maiadb="$_wipe, login fails$_again"; tick_maiadb=on ;;
+    *) found_maiadb="$_wipe$_again" ;;
     esac
 elif [ "$can_drop" = 1 ]; then
     found_maiadb="${_wipe}there is no $db_db here"

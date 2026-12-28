@@ -361,13 +361,47 @@ ui_input() {
     esac
 }
 
+# ui_room: how long a line of a menu or a list can be: a box's width less what
+# the programs draw beside it: the sides of the box, and of the list in it,
+# "[*] " before each line, and a bar where the list scrolls
+# (tests/boxes.py room PROGRAM measures it)
+ui_room() { echo $(($(box_cols) - 12)); }
+# ui_fit ROOM LABEL: a line of a menu or a list, no longer than ROOM. What is
+# after a tab in it, a path for instance, is there only where all of it fits;
+# a line that is too long without that ends with "..." after a whole word.
+# (whiptail draws a longer one over the side of its box, which is broken from
+# there on, and bsddialog cuts it in the middle of a word.)
+ui_fit() {
+    printf '%s\n' "$2" | awk -v room="$1" -F '\t' '{
+        all = $0; gsub(/\t/, "", all)
+        line = length(all) <= room ? all : $1
+        if (length(line) > room) {
+            t = substr(line, 1, room - 2)
+            sub(/[^ ]*$/, "", t)
+            if (length(t) < room / 2) t = substr(line, 1, room - 3)
+            sub(/[ ,;:(]+$/, "", t)
+            line = t "..."
+        }
+        print line
+    }'
+}
+# ui_whole LABEL: all of it, where there is no box
+ui_whole() { printf '%s\n' "$1" | tr -d '\t'; }
+
 # ui_menu TITLE TEXT DEFAULT TAG LABEL [TAG LABEL ...]: prints the chosen tag
+# (LABEL: see ui_fit)
 ui_menu() {
     _title=$1 _text=$2 _default=$3
     shift 3
     case "$mode" in
     menus)
         _count=$(($# / 2))
+        _room=$(ui_room) _n=$_count
+        while [ "$_n" -gt 0 ]; do
+            set -- "$@" "$1" "$(ui_fit "$_room" "$2")"
+            shift 2
+            _n=$((_n - 1))
+        done
         [ "$_count" -gt 12 ] && _count=12
         wt --title "$_title" --default-item "$_default" $no_names \
             --menu "$_text" "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@" || return 1
@@ -379,7 +413,7 @@ ui_menu() {
         _i=0 _default_number=1 _tags=""
         while [ "$#" -ge 2 ]; do
             _i=$((_i + 1))
-            say "   $_i) $2"
+            say "   $_i) $(ui_whole "$2")"
             [ "$1" = "$_default" ] && _default_number=$_i
             _tags="$_tags $1"
             shift 2
@@ -407,7 +441,7 @@ ui_menu() {
 # no for each line, Enter for how it is offered. A line whose label begins
 # with spaces is under the line before it, and goes with that one: as plain
 # text it is not asked when the line above is answered yes, and is ticked
-# with it.
+# with it. (LABEL: see ui_fit)
 # shellcheck disable=SC2086
 ui_checklist() {
     _title=$1 _text=$2
@@ -415,6 +449,12 @@ ui_checklist() {
     case "$mode" in
     menus)
         _count=$(($# / 3))
+        _room=$(ui_room) _n=$_count
+        while [ "$_n" -gt 0 ]; do
+            set -- "$@" "$1" "$(ui_fit "$_room" "$2")" "$3"
+            shift 3
+            _n=$((_n - 1))
+        done
         [ "$_count" -gt 14 ] && _count=14
         _got=$(wt --title "$_title" $no_names --checklist "$_text" \
             "$(box_height "$_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@") || return 1
@@ -427,10 +467,11 @@ ui_checklist() {
         show_text "$_text"
         _above=no
         while [ "$#" -ge 3 ]; do
-            case "$2" in
+            _label=$(ui_whole "$2")
+            case "$_label" in
             "  "*)
                 if [ "$_above" = yes ]; then
-                    say "  ${2#  }: with the line above"
+                    say "  ${_label#  }: with the line above"
                     printf '%s\n' "$1"
                     shift 3
                     continue
@@ -438,7 +479,7 @@ ui_checklist() {
                 ;;
             esac
             while :; do
-                if [ "$3" = on ]; then printf '  %s [Y/n]: ' "$2" >&2; else printf '  %s [y/N]: ' "$2" >&2; fi
+                if [ "$3" = on ]; then printf '  %s [Y/n]: ' "$_label" >&2; else printf '  %s [y/N]: ' "$_label" >&2; fi
                 IFS= read -r _answer || return 1
                 [ -n "$_answer" ] || { if [ "$3" = on ]; then _answer=y; else _answer=n; fi; }
                 case "$_answer" in
@@ -446,7 +487,7 @@ ui_checklist() {
                 n | N | no | No | NO) _answer=no; break ;;
                 esac
             done
-            case "$2" in "  "*) ;; *) _above=$_answer ;; esac
+            case "$_label" in "  "*) ;; *) _above=$_answer ;; esac
             shift 3
         done
         ;;
