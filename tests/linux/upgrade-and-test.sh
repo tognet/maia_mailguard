@@ -105,11 +105,9 @@ echo "added a theme of its own, site_theme"
 echo '<?php // a page of the site' >"/var/www/html/maia/site-page.php"
 echo "added a page of its own, site-page.php"
 # files an earlier version had and this one has not (upgrade/old-files.sh): an
-# old page; and a template of each theme, which is taken out of this tree
-# here, as no version yet has dropped a file of a theme it still has
+# old page; and the old domain settings page, with its template in each theme
 echo '<?php // an old page' >"/var/www/html/maia/admin/dblib.php"
 old_tpl=templates/domainsettings.tpl
-rm -f "php/themes/ocean_surf/$old_tpl" "php/themes/desert_sand/$old_tpl"
 echo "<!-- this site's own change -->" >>"/var/www/html/maia/themes/ocean_surf/$old_tpl"
 echo "added admin/dblib.php, and changed ocean_surf's $old_tpl, which this version does not have"
 # the dgm theme, which the earlier version has and this one does not: the
@@ -236,6 +234,9 @@ fi
     && grep -q -x "/var/www/html/maia/admin/dblib.php" "$backup/moved.txt" \
     && ok "admin/dblib.php, a page this version no longer has, is in the backup folder now, for rollback.sh" \
     || fail "admin/dblib.php is not moved to the backup folder"
+[ ! -e "/var/www/html/maia/domainsettings.php" ] && [ ! -e "/var/www/html/maia/xdomainsettings.php" ] && [ -f "$backup/moved/var/www/html/maia/xdomainsettings.php" ] \
+    && ok "so is the old domain settings page, which took any domain administrator's changes for any address" \
+    || fail "domainsettings.php or xdomainsettings.php is not moved to the backup folder"
 [ ! -e "/var/www/html/maia/themes/desert_sand/$old_tpl" ] && [ -f "$backup/moved/var/www/html/maia/themes/desert_sand/$old_tpl" ] \
     && ok "so is desert_sand's $old_tpl, which was as Maia shipped it" \
     || fail "desert_sand's $old_tpl is not moved to the backup folder"
