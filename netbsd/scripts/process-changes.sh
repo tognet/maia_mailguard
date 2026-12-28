@@ -43,6 +43,8 @@ db_dsn_set maia.conf maiad.conf config.php || { fail "could not write the databa
 # mailboxes on this host (DELIVERY=local): the web interface's logins are
 # theirs, checked by Dovecot over IMAP
 if [ "$(delivery)" = local ]; then
-  maia_auth_imap config.php || { fail "could not set the web interface's logins to IMAP"; exit 1; }
+  for f in config.php maia.conf; do
+    maia_auth_imap "$f" || { fail "could not set the web interface's logins to IMAP in $f"; exit 1; }
+  done
 fi
 ok "maia.conf, maiad.conf and config.php are written"
