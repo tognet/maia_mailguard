@@ -11,8 +11,8 @@
 #   sh frontend/ask.sh menu TITLE FILE QUESTION DEFAULT TAG LABEL [TAG LABEL ...]
 #       one of several: prints its tag. Status 1 when it was left
 #   sh frontend/ask.sh parts TITLE FILE TAG LABEL on|off [TAG LABEL on|off ...]
-#       a list to tick: prints the tags that are ticked, one a line. A LABEL
-#       that is wider than the box is cut. Status 1 when it was left
+#       a list to tick: prints the tags that are ticked, one a line. Status 1
+#       when it was left
 #
 # FILE has its lines broken for a terminal of 80 columns: here they are put
 # together again, and broken for the box's width, a list's lines set in.
@@ -85,16 +85,6 @@ $question" "$default" "$@") || exit 1
 parts)
     title=$1 text=$(fit "$2")
     shift 2
-    # (the box's border, and "[*] " before each)
-    room=$(($(box_cols) - 12))
-    n=$#
-    while [ "$n" -gt 0 ]; do
-        label=$2
-        if [ "${#label}" -gt "$room" ]; then label=$(printf '%s' "$label" | cut -c "1-$((room - 3))")...; fi
-        set -- "$@" "$1" "$label" "$3"
-        shift 3
-        n=$((n - 3))
-    done
     ui_screen_on
     chosen=$(ui_checklist "$title" "$text" "$@") || exit 1
     ui_screen_off

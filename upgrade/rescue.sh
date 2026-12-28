@@ -1252,7 +1252,8 @@ for _it in $rescue_items; do
     fi
     if [ "$_it" = spamassassin ] && [ "$rescue_sa" = keep ]; then _fs="its settings stay too"; fi
     echo "$(rescue_item_name "$_it"): $_fi; $_fs"
-    # the list's line, which has to fit in a box: "installed, /etc/postfix"
+    # the list's line: "installed, /etc/postfix". The path comes after a tab:
+    # it is there only where the box has the room (ui_fit, in frontend/ui.sh)
     if [ "$_it" = apache ] && [ "$OS" = openbsd ]; then _fl="OpenBSD's own"
     elif [ "$_it" = spamassassin ] && [ -n "$rescue_sa" ]; then
         if [ -n "$rescue_sa_has" ]; then
@@ -1271,7 +1272,7 @@ for _it in $rescue_items; do
         [ "$_it" = spamassassin ] && _fl="installed, $(sa_perl_version | cut -d ' ' -f 1) (system package)"
     elif [ -s "$tmp/rescue-add-$_it" ]; then _fl="removed by a rescue that stopped"
     else _fl="not installed"; fi
-    [ -s "$tmp/rescue-set-$_it" ] && _fl="$_fl, $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
+    [ -s "$tmp/rescue-set-$_it" ] && _fl="$_fl$(printf '\t'), $(tr '\n' ' ' <"$tmp/rescue-set-$_it" | sed 's/ $//')"
     eval "rescue_found_$_it=\$_fl"
     if [ "$_it" = postfix ]; then
         : >"$tmp/rescue-domains"

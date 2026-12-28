@@ -270,8 +270,11 @@ db_describe() {
 
 # roles_find: what this host does; sets role_scan role_web role_cron
 # role_mx, here_scan here_web here_cron, found_scan found_web found_cron
-# (before any correction), scan_enabled scan_running, and why_* for each
+# (before any correction), scan_enabled scan_running, and why_* for each; and
+# tick_*, the same for a list to tick: what matters first, and a path after a
+# tab, for a box that has the room (ui_fit, in frontend/ui.sh)
 roles_find() {
+    _tab=$(printf '\t')
     here_scan=$has_scanner; here_cron=$has_scripts
     here_web=0; [ -n "$web_here" ] && here_web=1
 
@@ -304,6 +307,7 @@ roles_find() {
         *)  _how="not set to start at boot, and not running" ;;
         esac
         why_scan="$_name, $scan_conf: $_how"
+        tick_scan="$_name: $_how$_tab ($scan_conf)"
     fi
     role_scan=0; [ "$scan_enabled$scan_running" != 00 ] && role_scan=1
 
@@ -312,23 +316,26 @@ roles_find() {
         if _by=$(cron_runs "$scripts_here"); then
             role_cron=1
             case "$_by" in
-            "the timer "*) why_cron="the scripts, $scripts_here: $_by runs them" ;;
-            *) why_cron="the scripts, $scripts_here: cron runs them ($_by)" ;;
+            "the timer "*) why_cron="the scripts, $scripts_here: $_by runs them"; tick_cron="the scripts: $_by runs them" ;;
+            *) why_cron="the scripts, $scripts_here: cron runs them ($_by)"; tick_cron="the scripts: cron runs them$_tab ($_by)" ;;
             esac
         else
             why_cron="the scripts, $scripts_here: cron does not run them"
+            tick_cron="the scripts: cron does not run them$_tab ($scripts_here)"
         fi
     fi
 
     role_web=0; why_web="the web interface is not here"
     if [ "$here_web" = 1 ]; then
-        _what=$web_here
-        [ -n "$web_left" ] && _what="$web_here (from before 1.05)"
+        _what=$web_here _short="the web interface"
+        [ -n "$web_left" ] && _what="$web_here (from before 1.05)" _short="the web interface, from before 1.05"
         if _by=$(web_served "$web_here"); then
-            role_web=1; why_web="$_what: $_by"
+            role_web=1
         else
-            why_web="$_what: no web server here serves it"
+            _by="no web server here serves it"
         fi
+        why_web="$_what: $_by"
+        tick_web="$_short: ${_by%% (*}$_tab ($web_here)"
     fi
 
     mx_find
@@ -455,7 +462,7 @@ roles_tick() {
         } >"$tmp/roles-box"
         set --
         for _p in scan web cron; do
-            eval "_h=\$here_$_p; _r=\$role_$_p; _y=\$why_$_p"
+            eval "_h=\$here_$_p; _r=\$role_$_p; _y=\$tick_$_p"
             [ "$_h" = 1 ] || continue
             if [ "$_r" = 1 ]; then _on=on; else _on=off; fi
             set -- "$@" "$_p" "$(printf '%-5s %s' "$_p" "$_y")" "$_on"
