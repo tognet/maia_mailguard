@@ -5,9 +5,11 @@
 #
 #   sh tests/roles.sh [SHELL...]
 #
-# Each SHELL (sh, and of dash, bash, mksh and ksh what is here, without one)
-# reads the upgrade's own functions as the upgrade does, with set -u, where a
-# variable that was never set ends it. No Maia, no database and no mail server
+# Each SHELL reads the upgrade's own functions as the upgrade does, with set -u,
+# where a variable that was never set ends it. Without one it is sh, which is
+# what runs the upgrade, and on Linux dash, bash, mksh and ksh too, as far as
+# they are here: other systems' sh. (Not on NetBSD, whose ksh, which is not its
+# sh, takes "$@" with nothing in it for a variable that is not set.) No Maia, no database and no mail server
 # is needed, and nothing is changed. It exits with the number of failed checks.
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -19,7 +21,7 @@ work=$(mktemp -d /tmp/roles.XXXXXX) || exit 2
 trap 'rm -rf "$work"' EXIT
 if [ "$#" = 0 ]; then
     set -- sh
-    for s in dash bash mksh ksh; do command -v "$s" >/dev/null 2>&1 && set -- "$@" "$s"; done
+    [ "$(uname -s)" != Linux ] || for s in dash bash mksh ksh; do command -v "$s" >/dev/null 2>&1 && set -- "$@" "$s"; done
 fi
 
 # the box: keeps the lines it was given, and prints the parts that are ticked,
