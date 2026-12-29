@@ -2840,6 +2840,42 @@ fetch_url() {
   fi
 }
 
+# once_more SECONDS WHAT: says that WHAT did not work, and waits before it is
+# tried again; not (it returns non-zero) when more than a minute has passed
+# since $once_began: what takes so long to fail finds no way to github.com from
+# here (a connection that nothing answers fails after 75 seconds on the BSDs,
+# and after more than two minutes on Linux), and another try does not help it
+once_more() {
+  [ $(($(date +%s) - once_began)) -lt 60 ] || return 1
+  echo "$2: trying again in $1 seconds"
+  sleep "$1"
+}
+
+# composer_fetch FILE: Composer, the release above, downloaded to FILE. GitHub
+# has moments when it answers with an error: four tries, in less than a minute
+composer_fetch() {
+  once_began=$(date +%s)
+  for _wait in 5 15 30 0; do
+    fetch_url "https://github.com/composer/composer/releases/download/$composer_version/composer.phar" "$1" && return 0
+    [ "$_wait" != 0 ] && once_more "$_wait" "github.com did not hand over Composer" || return 1
+  done
+}
+
+# composer_run PHP FOLDER: has Composer install what FOLDER/project's lock file
+# names; what it says is in FOLDER/log. It clones the modules from GitHub: tried
+# again once, when it failed soon. What it has by then is kept.
+composer_run() {
+  once_began=$(date +%s)
+  for _wait in 15 0; do
+    ( cd "$2/project" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 \
+        COMPOSER_NO_AUDIT=1 COMPOSER_HOME="$2/home" COMPOSER_CACHE_DIR="$2/cache" \
+        "$1" ../composer.phar --no-plugins install --no-dev --prefer-source \
+          --no-scripts --no-progress ) >"$2/log" 2>&1 </dev/null &
+    step_wait "The PEAR modules, with Composer" $! && return 0
+    [ "$_wait" != 0 ] && once_more "$_wait" "Composer could not install the PEAR modules" || return 1
+  done
+}
+
 # composer_tools_here: whether what Composer needs besides PHP's command line
 # is here: git, which it clones the PEAR modules with, and PHP's phar and
 # filter extensions (packages of their own on FreeBSD, php83-phar and
@@ -2928,8 +2964,7 @@ composer_modules() {
     return 1
   fi
   _work=$(mktemp -d /tmp/maia-composer.XXXXXX) || return 1
-  if ! fetch_url "https://github.com/composer/composer/releases/download/$composer_version/composer.phar" \
-      "$_work/composer.phar"; then
+  if ! composer_fetch "$_work/composer.phar"; then
     warn "Composer $composer_version could not be fetched from github.com"
     rm -rf "$_work"
     return 1
@@ -2948,11 +2983,7 @@ composer_modules() {
   # an hour
   mkdir "$_work/home"
   echo '{"config": {"policy": false}}' >"$_work/home/config.json"
-  ( cd "$_work/project" && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 \
-      COMPOSER_NO_AUDIT=1 COMPOSER_HOME="$_work/home" COMPOSER_CACHE_DIR="$_work/cache" \
-      "$_php" ../composer.phar --no-plugins install --no-dev --prefer-source \
-        --no-scripts --no-progress ) >"$_work/log" 2>&1 </dev/null &
-  if ! step_wait "The PEAR modules, with Composer" $!; then
+  if ! composer_run "$_php" "$_work"; then
     tail -n 15 "$_work/log" >&2
     warn "Composer could not install the PEAR modules (above)"
     rm -rf "$_work"
