@@ -96,7 +96,8 @@ SpamAssassin: which one it is (docs/spamassassin-source.txt), and whether it
 is installed twice; its own check of its settings and rules (--lint); that
 its DMARC, DKIM, SPF and Razor plugins, where they are loaded, find the Perl
 modules they need, as one that does not checks nothing and --lint does not
-say so; the channels that were added, and files of the host's own that keep a
+say so; that FreeBSD's package has not left the DMARC and Razor plugins off;
+the channels that were added, and files of the host's own that keep a
 channel's newer rules from counting (docs/sa-channels.txt); and TxRep's
 records (docs/bayes-txrep-sql.txt).
 

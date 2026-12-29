@@ -360,6 +360,19 @@ plugin itself off, too (its line in v400.pre is a comment), and the upgrade
 puts it on; turned into a comment again, it stays off. rollback.sh leaves
 the module installed and the plugin on.
 
+From version 2 on, Mail::DMARC prints "no mail-dmarc.ini found; using bundled
+defaults" for every message that spamassassin is run on by hand. Where it
+does, the installers and the upgrade put a copy of those defaults in
+/etc/mail-dmarc.ini, or on FreeBSD /usr/local/etc/mail-dmarc.ini. A file that
+is there already is left alone, and rollback.sh leaves the copy.
+
+That package has SpamAssassin's Razor plugin off as well, in v310.pre, and
+razor-agents, which Maia's installer has long brought, did nothing. The
+upgrade puts that on, too, and says so before it asks. Razor's servers are
+then asked about each message, with checksums of it and not its text, on TCP
+port 2703, and mail that is known there as spam scores 1 to 4 points higher.
+Turned into a comment again, the line stays that way.
+
 To have the module and not the points, give the rules a score of 0 in
 SpamAssassin's local.cf (score DMARC_REJECT 0, and so on), and restart
 maiad.

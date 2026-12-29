@@ -171,6 +171,13 @@ KAM
     scan example.com DMARC_REJECT "a score in local.cf counts before Maia's" KAM_DMARC_REJECT 6
     put_back
 fi
+# (from 2.x on, Mail::DMARC warns of a missing settings file each time:
+# mail_dmarc_settings)
+if grep -q 'mail-dmarc.ini' "$work/err"; then
+    fail "Mail::DMARC complains: $(grep -m 1 'mail-dmarc.ini' "$work/err")"
+else
+    ok "Mail::DMARC does not complain of its settings file"
+fi
 if grep -v ' dbg: ' "$work/err" >"$work/said"; then
     echo "SpamAssassin had this to say meanwhile:"
     sed 's/^/  /' "$work/said" | cut -c1-200 | sort -u | head -n 5

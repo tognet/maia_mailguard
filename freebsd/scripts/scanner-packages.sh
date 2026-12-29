@@ -35,6 +35,8 @@ install_scanner_packages() {
   pkg install -y gnupg p5-Encode-Detect
   # for SpamAssassin's DMARC checks
   mail_dmarc_install
+  # and its Razor checks, with razor-agents (frontend/sa-plugins.sh)
+  sa_razor_on
 
   # needed for maiadbtool
   cpan_modules Net/LDAP/LDIF.pm

@@ -129,6 +129,9 @@ note "the upgrade"
 # (what the upgrade is to bring: tests/dmarc.sh)
 had_dmarc=0
 perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && grep -q '^loadplugin Mail::SpamAssassin::Plugin::DMARC' /usr/local/etc/mail/spamassassin/v400.pre && had_dmarc=1
+sa_v310=/usr/local/etc/mail/spamassassin/v310.pre
+had_razor=0
+grep -q '^loadplugin Mail::SpamAssassin::Plugin::Razor2$' "$sa_v310" && had_razor=1
 # the link the earlier installers made in Apache's document root, and the
 # address with it, http://HOST/maia-mailguard/; and their Includes/php.conf
 data=/usr/local/www/apache24/data
@@ -158,6 +161,13 @@ elif grep -q '^SpamAssassin then checks mail against the DMARC policy' /tmp/upgr
         && ok "and put SpamAssassin's DMARC plugin on, which FreeBSD's package has off" || fail "SpamAssassin's DMARC plugin is off in v400.pre"
 else
     fail "it did not say so, or Mail::DMARC is not here after it"
+fi
+if [ "$had_razor" = 1 ]; then
+    echo "SpamAssassin's Razor plugin was on before the upgrade"
+elif grep -q "^SpamAssassin's Razor plugin is off here" /tmp/upgrade.log && grep -q '^loadplugin Mail::SpamAssassin::Plugin::Razor2$' "$sa_v310"; then
+    ok "it said that Razor is asked about mail from now on, and put SpamAssassin's Razor plugin on"
+else
+    fail "it did not say so, or SpamAssassin's Razor plugin is off in $sa_v310"
 fi
 # what it warned about, checked against tests/expected-warnings.txt
 if sh tests/warnings.sh "freebsd-$(freebsd-version -u | sed 's/-.*//')" upgrade:/tmp/upgrade.log; then
