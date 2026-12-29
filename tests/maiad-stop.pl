@@ -32,11 +32,12 @@ our @ISA = qw(Net::Server::PreForkSimple);
 our $busy;
 sub do_log { my ($level, $text) = @_; print STDERR "$text\n" }
 sub write_to_log_hook { my ($self, $level, $text) = @_; chomp $text; print STDERR "$text\n" if $text =~ /connect to TCP/ }
-# (as a child in the middle of something is: the signal waits)
+# (as a child in the middle of something is: the signal waits, from before
+# the test hears that it is busy)
 sub process_request {
-    print "busy $$\r\n";
     POSIX::sigprocmask(POSIX::SIG_BLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()));
     my $end = time + $busy;
+    print "busy $$\r\n";
     select(undef, undef, undef, 0.2) while time < $end;
     POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()));
 }
