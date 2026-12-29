@@ -1046,7 +1046,7 @@ step_wait() { wait "\$2"; }
 fails() { tries=\$((tries + 1)); clock=\$((clock + \$2)); [ "\$tries" -lt "\$1" ]; }
 fetch_url() { fails "\$good" "\$takes" && return 22; echo composer >"\$2"; }
 mkdir -p "$work/again/project"
-for case in "1 1" "3 1" "9 1" "9 100"; do
+for case in "1 1" "3 1" "9 1" "9 75"; do
     good=\${case% *} takes=\${case#* } tries=0
     echo "== \$case"
     composer_fetch "$work/again/composer.phar"
@@ -1069,7 +1069,7 @@ chmod 755 "$work/again/php"
 sh "$work/again.sh" >"$work/out" 2>&1
 again=$(grep -v 'trying again' "$work/out" | tr '\n' ' ')
 case "$again" in
-"== 1 1 status 0 after 1 == 3 1 slept 5 slept 15 status 0 after 3 == 9 1 slept 5 slept 15 slept 30 status 1 after 4 == 9 100 status 1 after 1 "*)
+"== 1 1 status 0 after 1 == 3 1 slept 5 slept 15 status 0 after 3 == 9 1 slept 5 slept 15 slept 30 status 1 after 4 == 9 75 status 1 after 1 "*)
     ok "Composer's download: tried again after 5, 15 and 30 seconds, and not where the try itself took long" ;;
 *) fail "Composer's download, tried again:"; cat "$work/out" ;;
 esac

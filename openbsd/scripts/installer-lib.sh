@@ -2841,11 +2841,12 @@ fetch_url() {
 }
 
 # once_more SECONDS WHAT: says that WHAT did not work, and waits before it is
-# tried again; not (it returns non-zero) when more than a minute and a half has
-# passed since $once_began: what takes so long to fail finds no way to
-# github.com from here, and is not helped by another try
+# tried again; not (it returns non-zero) when more than a minute has passed
+# since $once_began: what takes so long to fail finds no way to github.com from
+# here (a connection that nothing answers fails after 75 seconds on the BSDs,
+# and after more than two minutes on Linux), and another try does not help it
 once_more() {
-  [ $(($(date +%s) - once_began)) -lt 90 ] || return 1
+  [ $(($(date +%s) - once_began)) -lt 60 ] || return 1
   echo "$2: trying again in $1 seconds"
   sleep "$1"
 }
