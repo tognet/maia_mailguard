@@ -10,7 +10,8 @@
 #     sees no others' statistics;
 #   - an administrator who may not read a user's mail does not delete it either;
 #   - a protection level leaves alone the checks that are not left to users;
-#   - a link leads to Maia's own pages, and a form chooses a theme that there is.
+#   - a link leads to Maia's own pages, and a form chooses a theme that there is;
+#   - no script in a page can read the login's cookie, and logging out removes it.
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
@@ -264,6 +265,24 @@ x
     post welcome.php -d maxitemid=999 -d delete_all_items=1 >/dev/null
     is "" "$(waiting)" "and deletes it"
     db_do "UPDATE maia_config SET enable_privacy_invasion = 'N'"
+
+    # the login's cookie, with Maia in a folder, as it is on a server.
+    # cookies PAGE [curl's options]: those that it sends, without the value
+    [ -e "$work/web/maia" ] || ln -s . "$work/web/maia"
+    cookies() {
+        _to=$1; shift
+        curl -s -o /dev/null -D - -b "$work/jar" -c "$work/jar" "$@" "http://127.0.0.1:$port/maia/$_to" | tr -d '\r' | sed -n 's/^Set-Cookie: \(Maia[0-9]*=\)[a-z0-9]*;/\1/p' | sed 's/expires=[^;]*; Max-Age=0;/gone;/'
+    }
+    rm -f "$work/jar"
+    cookie="Maia105= path=/maia; domain=127.0.0.1; HttpOnly"
+    is "$cookie" "$(cookies "xlogin.php?t=1" -d username=cleo -d pwd=one -d super= -d offset=0 -d language=en)" "the login's cookie is not for scripts, and for Maia's folder alone"
+    is "$cookie" "$(cookies welcome.php)" "and stays so on the next page"
+    is "$cookie
+Maia105= gone; path=/maia; domain=127.0.0.1; HttpOnly" "$(cookies logout.php)" "logging out has the browser drop it"
+    is 0 "$(grep -c Maia105 "$work/jar")" "and it is gone"
+    cookies "xlogin.php?t=1" -d username=cleo -d pwd=one -d super= -d offset=0 -d language=en >/dev/null
+    cookies xsettings.php -d ufid=wrong -d update_misc=1 >/dev/null
+    is 0 "$(grep -c Maia105 "$work/jar")" "a form without the session's token ends the login, and its cookie goes too"
 
     # the protection levels. level NAME [THEME]: chooses it on the welcome
     # page; the settings then, of both of her addresses, and the level that
