@@ -64,7 +64,8 @@ account it runs as.
                                     phpseclib with its mcrypt_compat
                                     ("pear config-get php_dir" says where)
   /usr/pkg/etc/spamassassin         SpamAssassin's configuration, with
-                                    Maia's clamav.cf and sanesecurity.cf,
+                                    Maia's clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
                                     and the settings that keep Bayes and
                                     TxRep in Maia's database
                                     (bayes-txrep-sql.txt)

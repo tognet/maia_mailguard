@@ -27,6 +27,19 @@ with a line in installer.tmpl:
 
    SA_CHANNELS=kam
 
+KAM's rules score a failed DMARC check high: 7 points where the sender's
+domain wants such mail rejected, and 4 where it wants it quarantined. A
+mailing list, or a server that forwards mail, can make good mail fail, so
+Maia lowers the two to 2.0 and 1.5, in kam_maia_scores.cf in SpamAssassin's
+settings folder. For other scores put lines of your own in local.cf, which is
+read after it, such as
+
+   score KAM_DMARC_REJECT 7.0
+
+and restart maiad. (An empty kam_maia_scores.cf stays empty; one that is
+deleted comes back with the next upgrade.) The checks need Perl's
+Mail::DMARC, which the installer and the upgrade install.
+
 
 Another publisher's
 -------------------

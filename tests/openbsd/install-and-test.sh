@@ -192,6 +192,10 @@ else
     fail "configtest.pl does not report maiad's install path as OK"
 fi
 
+note "SpamAssassin's DMARC checks"
+sh tests/dmarc.sh _maia
+failures=$((failures + $?))
+
 # The installer keeps main.cf and master.cf as they were, before its
 # changes
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then

@@ -417,7 +417,8 @@ if [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((ck_scan + ck_cron)) -gt 0 ];
         | grep -v -e 'installed more than once' -e '^Message size limit' >"$tmp/ck-ct"
     while IFS= read -r _l; do ck_warn "$_l" "$scripts_dir/configtest.pl shows all of this check"; done <"$tmp/ck-ct"
     [ -s "$tmp/scan-missing" ] || [ -s "$tmp/ck-ct" ] || ck_ok "configtest.pl has nothing to complain about"
-    grep 'NOT INSTALLED' "$tmp/configtest-before" | grep -v -e 'NOT INSTALLED (required' | sed 's/  *:.*//' >"$tmp/ck-ct"
+    # (Mail::DMARC is told of under SpamAssassin, below)
+    grep 'NOT INSTALLED' "$tmp/configtest-before" | grep -v -e 'NOT INSTALLED (required' -e '^Mail::DMARC::' | sed 's/  *:.*//' >"$tmp/ck-ct"
     [ ! -s "$tmp/ck-ct" ] || ck_note "not installed, and optional: $(ck_names "$tmp/ck-ct")"
 fi
 
@@ -521,7 +522,9 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
         _home=$(perl -e 'print((getpwnam(shift))[7] // "/")' "$daemon_user" 2>/dev/null)
         if [ -n "$_sa" ] && [ -n "$daemon_user" ]; then
             _st=0
-            ( cd / && behind "SpamAssassin reads its settings and rules" ck_as "HOME='$_home' PATH='$cron_path:$PATH' timeout 180 '$_sa' -x --lint" ) >"$tmp/ck-lint" 2>&1 || _st=$?
+            # (-D plugin: it names the plugins it loads, too)
+            ( cd / && behind "SpamAssassin reads its settings and rules" ck_as "HOME='$_home' PATH='$cron_path:$PATH' timeout 180 '$_sa' -x -D plugin --lint" ) >"$tmp/ck-debug" 2>&1 || _st=$?
+            grep -v -E '(^|\] )(dbg|info): ' "$tmp/ck-debug" >"$tmp/ck-lint"
             if [ "$_st" = 124 ]; then
                 ck_warn "it did not finish reading its settings and rules in 180 seconds" "$_sa -D --lint shows where it waits"
             elif [ "$_st" = 0 ]; then
@@ -530,6 +533,22 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
                 ck_warn "it complains of its settings or rules: $(grep -v 'issues detected' "$tmp/ck-lint" | sed -e 's/^[A-Z][a-z][a-z] .*\[[0-9]*\] //' -e 's/^warn: *//' -e 's/^error: *//' | grep . | head -n 1)" \
                     "$_sa --lint shows all of it; the files are in $sa_dir"
             fi
+            if [ "$ck_scan" = 1 ] && mail_dmarc_off; then
+                ck_warn "its DMARC plugin is off, as FreeBSD's package has it: mail is not checked against DMARC policies" "./install puts it on"
+            fi
+            # a plugin that is loaded and does not find the Perl module it
+            # needs checks nothing, and says so only with -D: --lint is fine
+            for _x in DMARC=Mail::DMARC::PurePerl DKIM=Mail::DKIM SPF=Mail::SPF Razor2=Razor2::Client::Agent; do
+                [ "$ck_scan" = 1 ] || break
+                _m=${_x#*=}
+                grep -q "loading Mail::SpamAssassin::Plugin::${_x%%=*} " "$tmp/ck-debug" || continue
+                # (Razor on NetBSD is in the list of what Maia needs, above)
+                grep -q "^$_m: NOT INSTALLED" "$tmp/scan-missing" && continue
+                ( cd / && ck_as "HOME='$_home' PATH='$cron_path:$PATH' perl -M$_m -e 1" ) >/dev/null 2>&1 && continue
+                _fix="install $_m, from the system's packages or from CPAN"
+                [ "$_m" != Mail::DMARC::PurePerl ] || [ "$pk_scan" = 0 ] || _fix="./install installs it"
+                ck_warn "its ${_x%%=*} plugin is loaded and checks nothing: Perl does not find $_m" "$_fix"
+            done
         fi
         rules_dir=$(sa_rules_dir "${sa_has%%-*}")
         if [ -f "$rules_dir/updates_spamassassin_org.cf" ]; then

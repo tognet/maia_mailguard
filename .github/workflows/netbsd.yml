@@ -35,6 +35,7 @@ on:
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
+      - 'tests/dmarc.sh'
       - 'tests/host-state.sh'
       - 'tests/https-test.sh'
       - 'tests/mailboxes-test.sh'

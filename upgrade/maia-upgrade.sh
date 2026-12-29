@@ -1610,6 +1610,29 @@ room_check
 layout_check first
 [ "$web_check" = 1 ] && [ -z "$web_hold" ] && [ -n "$web_cfg" ] && names_ask "$web_cfg"
 
+# Mail::DMARC, without which SpamAssassin's DMARC plugin checks nothing
+# (frontend/mail-dmarc.sh), and which installers before this version did not
+# install; or that plugin, which FreeBSD's package of SpamAssassin has off.
+# dmarc_new: the checks come to this host's scanner now; need_dmarc: by
+# themselves, as nothing else has the installer's package lines run. It is no
+# reason to stop: where pkg would have to remove or change other packages for
+# it, it is left out.
+dmarc_new=0; need_dmarc=0; dmarc_not=
+if [ "$has_scanner$role_scan" = 11 ] && ! mail_dmarc_ready; then
+    if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
+        dmarc_new=1
+    elif [ "$pk_scan" = 1 ]; then
+        dmarc_new=1; need_dmarc=1
+        if [ "$OS" = freebsd ] && ! mail_dmarc_here; then
+            pkg_plan mail_dmarc_install
+            # shellcheck disable=SC2086
+            dmarc_not=$(printf '%s\n' $pkg_removes $pkg_plan_locked | sort -u | tr '\n' ' ' | sed 's/ $//')
+            [ -z "$dmarc_not" ] || { dmarc_new=0; need_dmarc=0; }
+            pkg_removes=; pkg_plan_locked=
+        fi
+    fi
+fi
+
 # On FreeBSD, what pkg would do with the package lines that will run, before
 # anything changes: it may remove packages, and leaves locked ones alone
 if [ "$OS" = freebsd ]; then
@@ -1653,6 +1676,23 @@ if [ -s "$tmp/scan-missing" ] || [ -s "$tmp/web-missing" ] || [ "$need_php" = 1 
     fi
     echo
 fi
+# (it changes how mail is scored: said before the question)
+if [ "$dmarc_new" = 1 ]; then
+    if mail_dmarc_here; then
+        echo "SpamAssassin's DMARC plugin is off here, as FreeBSD's package has it, and is"
+        echo "put on."
+    elif [ "$need_dmarc" = 1 ]; then
+        echo "Perl's Mail::DMARC is not here, and is installed first."
+    fi
+    echo "SpamAssassin then checks mail against the DMARC policy of the domain it says"
+    echo "it is from. Mail that fails, as forged mail does, scores 1 to 2 points higher"
+    echo "than before. Mailing lists and forwarded mail can fail too."
+    echo
+elif [ -n "$dmarc_not" ]; then
+    warn "SpamAssassin's DMARC checks need Perl's Mail::DMARC, and pkg would have to remove"
+    warn "or change locked packages for it: $dmarc_not. It is not installed."
+    echo
+fi
 echo "Maia on this host is upgraded to the version in this source tree:"
 if [ "$has_scanner" = 1 ]; then
     if [ "$role_scan" = 1 ]; then
@@ -1662,6 +1702,10 @@ if [ "$has_scanner" = 1 ]; then
             echo "  - maiad is replaced, and started (it is not running now)"
         fi
         [ "$scan_enabled" = 0 ] && echo "    It is set to start at boot, as this host scans mail."
+        if [ ! -e "$sa_dir/kam_maia_scores.cf" ] && { [ -f "$sa_dir/maia-channels/kam.conf" ] || [ -f "$sa_dir/KAM.cf" ]; }; then
+            echo "  - the KAM rules' scores for mail that fails DMARC, 7 and 4 points, are lowered"
+            echo "    to 2 and 1.5, in $sa_dir/kam_maia_scores.cf"
+        fi
     elif [ "$scan_enabled$scan_running" != 00 ]; then
         echo "  - maiad is stopped and replaced, and not started again: this host does"
         echo "    not scan mail.$( [ "$scan_enabled" = 1 ] && echo ' It is no longer set to start at boot.')"
@@ -1831,6 +1875,11 @@ if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
             warn "this version still needs what is listed above; configtest.pl lists it again at the end"
         fi
     fi
+fi
+if [ "$need_dmarc" = 1 ]; then
+    packages_refresh
+    mail_dmarc_install
+    nothing="Maia is as it was; the packages installed stay"
 fi
 [ "$layout_later" = 1 ] && layout_check
 if [ "$need_web" = 1 ]; then
@@ -2130,6 +2179,14 @@ if [ "$has_scripts" = 1 ]; then
         [ -f "$f" ] && shipped "$f" "$templates_dir/$(basename "$f")" "$f"
     done
     config "$cfg_tpl/maia.conf.tmpl" "$conf_dir/maia.conf"
+fi
+# The scores for KAM's DMARC rules, new in 1.0.6: on a host with the scanner,
+# also where KAM's rules are not, as they may be added later; and on one with
+# the maintenance jobs alone, which load the rules' scores for the web
+# interface, where KAM's rules are
+if [ -d "$sa_dir" ] && { [ "$has_scanner" = 1 ] || [ -f "$sa_dir/kam_maia_scores.cf" ] \
+        || [ -f "$sa_dir/maia-channels/kam.conf" ] || [ -f "$sa_dir/KAM.cf" ]; }; then
+    shipped files/kam_maia_scores.cf "$sa_dir/kam_maia_scores.cf" files/kam_maia_scores.cf
 fi
 # The channels of rules that were added here (frontend/sa-channels.sh): what
 # updates them, and the files of those this version knows, whose keys may

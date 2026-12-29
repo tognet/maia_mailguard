@@ -123,7 +123,7 @@ What it does
 
    The mail templates, the web interface's themes, maiad's systemd unit or
    FreeBSD, OpenBSD or NetBSD rc script, and the SpamAssassin files Maia
-   brings (clamav.cf and sanesecurity.cf) are replaced only when they are as
+   brings (clamav.cf, sanesecurity.cf, kam_maia_scores.cf) are replaced only when they are as
    Maia shipped them: their checksum is one of those in
    upgrade/shipped-checksums.txt. One that was changed on this host is kept,
    and this version's goes beside it as <file>.pkgnew.
@@ -344,6 +344,25 @@ the system /etc/os-release names. On Debian and Ubuntu, apt-get update comes
 first, as in the installer. Installing can upgrade packages already
 installed. After PHP modules are installed, the web servers that run here,
 and PHP-FPM, are restarted.
+
+On a host that scans mail, Perl's Mail::DMARC is installed too when it is
+missing, although configtest.pl calls it optional: without it SpamAssassin's
+DMARC plugin checks nothing and does not say so, and installers before 1.0.6
+did not install it. It comes by itself when nothing else is missing
+(frontend/mail-dmarc.sh), so the other packages stay as they are. From then
+on, mail that fails the DMARC policy of the domain it says it is from scores
+higher, by 1 to 2 points; the KAM rules' own 4 to 7 points for it are
+lowered to that in kam_maia_scores.cf (sa-channels.txt). The upgrade says
+this before it asks. If the module cannot be installed, the upgrade warns
+and goes on; on FreeBSD it is left out where pkg would have to remove or
+change locked packages for it. FreeBSD's package of SpamAssassin has the
+plugin itself off, too (its line in v400.pre is a comment), and the upgrade
+puts it on; turned into a comment again, it stays off. rollback.sh leaves
+the module installed and the plugin on.
+
+To have the module and not the points, give the rules a score of 0 in
+SpamAssassin's local.cf (score DMARC_REJECT 0, and so on), and restart
+maiad.
 
 The PEAR modules the web interface loads are installed with Composer, from
 files/composer/composer.lock, whenever that lock file differs from the copy
@@ -1110,8 +1129,8 @@ For developers
 
 upgrade/shipped-checksums.txt is made from the git history by
 upgrade/make-shipped-checksums.sh. A change to a mail template, a theme,
-maiad's systemd unit or rc script, or clamav.cf or sanesecurity.cf, or
-the removal of any file from php/, has to come with the list made again:
+maiad's systemd unit or rc script, or clamav.cf, sanesecurity.cf or
+kam_maia_scores.cf, or the removal of any file from php/, has to come with the list made again:
 
   sh upgrade/make-shipped-checksums.sh
 

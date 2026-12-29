@@ -12,6 +12,8 @@
 
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules"
@@ -61,6 +63,9 @@ install_scanner_packages() {
     IO::Socket::INET6 \
     IP::Country::Fast \
     Crypt::Blowfish
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 
   # DBD::mysql, built against MariaDB Connector/C. Fedora's perl-DBD-MySQL
   # (5.x) is built against MySQL's client library, which from MySQL 9

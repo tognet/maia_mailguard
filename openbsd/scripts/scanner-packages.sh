@@ -18,6 +18,8 @@
 . ./openbsd/scripts/packages-lib.sh
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
@@ -39,6 +41,8 @@ install_scanner_packages() {
     p5-Net-CIDR-Lite p5-Net-DNS p5-Net-SSLeay p5-Net-Server p5-NetAddr-IP \
     p5-Template p5-Text-CSV p5-Unix-Syslog p5-forks p5-ldap \
     || warn "configtest.pl lists what maiad and the scripts miss"
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 
   # (a host with the maintenance jobs and no scanner has Maia's scripts, and
   # needs no more than the above: has_part, installer-lib.sh)

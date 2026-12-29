@@ -3,6 +3,7 @@
 # that Maia no longer has. Made by
 # upgrade/make-shipped-checksums.sh from the git history: do not edit.
 5c1ddd0d3f8b6025a8a9748aff1406c44e28d8b3d6e33fbe6f6add71750ea2c5 files/clamav.cf
+3778a98d711efdac416d77b6f48270430ef37950a02490d65a7517999f10fed9 files/kam_maia_scores.cf
 336e51efdafacfa5ce8214c19be6fa7823029b0c3751bdf0cbfc21e9774f5e68 files/sanesecurity.cf
 8014ceb6738f505e06a58228e2f7cb9490008fd0fdccfd9b45aed57bd88618e3 freebsd/etc/maiad.rc
 94e042193554e42f8bce6fef96f00de73d4e333ba6ce78d456932254c9e5d705 freebsd/etc/maiad.rc
