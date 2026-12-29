@@ -30,6 +30,7 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/no-nightly.sh'
       - 'tests/roles.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -85,6 +86,7 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/front-end.sh || exit 1
             sh tests/roles.sh || exit 1
             sh tests/openbsd/install-and-test.sh
@@ -121,6 +123,7 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/openbsd/upgrade-and-test.sh
 
   # Whether this run tests a host with some of Maia's parts (the "parts"
@@ -193,4 +196,5 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/parts-and-test.sh installers/openbsd.sh ${{ matrix.what }}
