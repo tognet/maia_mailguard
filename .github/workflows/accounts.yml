@@ -4,8 +4,10 @@ name: accounts
 # databases of the test's own on the MySQL and the PostgreSQL server that the
 # runner has; and what accounts are named after: maiadbtool.pl's migration, and
 # the upgrade's part in it; and what process-quarantine.pl learns from the
-# quarantine, and as what. See tests/login-names.sh, tests/account-names.sh,
-# tests/names-upgrade.sh and tests/learning.sh, which can also be run by hand.
+# quarantine, and as what; and that the pages show names and messages as text,
+# and let a domain administrator change his own domains only. See
+# tests/login-names.sh, tests/account-names.sh, tests/names-upgrade.sh,
+# tests/learning.sh and tests/web-pages.sh, which can also be run by hand.
 #
 # Pull requests into maiad-hardening and pushes to it start it when they
 # change the pages, that script, or what they go by. It takes about a minute.
@@ -17,6 +19,7 @@ on:
       - 'files/maia-mysql.sql'
       - 'files/maia-pgsql.sql'
       - 'files/composer/net-imap/**'
+      - 'files/htmlpurifier-*'
       - 'linux/cfg_tpl/config.php.tmpl'
       - 'linux/cfg_tpl/maia.conf.tmpl'
       - 'linux/maia_scripts/maiadbtool.pl'
@@ -27,6 +30,9 @@ on:
       - 'tests/learning.sh'
       - 'tests/names-upgrade.sh'
       - 'tests/login-names.sh'
+      - 'tests/web-server.sh'
+      - 'tests/web-pages.sh'
+      - 'tests/web-marks.py'
       - 'tests/imap-stand-in.py'
       - '.github/workflows/accounts.yml'
   push:
@@ -59,6 +65,8 @@ jobs:
           mysql --version; psql --version; php --version | head -n 1
       - name: Whose account a login is for
         run: sudo -E sh tests/login-names.sh
+      - name: What the pages show and allow
+        run: sudo -E sh tests/web-pages.sh
       - name: What accounts are named after, and migrating that
         run: sudo -E sh tests/account-names.sh
       - name: The upgrade's part in it
