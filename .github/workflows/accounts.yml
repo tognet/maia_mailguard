@@ -30,6 +30,7 @@ on:
       - 'tests/account-names.sh'
       - 'tests/learning.sh'
       - 'tests/scan-timeout.pl'
+      - 'tests/maiad-stop.pl'
       - 'tests/names-upgrade.sh'
       - 'tests/login-names.sh'
       - 'tests/web-server.sh'
@@ -80,3 +81,7 @@ jobs:
         run: |
           sudo apt-get install -y -q --no-install-recommends spamassassin >/dev/null
           perl tests/scan-timeout.pl linux/maiad
+      - name: That maiad ends after its children
+        run: |
+          sudo apt-get install -y -q --no-install-recommends libnet-server-perl >/dev/null
+          perl tests/maiad-stop.pl linux/maiad
