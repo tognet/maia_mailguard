@@ -217,6 +217,49 @@ clamd_socket_left() {
     echo "Have maiad keep the $_cg group too (\$daemon_group in maiad.conf):"
     echo "  perl -pi -e 's/^\\\$daemon_group\\s*=.*/\\\$daemon_group = \\x27$_first $_cg\\x27;/' $conf_dir/maiad.conf && $_mr"
 }
+# signatures_left: nothing on this host fetches ClamAV's new signatures
+# (signatures_find, in upgrade/services.sh). Said, not changed: the upgrade
+# starts the service where it is set to start at boot (maia-upgrade.sh); one
+# that is not may be so on purpose.
+signatures_left() {
+    [ "${has_scanner:-0}${role_scan:-0}" = 11 ] || return 0
+    signatures_find
+    [ -n "$sig_off" ] || return 0
+    echo
+    if [ "$OS" = linux ] && ! systemctl cat "$sig_off.service" >/dev/null 2>&1; then
+        warn "Nothing on this host fetches ClamAV's new signatures: it has no service"
+        warn "for that ($sig_off), and no job runs freshclam. Newer viruses"
+        warn "are not found."
+        echo "Install the service, which some systems have in a package of its own, or have a"
+        echo "job run freshclam each day."
+        return 0
+    fi
+    warn "Nothing on this host fetches ClamAV's new signatures: $sig_off"
+    warn "does not run, and no job runs freshclam. Newer viruses are not found."
+    echo "Have it run, now and after each boot:"
+    echo "  $(service_turn_on "$sig_off")"
+}
+# firewall_left: this host's firewall keeps ports closed that Maia's parts are
+# reached on (fw_here, in frontend/firewall.sh). The installers before 1.0.6
+# opened some of them in firewalld, and not the one that mail programs send
+# through. Said, not changed: they may be closed on purpose.
+firewall_left() {
+    mkdir -p "$tmp/firewall"
+    if [ "$role_mx" = 1 ] && mailboxes_here; then _mb=1; else _mb=0; fi
+    if [ "$has_web$role_web" = 11 ]; then _wb=1; else _wb=0; fi
+    fw_here "$role_mx" "$_wb" "$_mb" "$tmp/firewall"
+    [ -s "$tmp/firewall/out" ] || return 0
+    echo
+    if [ "$fw_kind" = firewalld-boot ]; then
+        warn "firewalld is off now, starts with the next boot, and then keeps these"
+        warn "ports closed, which Maia is reached on:"
+    else
+        warn "$fw_kind on this host keeps ports closed that Maia is reached on:"
+    fi
+    while IFS='|' read -r _p _s _w; do printf '  %3s/tcp   %s\n' "$_p" "$_w"; done <"$tmp/firewall/out"
+    echo "Unless that is on purpose, open them:"
+    fw_how_lines "$fw_kind" "$tmp/firewall/out"
+}
 # size_left: maiad treats mail larger than maia_config.size_limit as
 # oversized: it is bounced, or passed on unscanned (oversize_policy). Before
 # 1.0.6 a new install set that limit to 1 MB, while Postfix takes 10 MB (its

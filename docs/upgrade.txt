@@ -195,6 +195,24 @@ What it does
    end, with how to raise it; the System Configuration page of the web
    interface sets maiad's limit too.
 
+   Where the host scans mail, and the service that fetches ClamAV's new
+   signatures (clamav-freshclam; clamav_freshclam on FreeBSD, freshclam on
+   OpenBSD, freshclamd on NetBSD) is set to start at boot and does not run,
+   the upgrade starts it, and rollback.sh leaves it running. The RHEL
+   family's installers before 1.0.6 only set it to start with the next boot:
+   until then, ClamAV stayed with the signatures of the day of the install.
+   A service that is off, with no job that runs freshclam in its place, may
+   be so on purpose: the upgrade says so at its end, with the command that
+   turns it on.
+
+   The firewall stays as it is. Where firewalld or ufw is on and keeps ports
+   closed that Maia is reached on here (25 for mail, 80 and 443 for the web
+   interface, and those of mail programs where this host has mailboxes), the
+   upgrade names them at its end, with the command that opens them. (The
+   installers before 1.0.6 opened some of them in firewalld, and not port
+   587, which mail programs send through.) The rules of other firewalls are
+   not read.
+
 7. It starts maiad, if the host scans mail, and checks that it answers,
    runs configtest.pl, which reports anything this version needs that is
    not installed (it is stopped after 45 seconds, should it not finish: it

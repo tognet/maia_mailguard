@@ -376,30 +376,43 @@ sub clamd {
         return 0;
     }
     my ($version, $number, $date) = split(m{/}, substr($got, 3), 3);
-    # where it does not say, the file of its signatures does, in its first line:
-    # "ClamAV-VDB:26 Dec 2026 09-47 +0000:27866:..."
-    if (!defined $date) {
-        for my $f (map { glob("$_/daily.c?d") } qw(/var/lib/clamav /var/db/clamav /var/clamav)) {
-            open(my $fh, '<', $f) or next;
-            read($fh, my $head, 200);
-            if ($head =~ /^ClamAV-VDB:(\d+) ([A-Z][a-z]{2}) (\d{4}) (\d+)-(\d+)[^:]*:(\d+):/) {
-                ($number, $date) = ($6, "$2 $1 $4:$5:00 $3");
-            }
-        }
-    }
+    # where it does not say, the file of its signatures does
+    my ($here, $here_date) = signatures_here();
+    ($number, $date) = ($here, $here_date) if !defined $date;
     if (!defined $date) {
         line('warn', "clamd ($version, at $at) answers maiad's account, and says nothing of its signatures");
         return 0;
     }
     my $days = days_since($date);
-    if (defined $days && $days > 4) {
-        line('warn', "clamd ($version, at $at) has signatures of $days days ago ($number)");
-        line('do', "freshclam brings new ones: see that its service or job runs, and what its log says");
+    if (defined $days && $days > 2) {
+        line('warn', "clamd ($version, at $at) has signatures of $days days ago ($number). ClamAV brings out new ones nearly every day");
+        if (defined $here && $number =~ /^\d+$/ && $here > $number) {
+            line('do', "newer ones ($here) are on this host already: clamd reads them by itself, within 10 minutes as it comes (SelfCheck in clamd.conf), or when it is started again");
+        } else {
+            line('do', "freshclam brings new ones: see that its service or job runs, and what it says (",
+                 $^O eq 'linux' ? "journalctl -u clamav-freshclam -n 30" : "in its log, which UpdateLogFile in freshclam.conf names", ")");
+        }
     } else {
         line('ok', "clamd ($version) answers maiad's account at $at, with signatures of ",
              !defined $days ? $date : $days < 1 ? "today" : $days < 2 ? "yesterday" : "$days days ago");
     }
     return 0;
+}
+
+# signatures_here: the number and the date of the newest signatures in ClamAV's
+# folder, from the first line of the file:
+# "ClamAV-VDB:26 Dec 2026 09-47 +0000:27866:..."
+# (MAIA_CHECK_CLAMDB: another folder, for tests/front-end.sh)
+sub signatures_here {
+    my ($number, $date);
+    for my $f (map { glob("$_/daily.c?d") } $ENV{MAIA_CHECK_CLAMDB} // qw(/var/lib/clamav /var/db/clamav /var/clamav)) {
+        open(my $fh, '<', $f) or next;
+        read($fh, my $head, 200);
+        if ($head =~ /^ClamAV-VDB:(\d+) ([A-Z][a-z]{2}) (\d{4}) (\d+)-(\d+)[^:]*:(\d+):/ && (!defined $number || $6 > $number)) {
+            ($number, $date) = ($6, "$2 $1 $4:$5:00 $3");
+        }
+    }
+    return ($number, $date);
 }
 
 # days_since "Fri Dec 26 09:47:13 2026"

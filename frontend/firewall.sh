@@ -1,7 +1,9 @@
 # firewall.sh: the ports that the network has to reach on this host for Maia
 # to work, and the firewall, if any, that may be in their way. Read from the
 # top of the source tree, after installer-lib.sh, by the installers, which end
-# with firewall_summary, and by ./install --check (upgrade/check.sh).
+# with firewall_summary, by the upgrade, which names those that are closed
+# (firewall_left in upgrade/left.sh), and by ./install --check
+# (upgrade/check.sh).
 #
 # The installers turn no firewall on, and change no rules but firewalld's,
 # where that runs already (the RHEL family has it): it is told the services it
@@ -21,11 +23,11 @@ fw_ports() {
   fi
   if [ "$3" = 1 ]; then
     echo "587|smtp-submission|mail that mail programs send"
-    echo "465|smtps|the same, with TLS from the start"
+    echo "465|smtps|mail that mail programs send, with TLS from the start"
     echo "143|imap|mail programs reading their mail, with IMAP"
-    echo "993|imaps|the same, with TLS from the start"
+    echo "993|imaps|mail programs reading their mail, with IMAP and TLS"
     echo "110|pop3|mail programs reading their mail, with POP3"
-    echo "995|pop3s|the same, with TLS from the start"
+    echo "995|pop3s|mail programs reading their mail, with POP3 and TLS"
   fi
   return 0
 }
@@ -122,6 +124,12 @@ fw_how() {
   esac
 }
 
+# fw_how_lines WHAT PORTS-FILE: the same, set in; a long command goes on in the
+# next line, as a shell takes it
+fw_how_lines() {
+  fw_how "$1" "$2" | fold -s -w 66 | awk '{ l = $0; sub(/ $/, " \\", l); print (c ? "      " : "  ") l; c = (l ~ /\\$/) }'
+}
+
 # fw_open PORTS-FILE: firewalld, which runs, lets them in, now and from the
 # next boot on
 fw_open() {
@@ -129,6 +137,43 @@ fw_open() {
     if fw_lets firewalld "$_p" "$_s"; then continue; fi
     { firewall-cmd --permanent --add-service="$_s" && firewall-cmd --add-service="$_s"; } >/dev/null 2>&1 </dev/null
   done <"$1"
+  return 0
+}
+
+# fw_here MX WEB MAILBOXES FOLDER: for a host that is set up already: the ports
+# that its parts are reached on, in FOLDER/ports, a line each as fw_ports has
+# them (but for 25 and 80, only those that something here answers on: the web
+# interface may have no HTTPS, or nothing else); the ones of them that its
+# firewall lets in, in FOLDER/in, and those that it does not, in FOLDER/out, as
+# far as this can tell. $fw_kind is the firewall (fw_what).
+fw_here() {
+  fw_kind=none
+  : >"$4/ports"; : >"$4/in"; : >"$4/out"
+  fw_ports "$1" "$2" "$3" >"$4/ports0"
+  [ -s "$4/ports0" ] || return 0
+  if fw_answers 443; then _tls=1; else _tls=0; fi
+  while IFS='|' read -r _p _s _w <&4; do
+    case "$_p" in
+    25) ;;
+    80) [ "$_tls" = 0 ] || fw_answers 80 || continue ;;
+    *) fw_answers "$_p" || continue ;;
+    esac
+    echo "$_p|$_s|${_w%, once that is set up}" >>"$4/ports"
+  done 4<"$4/ports0"
+  [ -s "$4/ports" ] || return 0
+  fw_kind=$(fw_what)
+  case "$fw_kind" in
+  firewalld | firewalld-boot | ufw) ;;
+  *) return 0 ;;
+  esac
+  while IFS='|' read -r _p _s _w <&4; do
+    # (the web interface with HTTPS alone is as good)
+    if fw_lets "$fw_kind" "$_p" "$_s" || { [ "$_p$_tls" = 801 ] && fw_lets "$fw_kind" 443 https; }; then
+      echo "$_p|$_s|$_w" >>"$4/in"
+    else
+      echo "$_p|$_s|$_w" >>"$4/out"
+    fi
+  done 4<"$4/ports"
   return 0
 }
 
@@ -191,9 +236,7 @@ firewall_summary() {
     esac
     if [ "$_fw" != none ]; then
       echo
-      # (a long command goes on in the next line, as a shell takes it)
-      fw_how "$_fw" "$_fp.out" | fold -s -w 66 | awk 'NR > 1 { print l } { l = $0; if (sub(/ $/, " \\", l)) n = 1 } END { print l }' \
-        | awk '{ print (c ? "      " : "  ") $0; c = /\\$/ }'
+      fw_how_lines "$_fw" "$_fp.out"
     fi
     case "$_fw" in
     firewalld-* | ufw-off)

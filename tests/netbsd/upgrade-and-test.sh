@@ -113,6 +113,9 @@ driver_note=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"} =~ s/[.]pm$//r')/
 [ -f "$driver_note" ] && ok "the installer built DBD::mysql with characters unsigned" || fail "there is no $driver_note"
 rm -f "$driver_note"
 echo UPGRADE >>installer.tmpl
+# (freshclam's service, which is set to start at boot, does not run)
+/etc/rc.d/freshclamd stop >/dev/null 2>&1
+sleep 2; /etc/rc.d/freshclamd status >/dev/null 2>&1 && fail "freshclamd could not be stopped"
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
@@ -181,6 +184,9 @@ cmp -s /tmp/maiad.conf.before /etc/maia/maiad.conf && ok "maiad.conf is as the s
 maiad_runs && ok "maiad runs" || fail "maiad does not run"
 grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtest.pl reported problems" \
     || ok "configtest.pl, at its end, reported nothing"
+
+grep -q "^  - freshclamd, which fetches ClamAV's new signatures, is started" /tmp/upgrade.log && /etc/rc.d/freshclamd status >/dev/null 2>&1 \
+    && ok "freshclamd runs, which the upgrade said that it would start" || fail "freshclamd does not run, or the upgrade did not say that it starts it"
 
 note "clamd's socket in a group maiad does not keep"
 # the upgrade says so, and gives the commands that set it right: clamd.conf

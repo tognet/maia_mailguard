@@ -1129,6 +1129,10 @@ if [ "$no_web" != 1 ]; then
         failures=$((failures + $?))
         sh tests/check-and-test.sh mail "$recipient"
         failures=$((failures + $?))
+        if [ "${MAIA_TEST_FIREWALLD:-0}" = 1 ]; then
+            sh tests/check-and-test.sh upgrade
+            failures=$((failures + $?))
+        fi
         sh tests/check-and-test.sh asked "scan web cron"
         failures=$((failures + $?))
     fi

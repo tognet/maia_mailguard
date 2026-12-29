@@ -157,6 +157,11 @@ else
 fi
 
 note "the upgrade"
+# (freshclam's service as the RHEL family's installers before 1.0.6 left it:
+# set to start at boot, and not started)
+fresh=clamav-freshclam
+systemctl enable "$fresh" >/dev/null 2>&1; systemctl stop "$fresh"
+systemctl -q is-enabled "$fresh" && ! systemctl -q is-active "$fresh" && echo "$fresh is set to start at boot, and does not run" || fail "$fresh could not be stopped, or is not set to start at boot"
 # (what the upgrade is to bring: tests/dmarc.sh)
 had_dmarc=0
 perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && had_dmarc=1
@@ -264,6 +269,8 @@ grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl"
     || fail "the site's own page is gone, or is not the one file named as not part of this version: $(listed_after 'are not part of this version')"
 [ -x "$backup/rollback.sh" ] && ok "$backup/rollback.sh is there" || fail "no rollback.sh"
 systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
+grep -q "^  - $fresh, which fetches ClamAV's new signatures, is started" /tmp/upgrade.log && systemctl -q is-active "$fresh" \
+    && ok "$fresh runs, which the upgrade said that it would start" || { fail "$fresh does not run, or the upgrade did not say that it starts it:"; systemctl status "$fresh" --no-pager | head -n 15; }
 # maiad's size limit, 1 MB on an install from before 1.0.6, is below
 # Postfix's own, 10 MB: said at the end of the upgrade, and left as it is,
 # as is Postfix's
@@ -280,6 +287,8 @@ note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_SA=package bash tests/linux/install-and-test.sh "$installer" || fail "install-and-test.sh found problems, above"
 
 note "upgrading again changes nothing, with the roles corrected by ROLES=scan cron"
+# (and freshclam's service is off: that may be on purpose)
+systemctl disable --now "$fresh" >/dev/null 2>&1
 printf 'UPGRADE\nUPGRADE_DB\nROLES=scan cron\nSPAMASSASSIN=package\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-again.log 2>&1; then
     ok "the second upgrade ran to its end"
@@ -293,6 +302,11 @@ role_shown /tmp/upgrade-again.log cron 'in use\*' 'cron does not run them'
 sed -n '/The upgrade is done/,$p' /tmp/upgrade-again.log
 grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ] \
     && ok "nothing was changed" || fail "the second upgrade changed something"
+grep -q "Nothing on this host fetches ClamAV's new signatures: $fresh" /tmp/upgrade-again.log && ! systemctl -q is-active "$fresh" && ! systemctl -q is-enabled "$fresh" \
+    && ok "$fresh, which is off, is left so, and said" || fail "$fresh, which was off, runs now, or is not said to be off"
+_line=$(sed -n "s/^  \(systemctl enable --now $fresh\)\$/\1/p" /tmp/upgrade-again.log)
+[ -n "$_line" ] && sh -c "$_line" >/dev/null 2>&1; systemctl -q is-active "$fresh" && systemctl -q is-enabled "$fresh" \
+    && ok "with the command that turns it on" || fail "the command that turns it on is not said, or does not: $_line"
 
 sa_pkg_here() { dpkg-query -W -f '${Status}\n' spamassassin 2>/dev/null | grep -c '^[a-z]* ok installed'; }
 sa_perl() { perl -MMail::SpamAssassin -e 'print Mail::SpamAssassin::Version(), " ", $INC{"Mail/SpamAssassin.pm"}' 2>/dev/null; }

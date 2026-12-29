@@ -41,8 +41,11 @@ on:
       - 'tests/conf-update.sh'
       - 'tests/rescue-apt.sh'
       - 'tests/roles.sh'
+      - 'tests/services.sh'
       - 'upgrade/rescue.sh'
       - 'upgrade/roles.sh'
+      - 'upgrade/services.sh'
+      - 'upgrade/left.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
       - 'upgrade/conf-update.*'
@@ -83,8 +86,11 @@ on:
       - 'tests/conf-update.sh'
       - 'tests/rescue-apt.sh'
       - 'tests/roles.sh'
+      - 'tests/services.sh'
       - 'upgrade/rescue.sh'
       - 'upgrade/roles.sh'
+      - 'upgrade/services.sh'
+      - 'upgrade/left.sh'
       - 'upgrade/own-files.sh'
       - 'upgrade/merge-site-settings.pl'
       - 'upgrade/conf-update.*'
@@ -147,6 +153,10 @@ jobs:
         run: |
           sudo apt-get install -y -q --no-install-recommends mksh >/dev/null
           sh tests/roles.sh
+      # freshclam's service, and ports that a firewall keeps closed: what the
+      # upgrade makes of them
+      - name: The upgrade's word on services and ports
+        run: sh tests/services.sh
       # rescue mode's packages, removed and installed again by apt, with
       # small ones of the test's own
       - name: Rescue mode's packages, with apt
