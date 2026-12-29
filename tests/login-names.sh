@@ -8,70 +8,15 @@
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
-# be used for it, with PHP (PDO's drivers for both, PEAR's Log, Net_SMTP,
-# Net_Socket and Auth_SASL, and Smarty), curl and Python:
+# be used for it, with Python and what tests/web-server.sh needs:
 #
 #   MAIA_DB_TEST=1 sh tests/login-names.sh
-#
-# MAIA_TEST_SMARTY: the folder of Smarty.class.php (/usr/share/php/smarty4).
 cd "$(dirname "$0")/.." || exit 2
-. tests/databases.sh
-tree=$(pwd)
-smarty=${MAIA_TEST_SMARTY:-/usr/share/php/smarty4}
-[ -f "$smarty/Smarty.class.php" ] || { echo "no Smarty.class.php in $smarty: set MAIA_TEST_SMARTY" >&2; exit 2; }
-failed=0
-ok() { echo "ok   - $*"; }
-fail() { echo "FAIL - $*"; failed=1; }
-
-work=$(mktemp -d) || exit 2
-web= imap=
-trap 'kill $web $imap 2>/dev/null; db_close; rm -rf "$work"' EXIT
-port=8178
-cp -R php "$work/web" && mkdir "$work/sessions" || exit 2
-for t in "$work"/web/themes/*/; do mkdir -p "$t/compiled" "$t/cached"; done
-# (a page of the test's: whose the session is)
-cat >"$work/web/who.php" <<'WHO'
-<?php require_once "constants.php"; session_name(MAIA_SESSION); session_start(); echo isset($_SESSION["uid"]) ? $_SESSION["uid"] : "nobody";
-WHO
+. tests/web-server.sh
 python3 tests/imap-stand-in.py 11143 imap-pw "$work/imap.log" testuser testuser@terranova.net new new@terranova.net other other@terranova.net \
     alias@terranova.net gone@terranova.net free free@terranova.net fifteen 2>"$work/imap.err" &
 imap=$!
-php -d include_path=".:$tree/files/composer/net-imap:/usr/share/php" -d display_errors=0 -d log_errors=1 -d error_log="$work/php.log" \
-    -d session.save_path="$work/sessions" -d error_reporting=-1 -d opcache.enable=0 -d xdebug.mode=off -S "127.0.0.1:$port" -t "$work/web" >"$work/web.log" 2>&1 &
-web=$!
-
-# config KEY VALUE...: config.php, from the template that Linux gets
-config() {
-    MAIA_SQL_DSN=$db_pdo perl -e '
-        my ($tmpl, $smarty, %set) = @ARGV;
-        open(my $f, "<", $tmpl) or die "$tmpl: $!\n"; local $/; my $c = <$f>;
-        %set = (maia_sql_dsn => $ENV{MAIA_SQL_DSN}, maia_dbuser => "maiatest", maia_dbuser_pass => "maiatest-pw",
-                auth_imap_host => "127.0.0.1", auth_imap_port => 11143, %set);
-        for (sort keys %set) { $c =~ s/^(\s*\$$_ = )(?:\x27[^\x27]*\x27|"[^"]*"|\w+);/$1\x27$set{$_}\x27;/m or die "no \$$_ in $tmpl\n" }
-        $c =~ s/\?>\s*\z/\$smarty_path = \x27$smarty\x27;\n?>\n/;
-        print $c' "$tree/linux/cfg_tpl/config.php.tmpl" "$smarty" "$@" >"$work/web/config.php"
-}
-# login FIELD NAME PASSWORD: "in ID", or what the page says of it
-login() {
-    rm -f "$work/jar"
-    curl -s -c "$work/jar" -b "$work/jar" -o "$work/page" -w '%{redirect_url}' --data-urlencode "$1=$2" --data-urlencode "pwd=$3" \
-        -d super= -d offset=0 -d language="${lang:-en}" "http://127.0.0.1:$port/xlogin.php?t=1" >"$work/to"
-    case "$(cat "$work/to")" in
-    *index.php*) echo "in $(curl -s -b "$work/jar" "http://127.0.0.1:$port/who.php")" ;;
-    # (what is before the link to the login page, without its tags; one
-    # theme has the reason in brackets, the other on a line of its own)
-    *) perl -0777 -ne 's/<head.*?<\/head>|<script.*?<\/script>//gs; s/<a href="login\.php\?.*//s; s/<[^>]*>/ /g; s/\s+/ /g; s/ \( (.*?) ?\) *$/ $1/; s/^.*?(?=Login for user |Anmeldung )//; s/ +$//; print "$_\n"' "$work/page" ;;
-    esac
-}
-# is WANTED TEXT WHAT
-is() { if [ "$1" = "$2" ]; then ok "$db_kind: $3"; else fail "$db_kind: $3: '$2', not '$1'"; fi; }
 accounts() { db_get "SELECT COUNT(*) FROM maia_users WHERE user_name NOT LIKE '@%'"; }
-# account ID NAME ADDRESS [PASSWORD]: one, with its primary address (id the same)
-account() {
-    db_do "INSERT INTO users (id, priority, policy_id, email, maia_user_id, maia_domain_id) VALUES ($1, 7, 1, '$3', $1, 0);
-           INSERT INTO maia_users (id, user_name, primary_email_id, password) VALUES ($1, '$2', $1, ${4:-NULL});"
-}
-n=0; until curl -s -o /dev/null "http://127.0.0.1:$port/who.php" || [ "$n" -ge 20 ]; do n=$((n + 1)); sleep 1; done
 
 for kind in mysql pgsql; do
     db_open "$kind" || { fail "$kind: no database to test with"; continue; }
@@ -283,10 +228,7 @@ for kind in mysql pgsql; do
     grep -q -F "user_id doesn't match.  Expected 12 but got 11" "$work/php.log" && ok "$db_kind: the log has it" || fail "$db_kind: the log: $(cat "$work/php.log")"
     is 13 "$(primary 12 13)" "one's own is"
 
-    # (of Maia's own files: the system's PEAR modules and Smarty can be older
-    # than its PHP)
-    trouble=$(grep -E "PHP (Warning|Notice|Deprecated|Fatal|Parse)" "$work/php.log" | grep -F -e " in $work/web/" -e "Fatal" | sort | uniq -c | head -5)
-    [ -z "$trouble" ] && ok "$db_kind: PHP has nothing to say" || fail "$db_kind: PHP says: $trouble"
+    php_quiet
     db_close
 done
 [ ! -s "$work/imap.err" ] || fail "the IMAP stand-in: $(cat "$work/imap.err")"
