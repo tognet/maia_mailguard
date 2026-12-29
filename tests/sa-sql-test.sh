@@ -160,8 +160,8 @@ grep -v 'Learned tokens' /tmp/sa-sql-learn | grep -q . && { fail "sa-learn had m
 as_acct "PATH=$path; $learn --forget $msg" >/dev/null 2>&1
 [ "$txrep" = 1 ] && db "DELETE FROM txrep WHERE email LIKE '%learn.example' OR email = '192.0.2.9'"
 # Spam that came through two relays, and is learned as spam and then as ham:
-# all of it is for the relay that its scan chose (a fix of Maia's, which the
-# system's package has not)
+# all of it is for the relay that its scan chose (one of the pin's fixes, which
+# the system's package has not)
 if [ "$txrep" = 1 ] && as_acct "PATH=$path; spamassassin -V" 2>/dev/null | grep -q 'version .*-maia'; then
     {
         echo "Received: from relay.learn.example (relay.learn.example [198.51.100.7]) by here.example; $(date '+%a, %d %b %Y %H:%M:%S +0000')"

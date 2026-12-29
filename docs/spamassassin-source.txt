@@ -3,19 +3,19 @@ Maia's patched SpamAssassin
 
 SpamAssassin does Maia's spam scoring: maiad runs it on every message. Maia
 installs one, the same on every system, in place of the system's package:
-the release 4.0.3 from Apache's own download, patched with twelve fixes that
-SpamAssassin's developers have made since, and one of Maia's own, that no
-release has yet. files/spamassassin.pin names the release and the fixes.
+the release 4.0.3 from Apache's own download, patched with thirteen fixes
+that SpamAssassin's developers have made since, and that no release has yet.
+files/spamassassin.pin names the release and the fixes.
 
 So it is not the 4.0.3 that a system's package can be too (FreeBSD's is, as
 of December 2026): that one does not have the fixes below, which matter to a
 host that keeps what SpamAssassin learns in a database, as Maia's do. Maia's
-says so in its version: 4.0.3-maia20261228, the release's and the date of
+says so in its version: 4.0.3-maia20261229, the release's and the date of
 this set of fixes. "spamassassin -V" gives it, and so do configtest.pl and
 the X-Spam-Checker-Version header of a message:
 
    $ spamassassin -V
-   SpamAssassin version 4.0.3-maia20261228
+   SpamAssassin version 4.0.3-maia20261229
 
 The same date is the same fixes, on every system. (SpamAssassin's number
 itself, which rules and sa-update go by, stays the release's.) Other systems'
@@ -30,11 +30,11 @@ package of the system's that the installer installs (bayes-txrep-sql.txt).
 The fixes that are added to it
 ------------------------------
 
-files/spamassassin-4.0.3-fixes.patch has twelve changes of SpamAssassin's
-own, from its development version, made in the days after 4.0.3, and one of
-Maia's. Its first lines list them, with SpamAssassin's numbers for each. They
-were chosen for one thing: bugs that lose or spoil what SpamAssassin has
-learned, or leave its database locked. What they mend:
+files/spamassassin-4.0.3-fixes.patch has thirteen changes of SpamAssassin's
+own, from its development version, made in the days after 4.0.3. Its first
+lines list them, with SpamAssassin's numbers for each. They were chosen for
+one thing: bugs that lose or spoil what SpamAssassin has learned, or leave
+its database locked. What they mend:
 
 - TxRep, SpamAssassin's record of senders, in SQL: one record's count of
   messages could be written over another's of the same sender, and the
@@ -45,10 +45,8 @@ learned, or leave its database locked. What they mend:
 - A message that had passed more than one server, and was learned as spam and
   then as ham, had its points taken from the record of another of these
   servers than the one that had got them at the scan. That record's average
-  then was far below any score, and the first kept its points. (Maia's own
-  fix, reported as SpamAssassin's bug 8691. SpamAssassin has mended the same
-  for mail that is known by its DKIM signature or by SPF, which Maia's
-  settings for TxRep leave out.)
+  then was far below any score, and the first kept its points. (Found with
+  Maia, and reported as SpamAssassin's bug 8691.)
 - Bayes in PostgreSQL: a scan and a message being learned at the same time
   could block each other (a deadlock). PostgreSQL ends one of them, and when
   that was the learning, the message's words were lost. So were some when
@@ -62,8 +60,8 @@ and installs it again. One that has them all from before the version had a
 date (the last days of December 2026) is offered the same, to have it: yes as
 it comes, and unattended it is done.
 
-SpamAssassin's come with the release after 4.0.3. The patch goes when a
-release has them all.
+They come with the release after 4.0.3. The patch goes when a release has
+them all.
 
 
 How it is asked
