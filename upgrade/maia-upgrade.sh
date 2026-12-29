@@ -1685,9 +1685,8 @@ if [ "$dmarc_new" = 1 ]; then
         echo "Perl's Mail::DMARC is not here, and is installed first."
     fi
     echo "SpamAssassin then checks mail against the DMARC policy of the domain it says"
-    echo "it is from. Mail that fails scores higher than before: by 1 to 2 points with"
-    echo "SpamAssassin's own rules, and by 4 to 7 with the KAM rules, where that policy"
-    echo "is to quarantine or reject it. Mailing lists and forwarded mail can fail too."
+    echo "it is from. Mail that fails, as forged mail does, scores 1 to 2 points higher"
+    echo "than before. Mailing lists and forwarded mail can fail too."
     echo
 elif [ -n "$dmarc_not" ]; then
     warn "SpamAssassin's DMARC checks need Perl's Mail::DMARC, and pkg would have to remove"
@@ -1703,6 +1702,10 @@ if [ "$has_scanner" = 1 ]; then
             echo "  - maiad is replaced, and started (it is not running now)"
         fi
         [ "$scan_enabled" = 0 ] && echo "    It is set to start at boot, as this host scans mail."
+        if [ ! -e "$sa_dir/kam_maia_scores.cf" ] && { [ -f "$sa_dir/maia-channels/kam.conf" ] || [ -f "$sa_dir/KAM.cf" ]; }; then
+            echo "  - the KAM rules' scores for mail that fails DMARC, 7 and 4 points, are lowered"
+            echo "    to 2 and 1.5, in $sa_dir/kam_maia_scores.cf"
+        fi
     elif [ "$scan_enabled$scan_running" != 00 ]; then
         echo "  - maiad is stopped and replaced, and not started again: this host does"
         echo "    not scan mail.$( [ "$scan_enabled" = 1 ] && echo ' It is no longer set to start at boot.')"
@@ -2176,6 +2179,12 @@ if [ "$has_scripts" = 1 ]; then
         [ -f "$f" ] && shipped "$f" "$templates_dir/$(basename "$f")" "$f"
     done
     config "$cfg_tpl/maia.conf.tmpl" "$conf_dir/maia.conf"
+fi
+# The scores for KAM's DMARC rules, new in 1.0.6: also where KAM's rules are
+# not, as they may be added later; and on a host with the maintenance jobs
+# alone, which load the rules' scores for the web interface
+if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
+    shipped files/kam_maia_scores.cf "$sa_dir/kam_maia_scores.cf" files/kam_maia_scores.cf
 fi
 # The channels of rules that were added here (frontend/sa-channels.sh): what
 # updates them, and the files of those this version knows, whose keys may

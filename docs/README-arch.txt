@@ -54,7 +54,8 @@ What goes where
                                     Composer (composer.lock beside it)
   /usr/lib/php/pear                 PEAR's folder
   /etc/mail/spamassassin            SpamAssassin's configuration, with
-                                    Maia's clamav.cf and sanesecurity.cf,
+                                    Maia's clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
                                     and the settings that keep Bayes and
                                     TxRep in Maia's database
                                     (bayes-txrep-sql.txt)

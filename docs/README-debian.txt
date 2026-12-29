@@ -53,7 +53,8 @@ What goes where
                                     Smarty to the smarty3 package's folder
   /etc/mail/spamassassin            SpamAssassin's configuration (Debian's
                                     link to /etc/spamassassin), with Maia's
-                                    clamav.cf and sanesecurity.cf,
+                                    clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
                                     and the settings that keep Bayes and
                                     TxRep in Maia's database
                                     (bayes-txrep-sql.txt)

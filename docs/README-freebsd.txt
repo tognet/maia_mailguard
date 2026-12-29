@@ -66,8 +66,9 @@ not the Linux one that the OpenBSD and NetBSD installs share:
   /usr/local/share/php/Smarty                Smarty 3: a link to the
                                              smarty3-php83 package's folder
   /usr/local/etc/mail/spamassassin           SpamAssassin's configuration,
-                                             with Maia's clamav.cf and
-                                             sanesecurity.cf,
+                                             with Maia's clamav.cf,
+                                             sanesecurity.cf and
+                                             kam_maia_scores.cf,
                                              and the settings that keep Bayes and
                                              TxRep in Maia's database
                                              (bayes-txrep-sql.txt)

@@ -163,6 +163,11 @@ sa_channel_add() {
     && cp "$_file" "$cron_sa/maia-channels/$_nm.conf" && chmod 644 "$cron_sa/maia-channels/$_nm.conf" \
     && cp files/maia-sa-update "$sa_channels_updater" && chown 0:0 "$sa_channels_updater" && chmod 755 "$sa_channels_updater" \
     || { fail "the channel's file or maia-sa-update could not be put in place"; return 1; }
+  # (lower scores for KAM's DMARC rules, which an install or upgrade puts there
+  # too: docs/sa-channels.txt)
+  if [ "$_nm" = kam ] && [ ! -e "$cron_sa/kam_maia_scores.cf" ]; then
+    cp files/kam_maia_scores.cf "$cron_sa/" && chmod 644 "$cron_sa/kam_maia_scores.cf"
+  fi
   ok "the channel $_nm is added: $_what"
 }
 
