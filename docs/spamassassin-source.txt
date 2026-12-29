@@ -3,7 +3,7 @@ Maia's patched SpamAssassin
 
 SpamAssassin does Maia's spam scoring: maiad runs it on every message. Maia
 installs one, the same on every system, in place of the system's package:
-the release 4.0.3 from Apache's own download, patched with thirteen fixes
+the release 4.0.3 from Apache's own download, patched with fourteen fixes
 that SpamAssassin's developers have made since, and that no release has yet.
 files/spamassassin.pin names the release and the fixes.
 
@@ -30,7 +30,7 @@ package of the system's that the installer installs (bayes-txrep-sql.txt).
 The fixes that are added to it
 ------------------------------
 
-files/spamassassin-4.0.3-fixes.patch has thirteen changes of SpamAssassin's
+files/spamassassin-4.0.3-fixes.patch has fourteen changes of SpamAssassin's
 own, from its development version, made in the days after 4.0.3. Its first
 lines list them, with SpamAssassin's numbers for each. They were chosen for
 one thing: bugs that lose or spoil what SpamAssassin has learned, or leave
@@ -51,6 +51,8 @@ its database locked. What they mend:
   could block each other (a deadlock). PostgreSQL ends one of them, and when
   that was the learning, the message's words were lost. So were some when
   two processes met the same new word at once.
+- What Bayes learned by itself, right after a scan (bayes_auto_learn), had
+  none of the links of an HTML mail, which every scan looks for.
 - A scan that ran into its time limit could leave its session in the
   database open, with a lock on which every other then waited.
 

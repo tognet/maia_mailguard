@@ -136,6 +136,27 @@ release)
             && ok "the installed SpamAssassin has them" || { fail "the installed SpamAssassin does not have the fixes:"; head -n 10 /tmp/sa-patch-missing; }
     fi
 
+    # one of them, tried (bug 8692): what is learned right after a scan has the
+    # links of an HTML mail, as the scan itself has
+    if [ -n "$patch" ] && grep -q 'bug 8692' "files/$patch"; then
+        rm -rf /tmp/sa-links; mkdir -m 0700 /tmp/sa-links
+        perl -MMail::SpamAssassin -e '
+            my $sa = Mail::SpamAssassin->new({dont_copy_prefs => 1, local_tests_only => 1, userstate_dir => "/tmp/sa-links",
+                rules_filename => "/dev/null", site_rules_filename => "/dev/null", config_text => join("\n",
+                "loadhandler Mail::SpamAssassin::Handler::HTML", "loadplugin Mail::SpamAssassin::Plugin::Check",
+                "loadplugin Mail::SpamAssassin::Plugin::Bayes", "util_rb_tld example", "use_bayes 1", "bayes_path /tmp/sa-links/bayes", "")});
+            $sa->init(1);
+            my $mail = $sa->parse("From: a\@a.example\nTo: b\@b.example\nSubject: links\nMessage-ID: <links\@a.example>\nMIME-Version: 1.0\n" .
+                "Content-Type: text/html; charset=utf-8\n\n<html><body><a href=\"http://one.example/x\">one</a> <a href=\"http://two.example/\">two</a></body></html>\n");
+            my $scan = $sa->check($mail);
+            my $bayes = $sa->call_plugins("learner_get_implementation");
+            print scalar(@{$bayes->get_body_from_msg($mail)->{bayes_token_uris}}), " of ", scalar($scan->get_uri_list), "\n";
+            $scan->finish; $mail->finish; $sa->finish' >/tmp/sa-links.out 2>&1
+        [ "$(tail -n 1 /tmp/sa-links.out)" = "2 of 2" ] && ok "what it learns right after a scan has the links of an HTML mail" \
+            || { fail "links of an HTML mail that are learned right after its scan, not 2 of 2:"; head -n 5 /tmp/sa-links.out; }
+        rm -rf /tmp/sa-links
+    fi
+
     # the settings folder is the system's, with the settings files the
     # release adds: v403.pre loads the handler that reads HTML mail
     [ -f "$conf/local.cf" ] && [ -f "$conf/init.pre" ] && [ -f "$conf/v403.pre" ] \

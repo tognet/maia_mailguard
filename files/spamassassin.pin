@@ -37,5 +37,5 @@ REASON=fixes 60 security issues that every earlier release has
 # again. No lines where the release needs none.
 PATCH=spamassassin-4.0.3-fixes.patch
 PATCH_TAG=maia20261229
-PATCH_FIXES=13
+PATCH_FIXES=14
 PATCH_REASON=bugs that every release so far has: in the database, it can miscount what it knows of a sender (TxRep), lose words it has learned (Bayes), and leave a lock that stops the rest

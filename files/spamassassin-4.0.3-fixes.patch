@@ -35,6 +35,10 @@ were made there, unchanged, but for its tests:
   r1942628  bug 8653  a flag that learning by itself left set (it turned the
                       ASN plugin's lookups off)
   r1942646  bug 8658  the score of --add-addr-to-welcomelist is kept
+  r1942844  bug 8692  Bayes: a message that is learned right after its scan, as
+                      SpamAssassin does by itself, is learned with the links
+                      of its HTML part. They were left out, though every scan
+                      looks for them
   r1942870  bug 8691  TxRep: a message is learned, and forgotten, for the
                       relay that its scan chose. A scan goes by the message's
                       score there: the first relay that is not trusted, or
@@ -280,6 +284,34 @@ needs no patch.
        $object->log_message($_[0], $line, $_[2]);
      }
    }
+--- a/lib/Mail/SpamAssassin/Message.pm
++++ b/lib/Mail/SpamAssassin/Message.pm
+@@ -774,6 +774,7 @@
+   delete $self->{'pristine_headers'};
+   delete $self->{'line_ending'};
+   delete $self->{'missing_head_body_separator'};
++  delete $self->{'handler_uris'};
+ 
+   # Remove the queue variable, in case the body has not been parsed
+   delete $self->{'parse_queue'};
+@@ -1424,7 +1425,16 @@
+ 
+ sub apply_handlers {
+   my ($self, $permsgstatus) = @_;
+-  return if $self->{handlers_applied}++;
++  return if $permsgstatus->{handlers_applied}++;
++
++  # The parts are handled once.  A later PerMsgStatus, such as that of a Bayes
++  # learn after the scan, gets the URIs that the handlers found.  Their anchor
++  # text and later types are not kept.
++  if ($self->{handlers_applied}++) {
++    $permsgstatus->add_uri_detail_list(@$_) for @{$self->{handler_uris}};
++    return;
++  }
++  local $permsgstatus->{handlers_running} = 1;
+ 
+   my $conf = $permsgstatus->{conf};
+ 
 --- a/lib/Mail/SpamAssassin/PerMsgStatus.pm
 +++ b/lib/Mail/SpamAssassin/PerMsgStatus.pm
 @@ -428,6 +428,10 @@
@@ -301,6 +333,18 @@ needs no patch.
  
    if (defined $eval_stat) {
      dbg("learn: auto-learning failed: $eval_stat");
+@@ -3016,6 +3021,11 @@
+   # Bail out if no domains/hosts found?
+   return if $valid_domain && !%domains;
+ 
++  # Keep a new URI for a later PerMsgStatus of the message, see
++  # Message::apply_handlers
++  push @{$self->{msg}->{handler_uris}}, [$uri, $types, $source, $valid_domain]
++    if $self->{handlers_running} && !exists $udl->{$uri};
++
+   # Merge cleaned
+   if (!$types->{noclean}) {
+     if ($udl->{$uri}->{cleaned}) {
 --- a/lib/Mail/SpamAssassin/PersistentAddrList.pm
 +++ b/lib/Mail/SpamAssassin/PersistentAddrList.pm
 @@ -142,6 +142,33 @@
@@ -374,6 +418,30 @@ needs no patch.
 +  local $self->{main}->{learn_caller_will_untie} = 1;  # restored after a die too
  
    goto skip if ($self->{main}->{bayes_scanner}->ignore_message($permsgstatus));
+ 
+@@ -1103,18 +1103,20 @@
+ 
+   my $permsgstatus =
+         Mail::SpamAssassin::PerMsgStatus->new($self->{main}, $msg);
+-  $msg->extract_message_metadata ($permsgstatus);
+   # Run the MIME-part handlers, so that the text they extract (PDF, OCR'd
+   # images, calendar invites) is part of what Bayes learns, the same text body
+   # rules match against.  _get_msgdata_from_permsgstatus() below already brings
+   # these about by way of get_uri_list(), but only as a side effect of wanting
+   # URIs; ask for them directly so the token stream does not quietly depend on
+-  # that.  Idempotent, so the later call is a no-op.
+-  # (Note extract_message_metadata() above is Message::, which does not run
++  # that.  Idempotent, so the later call is a no-op.  They run before
++  # extract_message_metadata(), because plugins such as TextCat read the body
++  # text there.  The text is cached at the first read.
++  # (Note extract_message_metadata() below is Message::, which does not run
+   # handlers; the PerMsgStatus:: method of the same name does, but also fires
+   # the parsed_metadata plugin callbacks -- DNS lookups the learn path has no
+   # use for.)
+   $msg->apply_handlers($permsgstatus);
++  $msg->extract_message_metadata ($permsgstatus);
+   my $msgdata = $self->_get_msgdata_from_permsgstatus ($permsgstatus);
+   $permsgstatus->finish();
  
 --- a/lib/Mail/SpamAssassin/Plugin/TxRep.pm
 +++ b/lib/Mail/SpamAssassin/Plugin/TxRep.pm
