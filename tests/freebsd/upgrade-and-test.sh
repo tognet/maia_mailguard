@@ -226,6 +226,9 @@ fi
 [ ! -e "$web/domainsettings.php" ] && [ ! -e "$web/xdomainsettings.php" ] && [ -f "$backup/moved$web/xdomainsettings.php" ] \
     && ok "so is the old domain settings page, which took any domain administrator's changes for any address" \
     || fail "domainsettings.php or xdomainsettings.php is not moved to the backup folder"
+[ ! -e "$web/admin/phpinfo.php" ] && [ -f "$backup/moved$web/admin/phpinfo.php" ] \
+    && ok "and admin/phpinfo.php, which showed the server's PHP to anyone" \
+    || fail "admin/phpinfo.php is not moved to the backup folder"
 [ ! -e "$web/themes/desert_sand/$old_tpl" ] && [ -f "$backup/moved$web/themes/desert_sand/$old_tpl" ] \
     && ok "so is desert_sand's $old_tpl, which was as Maia shipped it" \
     || fail "desert_sand's $old_tpl is not moved to the backup folder"
