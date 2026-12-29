@@ -1610,6 +1610,28 @@ room_check
 layout_check first
 [ "$web_check" = 1 ] && [ -z "$web_hold" ] && [ -n "$web_cfg" ] && names_ask "$web_cfg"
 
+# Mail::DMARC, without which SpamAssassin's DMARC plugin checks nothing
+# (frontend/mail-dmarc.sh), and which installers before this version did not
+# install. dmarc_new: it comes to this host's scanner now; need_dmarc: by
+# itself, as nothing else has the installer's package lines run. It is no
+# reason to stop: where pkg would have to remove or change other packages for
+# it, it is left out.
+dmarc_new=0; need_dmarc=0; dmarc_not=
+if [ "$has_scanner$role_scan" = 11 ] && ! mail_dmarc_here; then
+    if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
+        dmarc_new=1
+    elif [ "$pk_scan" = 1 ]; then
+        dmarc_new=1; need_dmarc=1
+        if [ "$OS" = freebsd ]; then
+            pkg_plan mail_dmarc_install
+            # shellcheck disable=SC2086
+            dmarc_not=$(printf '%s\n' $pkg_removes $pkg_plan_locked | sort -u | tr '\n' ' ' | sed 's/ $//')
+            [ -z "$dmarc_not" ] || { dmarc_new=0; need_dmarc=0; }
+            pkg_removes=; pkg_plan_locked=
+        fi
+    fi
+fi
+
 # On FreeBSD, what pkg would do with the package lines that will run, before
 # anything changes: it may remove packages, and leaves locked ones alone
 if [ "$OS" = freebsd ]; then
@@ -1651,6 +1673,20 @@ if [ -s "$tmp/scan-missing" ] || [ -s "$tmp/web-missing" ] || [ "$need_php" = 1 
         echo "What maiad and the scripts need is not installed: $pk_why_not."
         echo "Install it by hand; configtest.pl, at the end, lists it again."
     fi
+    echo
+fi
+# (it changes how mail is scored: said before the question)
+if [ "$dmarc_new" = 1 ]; then
+    [ "$need_dmarc" = 0 ] || echo "Perl's Mail::DMARC is not here, and is installed first."
+    echo "With it, SpamAssassin checks mail against the DMARC policy of the domain it"
+    echo "says it is from. Mail that fails scores higher than before: by 1 to 2 points"
+    echo "with SpamAssassin's own rules, and by 4 to 7 with the KAM rules, where that"
+    echo "policy is to quarantine or reject it. Mailing lists and forwarded mail can"
+    echo "fail too."
+    echo
+elif [ -n "$dmarc_not" ]; then
+    warn "SpamAssassin's DMARC checks need Perl's Mail::DMARC, and pkg would have to remove"
+    warn "or change locked packages for it: $dmarc_not. It is not installed."
     echo
 fi
 echo "Maia on this host is upgraded to the version in this source tree:"
@@ -1831,6 +1867,11 @@ if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
             warn "this version still needs what is listed above; configtest.pl lists it again at the end"
         fi
     fi
+fi
+if [ "$need_dmarc" = 1 ]; then
+    packages_refresh
+    mail_dmarc_install
+    nothing="Maia is as it was; the packages installed stay"
 fi
 [ "$layout_later" = 1 ] && layout_check
 if [ "$need_web" = 1 ]; then

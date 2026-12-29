@@ -15,6 +15,9 @@
 # installer-lib.sh); run by itself, the one /etc/os-release names. A system
 # without one gets the list of what is missing.
 
+# (mail_dmarc_here, mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
+
 # packages_find: which installer's package lines this system has. Sets
 # pk_name (debian-12, freebsd-15, ...), pk_scan and pk_web (1 when its
 # install_scanner_packages and install_web_packages are there), and

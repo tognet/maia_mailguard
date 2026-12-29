@@ -45,6 +45,7 @@ forks
 Geo::IP
 IP::Country::Fast
 LDAP
+Mail::DMARC
 Net::Server
 Net::DNS-Nameserver
 Net::CIDR::Lite

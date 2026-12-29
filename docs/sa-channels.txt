@@ -27,6 +27,14 @@ with a line in installer.tmpl:
 
    SA_CHANNELS=kam
 
+Some of KAM's rules go by what SpamAssassin's DMARC plugin finds, and score
+high: 7 points for mail that fails the policy of a domain that wants such
+mail rejected, 4 where it is to be quarantined. A mailing list or a server
+that forwards mail can make good mail fail. The plugin needs Perl's
+Mail::DMARC, which the installer and the upgrade install; to lower those
+scores, put lines such as "score KAM_DMARC_REJECT 3.0" in local.cf in
+SpamAssassin's settings folder, and restart maiad.
+
 
 Another publisher's
 -------------------

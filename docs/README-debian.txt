@@ -84,7 +84,8 @@ Everything comes from Debian's own packages with apt, except:
 
 - From CPAN, with cpanm (in /usr/local/share/perl): Digest::SHA1,
   IP::Country::Fast, LWP, Net::LDAP::LDIF, Crypt::Blowfish, and on Debian 13
-  Crypt::CBC. make, gcc and patch are installed for building them.
+  Crypt::CBC. make, gcc and patch are installed for building them. On
+  Debian 11, Mail::DMARC 1.20260306 too, for SpamAssassin's DMARC checks.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
   /usr/share/maia/vendor: Mail_mimeDecode (Maia's own copy, fixed for PHP

@@ -90,6 +90,9 @@ from the AUR. The rest:
 - From CPAN, with cpanm: LWP, forks, IP::Country::Fast, Net::LDAP::LDIF,
   Crypt::Blowfish, Crypt::CBC, Razor2::Client::Agent and Encode::Detect.
   base-devel, make and gcc are installed for building them.
+- Mail::DMARC 1.20260306, for SpamAssassin's DMARC checks: from CPAN too, as
+  only the AUR has a package of it, with the modules it needs from Arch's
+  repositories where they have them.
 - PEAR itself, which is not in Arch's repositories: its installer, from
   files/php-pear-arch.tar.gz in the source tree, puts it in
   /usr/lib/php/pear.

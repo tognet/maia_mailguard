@@ -11,6 +11,8 @@
 
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
@@ -31,6 +33,8 @@ install_scanner_packages() {
   # gpg, with which sa-update checks the rules it fetches, and Encode::Detect:
   # that package brings both, but Maia's SpamAssassin needs them without it
   pkg install -y gnupg p5-Encode-Detect
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 
   # needed for maiadbtool
   cpan_modules Net/LDAP/LDIF.pm

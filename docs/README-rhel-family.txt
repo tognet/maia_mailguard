@@ -103,6 +103,9 @@ What neither has comes from elsewhere:
   Convert::TNEF, Convert::UUlib, Data::UUID, IO::Stringy, MIME::Parser,
   Template and Crypt::Blowfish; on the 10 releases also Digest::SHA1 and
   IO::Socket::INET6. make and gcc are installed for building them.
+- Mail::DMARC 1.20260306, for SpamAssassin's DMARC checks: from CPAN too,
+  with the modules it needs from the repositories above where they have
+  them. It is this release because newer ones need Perl 5.40.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
   /usr/share/maia/vendor: Mail_mimeDecode (Maia's own copy, fixed for PHP

@@ -369,6 +369,10 @@ else
     fail "configtest.pl does not report maiad's install path as OK"
 fi
 
+note "SpamAssassin's DMARC checks"
+sh tests/dmarc.sh vscan
+failures=$((failures + $?))
+
 # A new install takes messages of up to 25 MB: Postfix, maiad
 # (maia_config.size_limit), and the database server, which has to take a
 # quarantined message whole, in one row (max_allowed_packet). An upgraded

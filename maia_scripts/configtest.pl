@@ -199,6 +199,9 @@
         {component => "Mail::DKIM", type => "module", regexp => "", minver => "0.31",
          reason => "SpamAssassin's optional DKIM plugin requires this"},
 
+        {component => "Mail::DMARC::PurePerl", type => "module", regexp => "", minver => "",
+         reason => "SpamAssassin's DMARC plugin checks nothing without this"},
+
         {component => "Mail::Internet", type => "module", regexp => "", minver => "1.58",
          reason => "required by Maia Mailguard"},
 

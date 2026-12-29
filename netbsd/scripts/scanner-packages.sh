@@ -28,6 +28,8 @@
 . ./netbsd/scripts/packages-lib.sh
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules and SpamAssassin"
@@ -51,6 +53,8 @@ install_scanner_packages() {
 
   install_mysql_driver || warn "configtest.pl lists what maiad and the scripts miss"
   install_razor || warn "configtest.pl lists what maiad and the scripts miss"
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 
   # (a host with the maintenance jobs and no scanner has Maia's scripts, and
   # needs no more than the above: has_part, installer-lib.sh)

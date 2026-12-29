@@ -1,0 +1,130 @@
+#!/bin/sh
+# dmarc.sh: SpamAssassin on this host, as the installer or the upgrade left
+# it, checks mail against what the domain in its From: line says of mail that
+# is not from there (DMARC):
+#
+#   sh tests/dmarc.sh ACCOUNT
+#
+# ACCOUNT is the one maiad runs as. SpamAssassin needs Perl's Mail::DMARC for
+# it (frontend/mail-dmarc.sh), and without it leaves the check out and says
+# so only when it is debugged: neither "spamassassin --lint" nor the mail log
+# shows it. So four messages are scanned with the host's own settings and
+# rules, each with a forged or a true sender, and the rule that has to match
+# each is looked for. The domains are example.com and the like, and the name
+# server that knows their DMARC and SPF records is one of the test's, on
+# 127.0.0.1: nothing goes out to the Internet. Run as root, from anywhere. It
+# exits with the number of failed checks.
+set -u
+cd "$(dirname "$0")/.." || exit 2
+account=${1:?"usage: sh tests/dmarc.sh ACCOUNT"}
+port=${DMARC_TEST_PORT:-10053}
+failures=0
+ok()   { echo "ok   - $*"; }
+fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
+PATH=/usr/local/bin:/usr/local/sbin:$PATH:/usr/pkg/bin:/usr/bin/vendor_perl
+export PATH
+work=$(mktemp -d /tmp/dmarc-test.XXXXXX) || exit 2
+dns=
+trap '[ -z "$dns" ] || kill "$dns" 2>/dev/null; rm -rf "$work"' EXIT
+chmod 755 "$work"
+
+# as COMMAND: run as maiad's account
+as() {
+    case "$(uname)" in
+    FreeBSD | NetBSD) su -m "$account" -c "$1" ;;
+    *) su -s /bin/sh "$account" -c "$1" ;;
+    esac
+}
+
+has=$(cd / && as "PATH='$PATH' perl -MMail::DMARC::PurePerl -e 'print Mail::DMARC::PurePerl->VERSION'" 2>"$work/err")
+if [ -n "$has" ]; then
+    ok "$account's Perl loads Mail::DMARC $has"
+else
+    fail "$account's Perl does not load Mail::DMARC::PurePerl: $(head -n 1 "$work/err")"
+fi
+
+# (before 4.0.3 the plugin asks the system's name servers, whatever
+# SpamAssassin is told to ask: the test's cannot stand in for them)
+plugin=$(perl -MMail::SpamAssassin -e '($_ = $INC{"Mail/SpamAssassin.pm"}) =~ s/\.pm$/\/Plugin\/DMARC.pm/; print' 2>/dev/null)
+if ! grep -q dmarc_timeout "$plugin" 2>/dev/null; then
+    echo "skip - this SpamAssassin's DMARC check does not ask the name server it is told to: no mail is scanned"
+    exit "$failures"
+fi
+
+# the name server: whose domain says what of mail that is not from there.
+# Mail for all of them comes from 203.0.113.5, which only example.org's own
+# SPF record names
+cat >"$work/dns.pl" <<'PERL'
+use strict; use warnings;
+use Net::DNS; use Net::DNS::Nameserver;
+my %txt = (
+  '_dmarc.example.com' => 'v=DMARC1; p=reject',     'example.com' => 'v=spf1 -all',
+  '_dmarc.example.net' => 'v=DMARC1; p=quarantine', 'example.net' => 'v=spf1 -all',
+  '_dmarc.example.edu' => 'v=DMARC1; p=none',       'example.edu' => 'v=spf1 -all',
+  '_dmarc.example.org' => 'v=DMARC1; p=reject',     'example.org' => 'v=spf1 ip4:203.0.113.5 -all',
+);
+my $server = Net::DNS::Nameserver->new(LocalAddr => '127.0.0.1', LocalPort => $ARGV[0], ReplyHandler => sub {
+  my ($name, $class, $type) = @_;
+  $name = lc $name;
+  my @answer;
+  push(@answer, Net::DNS::RR->new(name => $name, ttl => 60, type => 'TXT', txtdata => $txt{$name})) if $type eq 'TXT' && $txt{$name};
+  push(@answer, Net::DNS::RR->new("$name 60 A 203.0.113.80")) if $type eq 'A' && $txt{$name} && $name !~ /^_/;
+  return ($txt{$name} ? 'NOERROR' : 'NXDOMAIN', \@answer, [], [], { aa => 1 });
+}) or die "no name server on 127.0.0.1:$ARGV[0]\n";
+$server->main_loop;
+PERL
+perl "$work/dns.pl" "$port" >"$work/dns.log" 2>&1 &
+dns=$!
+_n=0
+until perl -MNet::DNS -e 'exit !Net::DNS::Resolver->new(nameservers => ["127.0.0.1"], port => shift, udp_timeout => 1, retry => 1)->send("_dmarc.example.com", "TXT")' "$port" 2>/dev/null; do
+    _n=$((_n + 1))
+    if [ "$_n" -ge 20 ] || ! kill -0 "$dns" 2>/dev/null; then
+        fail "the test's own name server does not answer: $(head -n 2 "$work/dns.log")"
+        exit "$failures"
+    fi
+    sleep 1
+done
+
+# scan DOMAIN RULE WHAT: a message that says it is from DOMAIN gets RULE, and
+# no other of DMARC's results
+scan() {
+    cat >"$work/mail" <<MAIL
+Return-Path: <billing@$1>
+Received: from mail.$1 (mail.$1 [203.0.113.5])
+	by mx.maia.test (Postfix) with ESMTP id 4DmarcTest
+	for <someone@maia.test>; $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
+From: Billing <billing@$1>
+To: someone@maia.test
+Subject: Your invoice
+Date: $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
+Message-ID: <dmarc-test@$1>
+
+The invoice for this month is in your account.
+MAIL
+    chmod 644 "$work/mail"
+    # (nothing is learned from it, and no one else is asked about it)
+    ( cd / && as "PATH='$PATH' spamassassin -t -x \
+        --cf='dns_server 127.0.0.1:$port' --cf='dns_available yes' \
+        --cf='use_bayes 0' --cf='use_razor2 0' --cf='use_pyzor 0' \
+        --cf='ifplugin Mail::SpamAssassin::Plugin::TxRep' --cf='use_txrep 0' --cf='endif' \
+        --cf='add_header all Rules _TESTSSCORES(,)_' <'$work/mail'" ) >"$work/out" 2>"$work/err"
+    # (the header is folded: its lines are put together again)
+    _rules=$(awk '/^X-Spam-Rules:/ { on = 1; print; next } on && /^[ \t]/ { print; next } { on = 0 }' "$work/out" | tr -d ' \t\n')
+    _all=${_rules#*:}
+    _dmarc=$(echo "$_all" | tr ',' '\n' | grep '^DMARC_' | tr '\n' ' ' | sed 's/ $//')
+    if [ "${_dmarc%%=*}" = "$2" ] && [ "${_dmarc% *}" = "$_dmarc" ]; then
+        ok "$3: $_dmarc"
+    else
+        fail "$3: $2 was expected, and it got ${_dmarc:-no DMARC rule} (all: ${_all:-none})"
+        head -n 5 "$work/err"
+    fi
+}
+scan example.com DMARC_REJECT "forged mail of a domain that wants it rejected"
+scan example.net DMARC_QUAR "forged mail of a domain that wants it quarantined"
+scan example.edu DMARC_NONE "forged mail of a domain that asks for nothing"
+scan example.org DMARC_PASS "mail that is from its domain"
+if [ -s "$work/err" ]; then
+    echo "SpamAssassin had this to say meanwhile:"
+    sed 's/^/  /' "$work/err" | cut -c1-200 | sort -u | head -n 5
+fi
+exit "$failures"

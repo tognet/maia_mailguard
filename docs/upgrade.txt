@@ -345,6 +345,23 @@ first, as in the installer. Installing can upgrade packages already
 installed. After PHP modules are installed, the web servers that run here,
 and PHP-FPM, are restarted.
 
+On a host that scans mail, Perl's Mail::DMARC is installed too when it is
+missing, although configtest.pl calls it optional: without it SpamAssassin's
+DMARC plugin, which is loaded on every host, checks nothing and does not say
+so, and installers before 1.0.6 did not install it. It comes by itself when
+nothing else is missing (frontend/mail-dmarc.sh), so the other packages stay
+as they are. From then on, mail that fails the DMARC policy of the domain it
+says it is from scores higher: by 1 to 2 points with SpamAssassin's own
+rules, and by 4 to 7 with the KAM rules (sa-channels.txt) where that policy
+is to quarantine or reject it. The upgrade says this before it asks. If the
+module cannot be installed, the upgrade warns and goes on; on FreeBSD it is
+left out where pkg would have to remove or change locked packages for it.
+rollback.sh leaves it installed.
+
+To have the module and not the points, give the rules a score of 0 in
+SpamAssassin's local.cf (score DMARC_REJECT 0, and so on), and restart
+maiad.
+
 The PEAR modules the web interface loads are installed with Composer, from
 files/composer/composer.lock, whenever that lock file differs from the copy
 beside them (files/composer/README.txt says where): git, and on FreeBSD
