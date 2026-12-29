@@ -53,7 +53,8 @@ Linux copies, unchanged: OpenBSD's own Perl is /usr/bin/perl too.
                                     (root's, readable by www, mode 640)
   /var/db/spamassassin              SpamAssassin's rules, from sa-update
   /etc/mail/spamassassin            its configuration, with Maia's
-                                    clamav.cf and sanesecurity.cf,
+                                    clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
                                     and the settings that keep Bayes and
                                     TxRep in Maia's database
                                     (bayes-txrep-sql.txt)

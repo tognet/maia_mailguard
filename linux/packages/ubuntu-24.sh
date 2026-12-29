@@ -12,6 +12,8 @@
 
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing packages"
@@ -62,6 +64,10 @@ install_scanner_packages() {
     LWP \
     Net::LDAP::LDIF \
     Crypt::Blowfish
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
+
   #cpanm Razor2::Client::Agent
 }
 

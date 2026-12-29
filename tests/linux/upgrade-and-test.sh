@@ -162,6 +162,9 @@ note "the upgrade"
 fresh=clamav-freshclam
 systemctl enable "$fresh" >/dev/null 2>&1; systemctl stop "$fresh"
 systemctl -q is-enabled "$fresh" && ! systemctl -q is-active "$fresh" && echo "$fresh is set to start at boot, and does not run" || fail "$fresh could not be stopped, or is not set to start at boot"
+# (what the upgrade is to bring: tests/dmarc.sh)
+had_dmarc=0
+perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && had_dmarc=1
 printf 'UPGRADE\nUPGRADE_DB\nSPAMASSASSIN=package\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
@@ -169,6 +172,13 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+if [ "$had_dmarc" = 1 ]; then
+    echo "Mail::DMARC was here before the upgrade"
+elif grep -q '^SpamAssassin then checks mail against the DMARC policy' /tmp/upgrade.log && perl -MMail::DMARC::PurePerl -e 1 2>/dev/null; then
+    ok "it said that mail that fails DMARC scores higher from now on, and installed Mail::DMARC"
+else
+    fail "it did not say so, or Mail::DMARC is not here after it"
+fi
 # what it warned about, checked against tests/expected-warnings.txt
 if sh tests/warnings.sh "$installer" upgrade:/tmp/upgrade.log; then
     ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
@@ -636,6 +646,8 @@ fi
     && ok "nothing is left of the one for the earlier Perl" || fail "the one for the earlier Perl is still in $sa_site.old"
 rm -rf "${sa_site:?}.old"
 sa_check release
+sh tests/dmarc.sh maia
+failures=$((failures + $?))
 
 note "the same, where the release cannot be downloaded: the upgrade installs the system's package instead"
 mkdir -p "$sa_site.old/Mail" && mv "$sa_site/Mail/SpamAssassin.pm" "$sa_site/Mail/SpamAssassin" "$sa_site.old/Mail/" \

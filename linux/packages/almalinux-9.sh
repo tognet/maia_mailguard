@@ -12,6 +12,8 @@
 
 # (sa_no_package)
 . ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
 
 install_scanner_packages() {
   stage "Installing the Perl modules"
@@ -65,6 +67,9 @@ install_scanner_packages() {
     MIME::Parser \
     Template \
     Crypt::Blowfish
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 }
 
 install_web_packages() {

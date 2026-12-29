@@ -126,6 +126,9 @@ sh tests/found-screen.sh "$installer" && ok "what is here is shown, and can be l
     || fail "the installer's first screen on a host with Maia is not right, above"
 
 note "the upgrade"
+# (what the upgrade is to bring: tests/dmarc.sh)
+had_dmarc=0
+perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && grep -q '^loadplugin Mail::SpamAssassin::Plugin::DMARC' /usr/local/etc/mail/spamassassin/v400.pre && had_dmarc=1
 # the link the earlier installers made in Apache's document root, and the
 # address with it, http://HOST/maia-mailguard/; and their Includes/php.conf
 data=/usr/local/www/apache24/data
@@ -152,6 +155,15 @@ else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+if [ "$had_dmarc" = 1 ]; then
+    echo "Mail::DMARC was here before the upgrade"
+elif grep -q '^SpamAssassin then checks mail against the DMARC policy' /tmp/upgrade.log && perl -MMail::DMARC::PurePerl -e 1 2>/dev/null; then
+    ok "it said that mail that fails DMARC scores higher from now on, and installed Mail::DMARC"
+    grep -q '^loadplugin Mail::SpamAssassin::Plugin::DMARC' /usr/local/etc/mail/spamassassin/v400.pre \
+        && ok "and put SpamAssassin's DMARC plugin on, which FreeBSD's package has off" || fail "SpamAssassin's DMARC plugin is off in v400.pre"
+else
+    fail "it did not say so, or Mail::DMARC is not here after it"
+fi
 # what it warned about, checked against tests/expected-warnings.txt
 if sh tests/warnings.sh "freebsd-$(freebsd-version -u | sed 's/-.*//')" upgrade:/tmp/upgrade.log; then
     ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
