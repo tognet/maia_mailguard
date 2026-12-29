@@ -124,8 +124,8 @@ MAIL
     _rules=$(awk '/^X-Spam-Rules:/ { on = 1; print; next } on && /^[ \t]/ { print; next } { on = 0 }' "$work/out" | tr -d ' \t\n')
     _all=${_rules#*:}
     _dmarc=$(echo "$_all" | tr ',' '\n' | grep '^DMARC_' | tr '\n' ' ' | sed 's/ $//')
-    _kam=$(echo "$_all" | tr ',' '\n' | grep '^KAM_DMARC_' | tr '\n' ' ' | sed 's/ $//')
-    if [ "${_dmarc%%=*}" = "$2" ] && [ "${_dmarc% *}" = "$_dmarc" ] && [ "$_kam" = "${4:+$4=$5}" ]; then
+    _kam=$(echo "$_all" | tr ',' '\n' | grep -E '^KAM_DMARC_(REJECT|QUARANTINE)=' | tr '\n' ' ' | sed 's/ $//')
+    if [ "${_dmarc%%=*}" = "$2" ] && [ "${_dmarc% *}" = "$_dmarc" ] && { [ -z "${4:-}" ] || [ "$_kam" = "$4=$5" ]; }; then
         ok "$3: $_dmarc${_kam:+ $_kam}"
     else
         fail "$3: $2${4:+ $4=$5} was expected, and it got ${_dmarc:-no DMARC rule}${_kam:+ $_kam} (all: ${_all:-none})"
@@ -137,9 +137,10 @@ scan example.net DMARC_QUAR "forged mail of a domain that wants it quarantined"
 scan example.edu DMARC_NONE "forged mail of a domain that asks for nothing"
 scan example.org DMARC_PASS "mail that is from its domain"
 
-# With the KAM rules: rules of those names, with KAM's scores, in a KAM.cf in
-# the settings folder, as someone may have put one there. What counts are the
-# scores in kam_maia_scores.cf, and those of the host's own in local.cf.
+# With the KAM rules: KAM's own, where this host has their channel; or else
+# rules of those names, with KAM's scores, in a KAM.cf in the settings folder,
+# as someone may have put one there. What counts are the scores in
+# kam_maia_scores.cf, and those of the host's own in local.cf.
 if [ -z "$conf" ]; then
     fail "SpamAssassin's settings folder was not found"
 elif [ ! -f "$conf/kam_maia_scores.cf" ]; then
@@ -150,7 +151,10 @@ else
     put_back() { rm -f "$conf/KAM.cf"; if [ -f "$work/local.cf" ]; then cp -p "$work/local.cf" "$conf/local.cf"; else rm -f "$conf/local.cf"; fi; }
     [ ! -f "$conf/local.cf" ] || cp -p "$conf/local.cf" "$work/local.cf"
     trap 'put_back; [ -z "$dns" ] || kill "$dns" 2>/dev/null; rm -rf "$work"' EXIT
-    cat >"$conf/KAM.cf" <<'KAM'
+    if echo "$_all" | grep -q KAM_DMARC_STATUS; then
+        echo "this host has KAM's own rules, from their channel"
+    else
+        cat >"$conf/KAM.cf" <<'KAM'
 header KAM_DMARC_REJECT eval:check_dmarc_reject()
 tflags KAM_DMARC_REJECT net
 score  KAM_DMARC_REJECT 7.0
@@ -158,7 +162,8 @@ header KAM_DMARC_QUARANTINE eval:check_dmarc_quarantine()
 tflags KAM_DMARC_QUARANTINE net
 score  KAM_DMARC_QUARANTINE 4.0
 KAM
-    chmod 644 "$conf/KAM.cf"
+        chmod 644 "$conf/KAM.cf"
+    fi
     scan example.com DMARC_REJECT "with the KAM rules, mail to be rejected gets 2 points from them, not 7" KAM_DMARC_REJECT 2
     scan example.net DMARC_QUAR "and mail to be quarantined 1.5, not 4" KAM_DMARC_QUARANTINE 1.5
     echo 'score KAM_DMARC_REJECT 6.0' >>"$conf/local.cf"

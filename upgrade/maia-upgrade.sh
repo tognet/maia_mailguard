@@ -2180,10 +2180,12 @@ if [ "$has_scripts" = 1 ]; then
     done
     config "$cfg_tpl/maia.conf.tmpl" "$conf_dir/maia.conf"
 fi
-# The scores for KAM's DMARC rules, new in 1.0.6: also where KAM's rules are
-# not, as they may be added later; and on a host with the maintenance jobs
-# alone, which load the rules' scores for the web interface
-if [ $((has_scanner + has_scripts)) -gt 0 ] && [ -d "$sa_dir" ]; then
+# The scores for KAM's DMARC rules, new in 1.0.6: on a host with the scanner,
+# also where KAM's rules are not, as they may be added later; and on one with
+# the maintenance jobs alone, which load the rules' scores for the web
+# interface, where KAM's rules are
+if [ -d "$sa_dir" ] && { [ "$has_scanner" = 1 ] || [ -f "$sa_dir/kam_maia_scores.cf" ] \
+        || [ -f "$sa_dir/maia-channels/kam.conf" ] || [ -f "$sa_dir/KAM.cf" ]; }; then
     shipped files/kam_maia_scores.cf "$sa_dir/kam_maia_scores.cf" files/kam_maia_scores.cf
 fi
 # The channels of rules that were added here (frontend/sa-channels.sh): what
