@@ -105,7 +105,8 @@ daily scripts and systemd's timers are read (docs/cronjob.txt).
 
 What is to run after the next boot, too: whether Postfix, clamd, the web
 server, the database server, Dovecot and cron, where they run now, are set
-to start at boot; and that something keeps ClamAV's signatures up to date.
+to start at boot; and that something fetches ClamAV's new signatures: the
+service of freshclam's, or a job that runs it.
 
 The mail's way through: that Postfix, maiad, and Postfix where maiad hands
 the mail back, answer on their ports; that maiad was restarted since its
@@ -114,7 +115,8 @@ was updated, as it goes on with the one it started with; and whether mail
 waits in Postfix's queue because maiad did not take it.
 
 The virus scanner: clamd is asked as maiad asks it, from maiad's account and
-in its groups, and says how old its signatures are.
+in its groups, and says how old its signatures are. ClamAV brings out new
+ones nearly every day: those of 3 days ago or older are a warning.
 
 Mailboxes: Dovecot answers, where this host has mailboxes; and the web
 interface reaches the IMAP server that it checks logins against, if it does.
