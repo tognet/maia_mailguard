@@ -22,11 +22,14 @@ for t in "$work"/web/themes/*/; do mkdir -p "$t/compiled" "$t/cached"; done
 # (HTML Purifier, which the page with a message needs, from Maia's own archive)
 mkdir "$work/purifier" && tar -xzf "$(ls "$tree"/files/htmlpurifier-*.tar.gz | sort -V | tail -n 1)" -C "$work/purifier" --strip-components=1 &&
     sed "s|/var/htmlpurifier/|$work/purifier/|" php/mime.php >"$work/web/mime.php" && grep -q -F "$work/purifier/library" "$work/web/mime.php" || exit 2
+# (and what is in Maia's own archives of the PEAR modules that the lists of
+# messages and the messages need: Ubuntu has no packages of them)
+mkdir "$work/pear" && tar -xzf "$(ls "$tree"/files/pear/Pager-*.tgz | sort -V | tail -n 1)" -C "$work/pear" --strip-components=1 || exit 2
 # (a page of the test's: whose the session is)
 cat >"$work/web/who.php" <<'WHO'
 <?php require_once "constants.php"; session_name(MAIA_SESSION); session_start(); echo isset($_SESSION["uid"]) ? $_SESSION["uid"] : "nobody";
 WHO
-php -d include_path=".:$tree/files/composer/net-imap:/usr/share/php" -d display_errors=0 -d log_errors=1 -d error_log="$work/php.log" \
+php -d include_path=".:$tree/files/composer/net-imap:$tree/files/composer/mail-mimedecode:$work/pear:/usr/share/php" -d display_errors=0 -d log_errors=1 -d error_log="$work/php.log" \
     -d session.save_path="$work/sessions" -d error_reporting=-1 -d opcache.enable=0 -d xdebug.mode=off -S "127.0.0.1:$port" -t "$work/web" >"$work/web.log" 2>&1 &
 web=$!
 
