@@ -207,7 +207,7 @@ $sth = $dbh->prepare(
 
     /*
      * is_level(): Whether these settings are those of a level, for the places
-     *             given. Numbers are compared as numbers: PostgreSQL gives a
+     *             given, numbers compared as numbers: PostgreSQL gives a
      *             score as "5.000" where MySQL gives "5", and as text those
      *             never matched a preset, so the level always showed as
      *             custom there.
