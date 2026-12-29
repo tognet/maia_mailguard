@@ -533,6 +533,9 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
                 ck_warn "it complains of its settings or rules: $(grep -v 'issues detected' "$tmp/ck-lint" | sed -e 's/^[A-Z][a-z][a-z] .*\[[0-9]*\] //' -e 's/^warn: *//' -e 's/^error: *//' | grep . | head -n 1)" \
                     "$_sa --lint shows all of it; the files are in $sa_dir"
             fi
+            if [ "$ck_scan" = 1 ] && mail_dmarc_off; then
+                ck_warn "its DMARC plugin is off, as FreeBSD's package has it: mail is not checked against DMARC policies" "./install puts it on"
+            fi
             # a plugin that is loaded and does not find the Perl module it
             # needs checks nothing, and says so only with -D: --lint is fine
             for _x in DMARC=Mail::DMARC::PurePerl DKIM=Mail::DKIM SPF=Mail::SPF Razor2=Razor2::Client::Agent; do

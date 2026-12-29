@@ -56,22 +56,28 @@ fi
 # SPF record names
 cat >"$work/dns.pl" <<'PERL'
 use strict; use warnings;
-use Net::DNS; use Net::DNS::Nameserver;
+use IO::Socket::INET; use Net::DNS;
 my %txt = (
   '_dmarc.example.com' => 'v=DMARC1; p=reject',     'example.com' => 'v=spf1 -all',
   '_dmarc.example.net' => 'v=DMARC1; p=quarantine', 'example.net' => 'v=spf1 -all',
   '_dmarc.example.edu' => 'v=DMARC1; p=none',       'example.edu' => 'v=spf1 -all',
   '_dmarc.example.org' => 'v=DMARC1; p=reject',     'example.org' => 'v=spf1 ip4:203.0.113.5 -all',
 );
-my $server = Net::DNS::Nameserver->new(LocalAddr => '127.0.0.1', LocalPort => $ARGV[0], ReplyHandler => sub {
-  my ($name, $class, $type) = @_;
-  $name = lc $name;
-  my @answer;
-  push(@answer, Net::DNS::RR->new(name => $name, ttl => 60, type => 'TXT', txtdata => $txt{$name})) if $type eq 'TXT' && $txt{$name};
-  push(@answer, Net::DNS::RR->new("$name 60 A 203.0.113.80")) if $type eq 'A' && $txt{$name} && $name !~ /^_/;
-  return ($txt{$name} ? 'NOERROR' : 'NXDOMAIN', \@answer, [], [], { aa => 1 });
-}) or die "no name server on 127.0.0.1:$ARGV[0]\n";
-$server->main_loop;
+my $socket = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $ARGV[0], Proto => 'udp')
+  or die "no name server on 127.0.0.1:$ARGV[0]: $@\n";
+while (1) {
+  my $peer = $socket->recv(my $data, 4096);
+  next unless defined $peer;
+  my $query = Net::DNS::Packet->new(\$data) or next;
+  my ($question) = $query->question or next;
+  my ($name, $type) = (lc $question->qname, $question->qtype);
+  my $reply = $query->reply;
+  $reply->header->aa(1);
+  $reply->header->rcode($txt{$name} ? 'NOERROR' : 'NXDOMAIN');
+  $reply->push(answer => Net::DNS::RR->new(name => $name, ttl => 60, type => 'TXT', txtdata => $txt{$name})) if $type eq 'TXT' && $txt{$name};
+  $reply->push(answer => Net::DNS::RR->new("$name 60 A 203.0.113.80")) if $type eq 'A' && $txt{$name} && $name !~ /^_/;
+  $socket->send($reply->data, 0, $peer);
+}
 PERL
 perl "$work/dns.pl" "$port" >"$work/dns.log" 2>&1 &
 dns=$!
@@ -103,7 +109,7 @@ The invoice for this month is in your account.
 MAIL
     chmod 644 "$work/mail"
     # (nothing is learned from it, and no one else is asked about it)
-    ( cd / && as "PATH='$PATH' spamassassin -t -x \
+    ( cd / && as "PATH='$PATH' spamassassin -D DMARC -t -x \
         --cf='dns_server 127.0.0.1:$port' --cf='dns_available yes' \
         --cf='use_bayes 0' --cf='use_razor2 0' --cf='use_pyzor 0' \
         --cf='ifplugin Mail::SpamAssassin::Plugin::TxRep' --cf='use_txrep 0' --cf='endif' \
@@ -116,15 +122,15 @@ MAIL
         ok "$3: $_dmarc"
     else
         fail "$3: $2 was expected, and it got ${_dmarc:-no DMARC rule} (all: ${_all:-none})"
-        head -n 5 "$work/err"
+        grep -v ' dbg: DMARC: using' "$work/err" | head -n 5
     fi
 }
 scan example.com DMARC_REJECT "forged mail of a domain that wants it rejected"
 scan example.net DMARC_QUAR "forged mail of a domain that wants it quarantined"
 scan example.edu DMARC_NONE "forged mail of a domain that asks for nothing"
 scan example.org DMARC_PASS "mail that is from its domain"
-if [ -s "$work/err" ]; then
+if grep -v ' dbg: ' "$work/err" >"$work/said"; then
     echo "SpamAssassin had this to say meanwhile:"
-    sed 's/^/  /' "$work/err" | cut -c1-200 | sort -u | head -n 5
+    sed 's/^/  /' "$work/said" | cut -c1-200 | sort -u | head -n 5
 fi
 exit "$failures"

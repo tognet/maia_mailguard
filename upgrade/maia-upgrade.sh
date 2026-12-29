@@ -1612,17 +1612,18 @@ layout_check first
 
 # Mail::DMARC, without which SpamAssassin's DMARC plugin checks nothing
 # (frontend/mail-dmarc.sh), and which installers before this version did not
-# install. dmarc_new: it comes to this host's scanner now; need_dmarc: by
-# itself, as nothing else has the installer's package lines run. It is no
+# install; or that plugin, which FreeBSD's package of SpamAssassin has off.
+# dmarc_new: the checks come to this host's scanner now; need_dmarc: by
+# themselves, as nothing else has the installer's package lines run. It is no
 # reason to stop: where pkg would have to remove or change other packages for
 # it, it is left out.
 dmarc_new=0; need_dmarc=0; dmarc_not=
-if [ "$has_scanner$role_scan" = 11 ] && ! mail_dmarc_here; then
+if [ "$has_scanner$role_scan" = 11 ] && ! mail_dmarc_ready; then
     if [ "$from_package" = 1 ] || [ "$need_scan" = 1 ]; then
         dmarc_new=1
     elif [ "$pk_scan" = 1 ]; then
         dmarc_new=1; need_dmarc=1
-        if [ "$OS" = freebsd ]; then
+        if [ "$OS" = freebsd ] && ! mail_dmarc_here; then
             pkg_plan mail_dmarc_install
             # shellcheck disable=SC2086
             dmarc_not=$(printf '%s\n' $pkg_removes $pkg_plan_locked | sort -u | tr '\n' ' ' | sed 's/ $//')
@@ -1677,12 +1678,16 @@ if [ -s "$tmp/scan-missing" ] || [ -s "$tmp/web-missing" ] || [ "$need_php" = 1 
 fi
 # (it changes how mail is scored: said before the question)
 if [ "$dmarc_new" = 1 ]; then
-    [ "$need_dmarc" = 0 ] || echo "Perl's Mail::DMARC is not here, and is installed first."
-    echo "With it, SpamAssassin checks mail against the DMARC policy of the domain it"
-    echo "says it is from. Mail that fails scores higher than before: by 1 to 2 points"
-    echo "with SpamAssassin's own rules, and by 4 to 7 with the KAM rules, where that"
-    echo "policy is to quarantine or reject it. Mailing lists and forwarded mail can"
-    echo "fail too."
+    if mail_dmarc_here; then
+        echo "SpamAssassin's DMARC plugin is off here, as FreeBSD's package has it, and is"
+        echo "put on."
+    elif [ "$need_dmarc" = 1 ]; then
+        echo "Perl's Mail::DMARC is not here, and is installed first."
+    fi
+    echo "SpamAssassin then checks mail against the DMARC policy of the domain it says"
+    echo "it is from. Mail that fails scores higher than before: by 1 to 2 points with"
+    echo "SpamAssassin's own rules, and by 4 to 7 with the KAM rules, where that policy"
+    echo "is to quarantine or reject it. Mailing lists and forwarded mail can fail too."
     echo
 elif [ -n "$dmarc_not" ]; then
     warn "SpamAssassin's DMARC checks need Perl's Mail::DMARC, and pkg would have to remove"

@@ -4,9 +4,12 @@
 # of packages (linux/packages/, and the BSDs' scanner-packages.sh), and by
 # the upgrade.
 #
-# SpamAssassin loads its DMARC plugin on every host, and without this module
-# the plugin checks nothing, which only "spamassassin -D" says. The rules that
-# go by it, SpamAssassin's own and those of the KAM channel, then never match.
+# SpamAssassin loads its DMARC plugin as it comes, and without this module the
+# plugin checks nothing, which only "spamassassin -D" says. The rules that go
+# by it, SpamAssassin's own and those of the KAM channel, then never match.
+# FreeBSD's package of SpamAssassin leaves the plugin itself out, too: its
+# line in v400.pre is a comment there, unless the package was built with the
+# DMARC option, which is off by default.
 #
 # Debian from 12 on, Ubuntu, Fedora and the BSDs have a package of it. Where
 # there is none (the RHEL family, Arch) it is built from CPAN: this release,
@@ -22,14 +25,51 @@ mail_dmarc_here() {
   perl -MMail::DMARC::PurePerl -e 1 >/dev/null 2>&1
 }
 
-# mail_dmarc_install: it is installed, unless it is here already. Where it
-# cannot be, that is said, and all else goes on.
+# mail_dmarc_off: SpamAssassin's DMARC plugin is off on this host as FreeBSD's
+# package has it: its line in v400.pre is that comment, and no other file
+# loads it. (One that the installer has put on, and someone turned off again
+# since, stays off: the line above it says that the installer was here.)
+mail_dmarc_line='loadplugin Mail::SpamAssassin::Plugin::DMARC'
+mail_dmarc_note='# (put on by Maia Mailguard: a comment in the package of SpamAssassin)'
+# shellcheck disable=SC2154
+mail_dmarc_off() {
+  [ "$sa_pm" = pkg ] || return 1
+  _pre=$(sa_confdir)/v400.pre
+  grep -q "^# $mail_dmarc_line\$" "$_pre" 2>/dev/null || return 1
+  if grep -q -x -F "$mail_dmarc_note" "$_pre"; then return 1; fi
+  ! cat "${_pre%/*}"/*.pre "${_pre%/*}"/*.cf 2>/dev/null | grep -q "^[[:space:]]*$mail_dmarc_line"
+}
+
+# mail_dmarc_on: that plugin is put on
+mail_dmarc_on() {
+  _pre=$(sa_confdir)/v400.pre
+  if NOTE=$mail_dmarc_note LINE=$mail_dmarc_line \
+      perl -pi -e 's/^# \Q$ENV{LINE}\E$/$ENV{NOTE}\n$ENV{LINE}/' "$_pre" && ! mail_dmarc_off; then
+    ok "SpamAssassin's DMARC plugin is on, in $_pre"
+  else
+    warn "SpamAssassin's DMARC plugin could not be put on in $_pre"
+  fi
+}
+
+# mail_dmarc_ready: there is nothing to do for SpamAssassin's DMARC checks
+mail_dmarc_ready() {
+  mail_dmarc_here && ! mail_dmarc_off
+}
+
+# mail_dmarc_install: it is installed, unless it is here already, and the
+# plugin put on where FreeBSD's package has it off. Where the module cannot be
+# installed, that is said, and all else goes on.
 #
 # On FreeBSD the upgrade runs this with nothing but its own pkg in PATH, to
 # see what pkg would do (pkg_plan, upgrade/requirements.sh).
 # shellcheck disable=SC2154
 mail_dmarc_install() {
-  if mail_dmarc_here; then return 0; fi
+  if mail_dmarc_ready; then return 0; fi
+  if mail_dmarc_here; then
+    stage "Putting SpamAssassin's DMARC checks on"
+    mail_dmarc_on
+    return 0
+  fi
   stage "Installing Perl's Mail::DMARC, for SpamAssassin's DMARC checks"
   case "$sa_pm" in
   pkg) pkg install -y p5-Mail-DMARC ;;
@@ -44,6 +84,7 @@ mail_dmarc_install() {
   esac
   if mail_dmarc_here; then
     ok "Mail::DMARC $(perl -MMail::DMARC -e 'print $Mail::DMARC::VERSION') is installed"
+    if mail_dmarc_off; then mail_dmarc_on; fi
   else
     warn "Mail::DMARC could not be installed: without it, SpamAssassin does not check"
     warn "mail against DMARC policies. ./install, run again, tries again."

@@ -107,7 +107,8 @@ rpm2cpio, and 7-zip, which unpacks LHA archives too), Apache 2.4, PHP 8.3
 with its extensions, most PEAR modules (php83-pear-*) and Smarty
 (smarty3-php83). The rest:
 
-- SpamAssassin, patched (below).
+- SpamAssassin, patched (below). Its DMARC plugin, which FreeBSD's package
+  of it has off, is put on in v400.pre.
 - From CPAN, with cpanm: Net::LDAP::LDIF, which maiadbtool.pl needs.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in

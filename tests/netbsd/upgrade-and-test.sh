@@ -121,7 +121,7 @@ fi
 cat /tmp/upgrade.log
 if [ "$had_dmarc" = 1 ]; then
     echo "Mail::DMARC was here before the upgrade"
-elif grep -q '^With it, SpamAssassin checks mail against the DMARC policy' /tmp/upgrade.log && perl -MMail::DMARC::PurePerl -e 1 2>/dev/null; then
+elif grep -q '^SpamAssassin then checks mail against the DMARC policy' /tmp/upgrade.log && perl -MMail::DMARC::PurePerl -e 1 2>/dev/null; then
     ok "it said that mail that fails DMARC scores higher from now on, and installed Mail::DMARC"
 else
     fail "it did not say so, or Mail::DMARC is not here after it"
