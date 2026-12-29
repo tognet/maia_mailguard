@@ -1055,7 +1055,8 @@ done
 for good in 1 2 9; do
     : >"$work/again/tries"
     echo "== run \$good"
-    good=\$good composer_run "$work/again/php" "$work/again"
+    export good
+    composer_run "$work/again/php" "$work/again"
     echo "status \$? after \$(grep -c . "$work/again/tries")"
 done
 AGAIN
