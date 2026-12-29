@@ -48,6 +48,7 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/no-nightly.sh'
       - 'tests/roles.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
@@ -128,6 +129,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/front-end.sh || exit 1
             sh tests/roles.sh || exit 1
             sh tests/freebsd/install-and-test.sh
@@ -166,6 +168,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/install-and-test.sh
 
   # Whether this run tests the upgrade.
@@ -247,6 +250,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/parts-and-test.sh installers/freebsd-15.sh ${{ matrix.what }}
 
   upgrade:
@@ -302,6 +306,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/upgrade-and-test.sh upgrade-from
 
   upgrade-package:
@@ -357,4 +362,5 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/package-upgrade-and-test.sh upgrade-from
