@@ -686,7 +686,7 @@ PL
     got=
     for d in 0 1 2 3; do
         echo "$d" >"$work/days"
-        got="$got$(ck clamd "$work/maiad1.conf" | sed -n 's/^\(ok\|warn\) .* signatures of \(.*\)$/\1 \2/p' | sed 's/ (27800).*//')/"
+        got="$got$(ck clamd "$work/maiad1.conf" | sed -n -E 's/^(ok|warn) .* signatures of (.*)$/\1 \2/p' | sed 's/ (27800).*//')/"
     done
     [ "$got" = "ok today/ok yesterday/ok 2 days ago/warn 3 days ago/" ] && ok "check.pl: signatures of 3 days ago are a warning" || fail "check.pl clamd, by the age of its signatures: $got"
     echo "ClamAV-VDB:26 Dec 2026 09-47 +0000:27800:1:90:x:y:z:1" >"$work/clamdb/daily.cvd"
