@@ -1193,6 +1193,17 @@ if [ "$from_package" = 0 ] && [ $((has_scanner + has_scripts)) -gt 0 ] && [ $((r
     fi
 fi
 
+# fresh_start: the service that fetches ClamAV's new signatures, where it is
+# set to start at boot, does not run, and no job does its work: it is started.
+# (The RHEL family's installers before 1.0.6 set it so and did not start it:
+# until the next boot, ClamAV stayed with the signatures of that day.)
+. ./upgrade/services.sh
+fresh_start=
+if [ "$has_scanner$role_scan" = 11 ]; then
+    signatures_find
+    if [ -n "$sig_off" ] && service_boots "$sig_off"; then fresh_start=$sig_off; fi
+fi
+
 # Maia's patched SpamAssassin (files/spamassassin.pin,
 # frontend/sa-source.sh). sa_do: switch (the system's package gives way to
 # the pinned release), move (a release installed this way gives way to the
@@ -1737,6 +1748,10 @@ fi
 [ "$sa_second" = 1 ] && echo "  - the system's package of SpamAssassin, here beside Maia's own, is removed"
 [ "$rules_do" = 1 ] && echo "  - SpamAssassin's rules are updated each night, by a line in root's crontab"
 [ "$rules_do" = 2 ] && echo "  - maiad is restarted when there are new rules for SpamAssassin, by a line in root's crontab"
+if [ -n "$fresh_start" ]; then
+    echo "  - $fresh_start, which fetches ClamAV's new signatures, is started: it is"
+    echo "    set to start at boot, and does not run now"
+fi
 if [ "$driver_again" = 1 ]; then
     echo "  - Perl's MySQL driver, DBD::mysql, is built again: as it is, NetBSD 11 stops maiad"
     echo "    and Maia's scripts at the first value that starts with a letter beyond ASCII"
@@ -2301,6 +2316,17 @@ if [ "$answers" = no ] && { { [ "$from_package" = 1 ] && [ "$pkg_gone" = 0 ]; } 
     fi
 fi
 
+if [ -n "$fresh_start" ]; then
+    stage "Starting $fresh_start"
+    # (one that finds fault with its configuration has ended a moment later)
+    if service_start "$fresh_start" >"$tmp/fresh.log" 2>&1 && sleep 3 && service_runs "$fresh_start"; then
+        ok "$fresh_start runs, which fetches ClamAV's new signatures"
+    else
+        sed 's/^/  /' "$tmp/fresh.log"
+        warn "$fresh_start did not start$( [ "$OS" != linux ] || echo ": journalctl -u $fresh_start says why")"
+    fi
+fi
+
 if [ "$has_scripts" = 1 ] && [ -n "$daemon_user" ]; then
     stage "configtest.pl"
     # (stopped after 45 seconds: it takes a few seconds, and a check
@@ -2349,6 +2375,7 @@ if [ -d "$conf_dir" ]; then
 fi
 
 # what is said, and not changed: upgrade/left.sh
+. ./frontend/firewall.sh
 . ./upgrade/left.sh
 if [ "$has_web$role_web" = 11 ]; then
     names_with=$scripts_dir/maiadbtool.pl names_conf=$web_path/config.php names_maia=$conf_dir/maia.conf
@@ -2361,6 +2388,8 @@ if [ "$backup_made" = 0 ]; then
     filter_left
     size_left
     clamd_socket_left
+    signatures_left
+    firewall_left
     imap_left
     names_left
     names_differ
@@ -2446,6 +2475,8 @@ say_web_left
 filter_left
 size_left
 clamd_socket_left
+signatures_left
+firewall_left
 imap_left
 names_left
 names_differ
