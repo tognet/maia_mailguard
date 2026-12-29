@@ -14,6 +14,11 @@
 #        --mail=ADDRESS: the clean message, the sample of spam and that of a
 #        virus go through, and the report says of each what it is; to an
 #        address of a domain that this host takes no mail for, that too
+#   sh tests/check-and-test.sh upgrade
+#        an unattended upgrade of this host, whose freshclam does not run,
+#        though it is set to start at boot, and whose firewall, where
+#        firewalld runs, keeps the port for mail closed: the upgrade starts
+#        the one, and names the other. Both are put back
 #   sh tests/check-and-test.sh asked "ROLE..."
 #        ./install and ./install --check on a terminal, as someone at the
 #        keyboard has them, with Enter at every question: with menus, which
@@ -31,7 +36,7 @@ cd "$(dirname "$0")/.." || exit 2
 failures=0
 ok()   { echo "ok   - $*"; }
 fail() { echo "FAIL - $*"; failures=$((failures + 1)); }
-what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...], mail ADDRESS, or asked ROLES}
+what=${1:?usage: sh tests/check-and-test.sh whole|broken [REGEXP...], mail ADDRESS, upgrade, or asked ROLES}
 shift
 
 conf=/etc/maia; scripts=/var/lib/maia/scripts; web=/var/www/html/maia; sa=/etc/mail/spamassassin
@@ -276,6 +281,39 @@ mail)
     [ "$status" = 2 ] && grep -q 'takes no mail for not-here.example: nothing was sent' /tmp/check-mail-no.log && ok "an address that this host takes no mail for is a problem in the report" \
         || { fail "an address that this host takes no mail for (status $status):"; sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail-no.log; }
     ;;
+upgrade)
+    fresh=clamav-freshclam
+    case "$(uname -s)" in
+    FreeBSD) fresh=clamav_freshclam ;;
+    OpenBSD) fresh=freshclam ;;
+    NetBSD) fresh=freshclamd ;;
+    esac
+    [ ! -f installer.tmpl ] || cp -p installer.tmpl "$work/installer.tmpl"
+    echo UPGRADE >>installer.tmpl
+    svc "$fresh" stop >/dev/null 2>&1
+    if firewall-cmd -q --state 2>/dev/null; then firewall-cmd -q --remove-service=smtp; walled=1; else walled=0; fi
+    ls -d /var/backups/maia-upgrade-* >"$work/backups1" 2>/dev/null
+    MAIA_INSTALL_UNATTENDED=1 sh ./install </dev/null >/tmp/check-upgrade.log 2>&1
+    status=$?
+    sed -n '/^Maia on this host is upgraded/,$p' /tmp/check-upgrade.log
+    [ "$status" = 0 ] && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $status:"; tail -n 40 /tmp/check-upgrade.log; }
+    grep -q "^  - $fresh, which fetches ClamAV's new signatures, is started" /tmp/check-upgrade.log && svc "$fresh" status >/dev/null 2>&1 \
+        && ok "$fresh runs, which the upgrade said that it would start" || fail "$fresh does not run, or the upgrade did not say that it starts it"
+    if [ "$walled" = 1 ]; then
+        grep -q "firewalld on this host keeps ports closed that Maia is reached on:" /tmp/check-upgrade.log && grep -q '^   25/tcp   mail from other mail servers$' /tmp/check-upgrade.log \
+            && [ "$(grep -c '^ *[0-9]*/tcp ' /tmp/check-upgrade.log)" = 1 ] && ! firewall-cmd -q --query-service=smtp \
+            && ok "it names the port that firewalld keeps closed, that one alone, and leaves it so" || fail "it does not name port 25, which firewalld keeps closed, or others too, or opened it"
+        # (its own command opens it)
+        _line=$(sed -n 's/^  \(firewall-cmd --add-service=smtp\)$/\1/p' /tmp/check-upgrade.log)
+        [ -z "$_line" ] || sh -c "$_line" >/dev/null 2>&1
+        firewall-cmd -q --query-service=smtp && ok "with the command that opens it" || { fail "it does not give the command that opens it"; firewall-cmd -q --add-service=smtp; }
+    fi
+    # (a backup folder, if it had something to replace)
+    ls -d /var/backups/maia-upgrade-* 2>/dev/null | grep -v -x -F -f "$work/backups1" | while IFS= read -r d; do rm -rf "${d:?}"; done
+    rm -f installer.tmpl; [ ! -f "$work/installer.tmpl" ] || mv "$work/installer.tmpl" installer.tmpl
+    answers || fail "maiad does not answer after it"
+    clamd_up
+    ;;
 asked)
     roles=${1:?usage: sh tests/check-and-test.sh asked "ROLE..."}
     python=$(command -v python3 || ls /usr/pkg/bin/python3.[0-9]* 2>/dev/null | grep -v -e config -e '-' | head -n 1)
@@ -305,7 +343,7 @@ asked)
     [ ! -s "$work/new" ] && ok "left at its last question, ./install changed nothing" || fail "./install changed something: $(tr '\n' ' ' <"$work/new")"
     [ ! -f "$work/installer.tmpl" ] || mv "$work/installer.tmpl" installer.tmpl
     ;;
-*) echo "check-and-test.sh: whole, broken, mail or asked, not $what" >&2; exit 2 ;;
+*) echo "check-and-test.sh: whole, broken, mail, upgrade or asked, not $what" >&2; exit 2 ;;
 esac
 [ "$failures" = 0 ] || echo "$failures check(s) of ./install --check failed"
 exit "$failures"

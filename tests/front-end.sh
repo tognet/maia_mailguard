@@ -631,10 +631,11 @@ fi
 if command -v perl >/dev/null 2>&1; then
     cat >"$work/servers.pl" <<'PL'
 # a mail server, one that says nothing, clamd, and a web server, each on a port
-# of its own, which it writes down; for 60 seconds
+# of its own, which it writes down; for 60 seconds. clamd's signatures are 9
+# days old, or as many as the file "days" says
 use strict; use IO::Socket::INET; use POSIX ();
 my ($dir) = @ARGV; my @s; my %port;
-my @now = split(/ /, scalar(localtime(time() - 86400 * 9)) =~ s/  +/ /gr);
+sub ago { my $n = 9; if (open(my $f, '<', "$dir/days")) { $n = <$f> } return scalar(localtime(time() - 86400 * $n - 600)) =~ s/  +/ /gr }
 for my $n (qw(mail mute clamd quiet web)) {
     my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5, ReuseAddr => 1) or die "$!";
     $port{$n} = $s->sockport; push @s, [ $n, $s ];
@@ -647,7 +648,7 @@ for my $x (@s) {
     while (my $c = $x->[1]->accept) {
         if ($x->[0] eq 'mail') { print $c "220 mx ESMTP\r\n"; <$c> }
         elsif ($x->[0] eq 'mute') { sleep 60 }
-        elsif ($x->[0] eq 'clamd') { <$c>; print $c "ClamAV 1.4.3/27800/@now\n" }
+        elsif ($x->[0] eq 'clamd') { <$c>; print $c "ClamAV 1.4.3/27800/", ago(), "\n" }
         elsif ($x->[0] eq 'quiet') { <$c>; print $c "COMMAND UNAVAILABLE\n" }
         else {
             my $ask = <$c>; while (my $l = <$c>) { last if $l =~ /^\r?$/ }
@@ -680,6 +681,20 @@ PL
         && ck clamd "$work/maiad2.conf" | grep -q '^warn maiad cannot reach clamd at .*: nothing listens there: it does not run\. Every message is scanned by the backup' \
         && sed "s/PORT/$(port quiet)/" "$work/maiad.conf" >"$work/maiad3.conf" && ck clamd "$work/maiad3.conf" | grep -q -v 'cannot reach' \
         && ok "check.pl: clamd's old signatures, one that does not say its version, and one that does not run" || { fail "check.pl clamd:"; ck clamd "$work/maiad1.conf"; ck clamd "$work/maiad2.conf"; }
+    # (the files of ClamAV's folder: none, the same as clamd has, and newer ones)
+    MAIA_CHECK_CLAMDB=$work/clamdb; export MAIA_CHECK_CLAMDB; mkdir -p "$work/clamdb"
+    got=
+    for d in 0 1 2 3; do
+        echo "$d" >"$work/days"
+        got="$got$(ck clamd "$work/maiad1.conf" | sed -n 's/^\(ok\|warn\) .* signatures of \(.*\)$/\1 \2/p' | sed 's/ (27800).*//')/"
+    done
+    [ "$got" = "ok today/ok yesterday/ok 2 days ago/warn 3 days ago/" ] && ok "check.pl: signatures of 3 days ago are a warning" || fail "check.pl clamd, by the age of its signatures: $got"
+    echo "ClamAV-VDB:26 Dec 2026 09-47 +0000:27800:1:90:x:y:z:1" >"$work/clamdb/daily.cvd"
+    ck clamd "$work/maiad1.conf" | grep -q '^do freshclam brings new ones' \
+        && echo "ClamAV-VDB:29 Dec 2026 09-47 +0000:27803:1:90:x:y:z:1" >"$work/clamdb/daily.cld" \
+        && ck clamd "$work/maiad1.conf" | grep -q '^do newer ones (27803) are on this host already: clamd reads them by itself' \
+        && ok "check.pl: whether freshclam has fetched newer ones, which clamd has not read yet" || { fail "check.pl clamd, with files in ClamAV's folder:"; ck clamd "$work/maiad1.conf"; }
+    unset MAIA_CHECK_CLAMDB
     if perl -MHTTP::Tiny -e 1 2>/dev/null; then
         w=http://127.0.0.1:$(port web)
         ck web "http://127.0.0.1:$closed/maia/login.php" "$w/maia/login.php" >"$work/out"

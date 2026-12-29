@@ -32,6 +32,7 @@ on:
       - 'tests/front-end.sh'
       - 'tests/no-nightly.sh'
       - 'tests/roles.sh'
+      - 'tests/services.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
       - 'tests/check-and-test.sh'
@@ -89,6 +90,7 @@ jobs:
             sh tests/no-nightly.sh || exit 1
             sh tests/front-end.sh || exit 1
             sh tests/roles.sh || exit 1
+            sh tests/services.sh || exit 1
             sh tests/openbsd/install-and-test.sh
 
   upgrade:
