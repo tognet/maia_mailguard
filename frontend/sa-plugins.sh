@@ -27,8 +27,9 @@ sa_plugin_off() {
 # sa_plugin_on PLUGIN FILE NAME: it is put on
 sa_plugin_on() {
   _pre=$(sa_confdir)/$2
-  if NOTE=$sa_plugin_note LINE="loadplugin Mail::SpamAssassin::Plugin::$1" \
-      perl -pi -e 's/^# \Q$ENV{LINE}\E$/$ENV{NOTE}\n$ENV{LINE}/' "$_pre" && ! sa_plugin_off "$1" "$2"; then
+  _new=$(awk -v note="$sa_plugin_note" -v line="loadplugin Mail::SpamAssassin::Plugin::$1" \
+      '$0 == "# " line { print note; print line; next } { print }' "$_pre")
+  if [ -n "$_new" ] && printf '%s\n' "$_new" >"$_pre" && ! sa_plugin_off "$1" "$2"; then
     ok "SpamAssassin's $3 plugin is on, in $_pre"
   else
     warn "SpamAssassin's $3 plugin could not be put on in $_pre"
