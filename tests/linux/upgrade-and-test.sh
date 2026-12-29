@@ -237,6 +237,9 @@ fi
 [ ! -e "/var/www/html/maia/domainsettings.php" ] && [ ! -e "/var/www/html/maia/xdomainsettings.php" ] && [ -f "$backup/moved/var/www/html/maia/xdomainsettings.php" ] \
     && ok "so is the old domain settings page, which took any domain administrator's changes for any address" \
     || fail "domainsettings.php or xdomainsettings.php is not moved to the backup folder"
+[ ! -e "/var/www/html/maia/admin/phpinfo.php" ] && [ -f "$backup/moved/var/www/html/maia/admin/phpinfo.php" ] \
+    && ok "and admin/phpinfo.php, which showed the server's PHP to anyone" \
+    || fail "admin/phpinfo.php is not moved to the backup folder"
 [ ! -e "/var/www/html/maia/themes/desert_sand/$old_tpl" ] && [ -f "$backup/moved/var/www/html/maia/themes/desert_sand/$old_tpl" ] \
     && ok "so is desert_sand's $old_tpl, which was as Maia shipped it" \
     || fail "desert_sand's $old_tpl is not moved to the backup folder"

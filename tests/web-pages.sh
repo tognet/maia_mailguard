@@ -6,7 +6,11 @@
 #     the page. Whoever writes a message, or chooses a login name, must not be
 #     able to put a script into another's browser;
 #   - a domain administrator changes the accounts and the addresses of the
-#     domains that are his, and no others, whatever is sent to the pages.
+#     domains that are his, and no others, whatever is sent to the pages, and
+#     sees no others' statistics;
+#   - an administrator who may not read a user's mail does not delete it either;
+#   - a protection level leaves alone the checks that are not left to users;
+#   - a link leads to Maia's own pages, and a form chooses a theme that there is.
 #
 # It makes databases that begin with maiatest, and drops them again. Run as
 # root, from the top of the source tree, on a machine whose database servers may
@@ -220,6 +224,89 @@ x
     post xadminusers.php -d "email[]=59" -d user=54 -d button_link=1 >"$work/shown"
     is "54 0" "$(db_get "SELECT maia_user_id FROM users WHERE id = 59") $(db_get "SELECT COUNT(*) FROM maia_users WHERE id = 59")" "one is linked to another account of his domain"
     grep -q "Linked gina@a.example to user cleo\." "$work/shown" && ok "$db_kind: and the page says so" || fail "$db_kind: linking: $(cat "$work/shown")"
+
+    # the statistics
+    stats_of() { page "stats.php?id=$1" | sed -n 's/.*\(Statistics for User: [^<]*\|Statistics for All Users\)<.*/\1/p' | head -n 1; }
+    is "Statistics for User: cleo" "$(stats_of 54)" "he sees the statistics of an account of his domain"
+    is "Statistics for User: @a.example" "$(stats_of 42)" "and those of the domain's default account"
+    is "Statistics for User: adm" "$(stats_of 53)" "but not of another domain's: the page has his own"
+    is "Statistics for User: adm" "$(stats_of 33)" "nor of the superadministrator's"
+    is "Statistics for All Users" "$(stats_of 0)" "everyone's together are for everyone"
+    db_do "DELETE FROM maia_stats WHERE user_id IN (51, 53, 54);
+           INSERT INTO maia_stats (user_id, total_ham_items) VALUES (51, 1);
+           INSERT INTO maia_stats (user_id, total_spam_items) VALUES (53, 1), (54, 1)"
+    if php -r 'exit(function_exists("imagecreatetruecolor") ? 0 : 1);'; then
+        for id in 51 53 54; do page "chart_stats.php?id=$id" >"$work/chart$id"; done
+        [ "$(head -c 4 "$work/chart51" | tr -d '\211')" = PNG ] && cmp -s "$work/chart51" "$work/chart53" && ! cmp -s "$work/chart51" "$work/chart54" &&
+            ok "$db_kind: and so with the chart" || fail "$db_kind: the charts: $(cksum "$work"/chart5?)"
+    fi
+
+    # a user's mail, for an administrator who acts as that user. waiting: hers
+    db_do "INSERT INTO maia_mail (id, received_date, size, sender_email, envelope_to, subject, contents, score) VALUES
+               (801, '2026-12-01 00:00:00', 10, 's@x.example', 'cleo@a.example', 'one', 'Subject: one', 9),
+               (802, '2026-12-01 00:00:00', 10, 's@x.example', 'cleo@a.example', 'two', 'Subject: two', 1);
+           INSERT INTO maia_mail_recipients (mail_id, recipient_id, type, token) VALUES (801, 54, 'S', 'token-801'), (802, 54, 'H', 'token-802')"
+    waiting() { echo $(db_get "SELECT mail_id, type FROM maia_mail_recipients WHERE recipient_id = 54 ORDER BY mail_id"); }
+    page "ximpersonate.php?id=54" >/dev/null
+    for theme in 1 2; do
+        db_do "UPDATE maia_users SET theme_id = $theme"
+        case "$(page welcome.php)" in *'name="delete_all_items"'*) fail "$db_kind: theme $theme: the welcome page has the button for deleting all of her mail" ;;
+        *'cache_type=header'*) ok "$db_kind: theme $theme: where administrators may not read mail, the welcome page has no button for deleting all of it" ;;
+        *) fail "$db_kind: theme $theme: no welcome page" ;; esac
+    done
+    post welcome.php -d maxitemid=999 -d delete_all_items=1 >/dev/null
+    is "801|S 802|H" "$(waiting)" "and what is sent all the same deletes nothing"
+    post "confirm.php?id=51&euid=54&ts=2027-01-01&token=x&report_spam=1&report_ham=1" >/dev/null
+    is "801|S 802|H" "$(waiting)" "nor does the page for a digest's link confirm any of it"
+    is "stats.php" "$(curl -s -o /dev/null -w '%{redirect_url}' -b "$work/jar" "http://127.0.0.1:$port/rescue.php?id=51&euid=54&token=token-801&type=spam" | sed 's/.*[0-9]\///; s/?.*//')" "or show one"
+    db_do "UPDATE maia_config SET enable_privacy_invasion = 'Y'"
+    case "$(page welcome.php)" in *'name="delete_all_items"'*) ok "$db_kind: where they may, the button is there" ;; *) fail "$db_kind: administrators may read mail, and the button is not there" ;; esac
+    post welcome.php -d maxitemid=999 -d delete_all_items=1 >/dev/null
+    is "" "$(waiting)" "and deletes it"
+    db_do "UPDATE maia_config SET enable_privacy_invasion = 'N'"
+
+    # the protection levels. level NAME [THEME]: chooses it on the welcome
+    # page; the settings then, of both of her addresses, and the level that
+    # the page has
+    db_do "INSERT INTO policy (id, policy_name) VALUES (954, 'one'); INSERT INTO policy (id, policy_name) VALUES (955, 'two');
+           UPDATE users SET policy_id = id + 900 WHERE id IN (54, 55)"
+    login username cleo one >/dev/null
+    level() {
+        post welcome.php -d protection_level="$1" -d change_protection=1 >"$work/shown"
+        echo $(for _id in 954 955; do
+            db_get "SELECT virus_lover, bypass_virus_checks, discard_viruses, spam_lover, bypass_spam_checks, discard_spam, spam_modifies_subj, spam_tag2_level + 0,
+                           banned_files_lover, bypass_banned_checks, discard_banned_files, bad_header_lover, bypass_header_checks, discard_bad_headers
+                    FROM policy WHERE id = $_id" | awk -F'|' '{ print $1 $2 $3, $4 $5 $6 $7, $8 + 0, $9 $10 $11, $12 $13 $14 }'
+        done | uniq) "$(perl -0777 -ne 'print $1 || $2 if /<option value="(\w+)" selected|value="(\w+)" checked/' "$work/shown")"
+    }
+    is "YYN YYNN 999 YYN YYN off" "$(level off)" "the four checks are left to users: the level \"off\" turns all of them off"
+    is "NNN NNNN 5 NNN NNN high" "$(level high)" "\"high\" turns them on"
+    is "NNN NNNN 5 NNN NNN high" "$(level x)" "a level that there is not changes nothing"
+    db_do "UPDATE maia_config SET user_virus_scanning = 'N'"
+    is "NNN YYNN 999 YYN YYN low" "$(level off)" "virus scanning is not: \"off\" leaves it as it is, which is what \"low\" is"
+    is "NNN NNNN 7 YYN YYN medium" "$(level medium)" "and so with \"medium\""
+    db_do "UPDATE maia_config SET user_virus_scanning = 'Y', user_spam_filtering = 'N'"
+    is "YYN NNNN 7 YYN YYN off" "$(level off)" "with spam filtering, the scores stay too"
+    db_do "UPDATE maia_config SET user_virus_scanning = 'N', user_banned_files_checking = 'N', user_bad_header_checking = 'N'"
+    is "YYN NNNN 7 YYN YYN " "$(level high)" "none of the four is: no level changes anything"
+    for theme in 1 2; do
+        db_do "UPDATE maia_users SET theme_id = $theme"
+        case "$(page welcome.php)" in *'protection_level'* | *'change_protection'*) fail "$db_kind: theme $theme: the welcome page has levels to choose from all the same" ;;
+        *'cache_type=header'*) ok "$db_kind: theme $theme: and the welcome page has none to choose from" ;;
+        *) fail "$db_kind: theme $theme: no welcome page" ;; esac
+    done
+    db_do "UPDATE maia_config SET user_virus_scanning = 'Y', user_spam_filtering = 'Y', user_banned_files_checking = 'Y', user_bad_header_checking = 'Y'"
+
+    # where a link leads to, after the login; and themes
+    leads() { curl -s -o /dev/null -w '%{redirect_url}' -b "$work/jar" "http://127.0.0.1:$port/index.php?action=$1" | sed "s|^http://127.0.0.1:$port/||"; }
+    is "welcome.php" "$(leads https://evil.example/x)" "a link leads to no other site"
+    is "welcome.php" "$(leads //evil.example/view.php)" "however it is written"
+    is "view.php?mail_id=5&cache_type=ham" "$(leads "view.php&mail_id=5&cache_type=ham")" "but to the page that a digest's link is for"
+    db_do "UPDATE maia_users SET theme_id = 2 WHERE id = 54"
+    for id in 99 x ''; do post xsettings.php -d theme_id="$id" -d update_misc=1 >/dev/null; done
+    is 2 "$(db_get "SELECT theme_id FROM maia_users WHERE id = 54")" "a theme that there is not is not taken"
+    post xsettings.php -d theme_id=1 -d update_misc=1 >/dev/null
+    is 1 "$(db_get "SELECT theme_id FROM maia_users WHERE id = 54")" "one that there is, is"
 
     login username boss one >/dev/null
     is "33 51 53 54 55 56 57 59" "$(offered 'delete_email[]' | tr ' ' '\n' | sort -n | tr '\n' ' ' | sed 's/ $//')" "the superadministrator is offered every address"
