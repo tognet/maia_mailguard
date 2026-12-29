@@ -4,14 +4,13 @@ Maia Mailguard on Debian
 How Maia is installed on Debian, and what is particular to it. Ubuntu has
 its own notes, docs/README-ubuntu.txt.
 
-  Releases     Debian 12 and 13. Debian 11 has an installer too, for the
-               last time: its long-term support ended in August 2026, and
-               its mirrors no longer serve all of its packages. The
-               installer says so, and asks whether to go on. It will be
-               removed after Maia Mailguard 1.0.6. On an earlier Debian,
-               ./install says that it is too old, and stops.
-  Installers   installers/debian-12.sh, debian-13.sh (and debian-11.sh).
-               ./install runs the one for the release.
+  Releases     Debian 12 and 13. Debian 11's long-term support ended in
+               August 2026, and its mirrors no longer serve all of its
+               packages: there and on an earlier Debian, ./install says that
+               it is too old, and stops. To bring a Maia Mailguard on such a
+               host up to date, upgrade Debian first, and then run ./install.
+  Installers   installers/debian-12.sh, debian-13.sh. ./install runs the one
+               for the release.
   Unattended   docs/linux-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt
 
@@ -85,8 +84,7 @@ Everything comes from Debian's own packages with apt, except:
 
 - From CPAN, with cpanm (in /usr/local/share/perl): Digest::SHA1,
   IP::Country::Fast, LWP, Net::LDAP::LDIF, Crypt::Blowfish, and on Debian 13
-  Crypt::CBC. make, gcc and patch are installed for building them. On
-  Debian 11, Mail::DMARC 1.20260306 too, for SpamAssassin's DMARC checks.
+  Crypt::CBC. make, gcc and patch are installed for building them.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
   /usr/share/maia/vendor: Mail_mimeDecode (Maia's own copy, fixed for PHP
@@ -111,8 +109,8 @@ already. To take it away:
    apt-get update
 
 mcrypt, which the web interface needs only to show mail that maiad stored
-encrypted, is the php-mcrypt package on Debian 12, php8.4-mcrypt on Debian
-13, and phpseclib's mcrypt_compat in /usr/share/php on Debian 11.
+encrypted, is the php-mcrypt package on Debian 12, and php8.4-mcrypt on
+Debian 13.
 
 The installer removes Exim (apt-get remove --purge exim4 and its
 packages), as Postfix takes its place. It adds en_US.UTF-8 to

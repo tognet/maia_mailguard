@@ -779,15 +779,13 @@ PL
 fi
 
 # 14b. The release this host runs (frontend/releases.sh): which are too old,
-#      which is about to lose its installer, and which are neither, among
-#      them every one that has an installer; what ./install says on one that
-#      is too old; and what an installer does there and on one that is about
-#      to lose its own (release_check, installer-lib.sh). MAIA_OS_RELEASE
-#      names the system.
+#      and which are not, among them every one that has an installer; what
+#      ./install says on one that is too old; and what an installer does there
+#      (release_check, installer-lib.sh). MAIA_OS_RELEASE names the system.
 cd "$tree" || exit 2
 system() { printf 'ID=%s\nVERSION_ID="%s"\nPRETTY_NAME="%s"\n' "$1" "$2" "${3:-$1 $2}" >"$work/os-release"; }
 wrong=
-for want in past:debian:8 past:debian:9 past:debian:10 leaving:debian:11 :debian:12 :debian:13 :debian:14 :debian: \
+for want in past:debian:8 past:debian:9 past:debian:10 past:debian:11 :debian:12 :debian:13 :debian:14 :debian: \
     past:ubuntu:16.04 past:ubuntu:18.04 past:ubuntu:20.04 past:ubuntu:20.10 :ubuntu:22.04 past:ubuntu:23.10 \
     :ubuntu:24.04 past:ubuntu:24.10 past:ubuntu:25.10 :ubuntu:26.04 :ubuntu:26.10 \
     past:centos:6 past:centos:7 past:centos:8 :centos:9 :centos:10 past:rhel:7.9 old:rhel:8.10 :rhel:9.6 :rhel:10.1 \
@@ -800,7 +798,7 @@ for want in past:debian:8 past:debian:9 past:debian:10 leaving:debian:11 :debian
     got=$(MAIA_OS_RELEASE=$work/os-release sh -c '. ./frontend/releases.sh; release_here; echo "$rel_state"')
     [ "$got" = "${want%%:*}" ] || wrong="$wrong $_rest(${got:-none})"
 done
-[ -z "$wrong" ] && ok "the releases that are too old, and the one about to lose its installer, are told from the others" \
+[ -z "$wrong" ] && ok "the releases that are too old are told from the others" \
     || fail "releases taken for what they are not:$wrong"
 wrong=
 for f in installers/*-[0-9]*.sh; do
@@ -810,15 +808,12 @@ for f in installers/*-[0-9]*.sh; do
     system "${_n%-*}" "$_v"
     MAIA_OS_RELEASE=$work/os-release sh ./install -n >"$work/out" 2>&1
     [ "$?" = 0 ] && grep -q "^  sh $f\$" "$work/out" || wrong="$wrong $_n"
-    case "$_n" in
-    debian-11) grep -q 'will be removed after' "$work/out" || wrong="$wrong $_n" ;;
-    *) grep -q -e 'support' -e 'too old' "$work/out" && wrong="$wrong $_n" ;;
-    esac
+    grep -q -e 'support' -e 'too old' "$work/out" && wrong="$wrong $_n"
 done
-[ -z "$wrong" ] && ok "every release with an installer gets it, and Debian 11's says that it is about to go" \
+[ -z "$wrong" ] && ok "every release with an installer gets it, and none of them is called too old" \
     || fail "./install -n is wrong for:$wrong"
 wrong=
-for want in "debian=10=Debian GNU/Linux 10 (buster)=Debian 12 or 13" "centos=7=CentOS Linux 7 (Core)=Rocky Linux" \
+for want in "debian=11=Debian GNU/Linux 11 (bullseye)=Debian 12 or 13" "centos=7=CentOS Linux 7 (Core)=Rocky Linux" \
     "ubuntu=20.04=Ubuntu 20.04.6 LTS=Ubuntu 24.04" "rocky=8.10=Rocky Linux 8.10=Rocky Linux 9 or 10" \
     "freebsd=13.5=FreeBSD 13.5-RELEASE=FreeBSD 14 or 15"; do
     _id=${want%%=*}; _r=${want#*=}; _v=${_r%%=*}; _r=${_r#*=}
@@ -854,20 +849,10 @@ else
     [ "$status" = 1 ] && grep -q 'Fedora Linux 43 is too old' "$work/out" && ! grep -q 'it goes on' "$work/out" \
         && ok "an installer for every release stops on one that is too old, before it asks anything" \
         || { fail "an installer on Fedora 43 (status $status):"; cat "$work/out"; }
-    system debian 11 "Debian GNU/Linux 11 (bullseye)"
-    starts '\n' 0
-    [ "$status" = 1 ] && grep -q 'will be removed' "$work/out" && grep -q 'all the same?' "$work/out" \
-        && grep -q 'nothing was installed, and nothing changed' "$work/out" && ! grep -q 'it goes on' "$work/out" \
-        && ok "on Debian 11 the installer says that it is about to go, and Enter leaves it" \
-        || { fail "an installer on Debian 11, answered with Enter (status $status):"; cat "$work/out"; }
-    starts 'y\n' 0
-    [ "$status" = 0 ] && grep -q 'it goes on' "$work/out" && ok "answered with yes, it goes on" \
-        || { fail "an installer on Debian 11, answered with yes (status $status):"; cat "$work/out"; }
     starts '' 1
-    [ "$status" = 0 ] && grep -q 'it goes on' "$work/out" && grep -q '^warning: Debian GNU/Linux 11' "$work/out" \
-        && ok "unattended, it warns and goes on" \
-        || { fail "an unattended installer on Debian 11 (status $status):"; cat "$work/out"; }
-    system fedora 43 "Fedora Linux 43"
+    [ "$status" = 1 ] && grep -q 'Fedora Linux 43 is too old' "$work/out" && ! grep -q 'it goes on' "$work/out" \
+        && ok "and unattended, too" \
+        || { fail "an unattended installer on Fedora 43 (status $status):"; cat "$work/out"; }
     env MAIA_OS_RELEASE="$work/os-release" MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_RESCUE=1 MAIA_INSTALL_UNATTENDED=1 \
         sh -c ". ./$os/scripts/installer-lib.sh; upgrade_if_installed; echo 'it goes on'" >"$work/out" 2>&1
     [ "$?" = 1 ] && grep -q 'is too old' "$work/out" && ! grep -q -i -e 'it goes on' -e 'moved' "$work/out" \
@@ -880,7 +865,7 @@ else
 fi
 # (a host that has Maia Mailguard: the upgrade is not refused, and is warned of)
 wrong=
-for want in "fedora 43" "debian 11"; do
+for want in "fedora 43" "openbsd 7.8"; do
     system ${want% *} ${want#* }
     for un in 0 1; do
         env MAIA_OS_RELEASE="$work/os-release" MAIA_INSTALL_PLAIN=1 MAIA_INSTALL_UNATTENDED=$un \

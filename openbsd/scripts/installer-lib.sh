@@ -2358,18 +2358,14 @@ menus_offer() {
 # release_check WHEN: this host's release (frontend/releases.sh). One whose
 # support has ended is too old for a new install, and for --rescue, which is
 # one: the installer stops, before anything is changed. The Maia Mailguard
-# that is on such a host already can be upgraded still, with a warning. One
-# whose installer is about to be removed is warned of, and a new install
-# there asks whether to go on (frontend/release-note.sh); unattended, it goes
-# on. WHEN is start (nothing is asked yet: only a stop is said), install or
+# that is on such a host already can be upgraded still, with a warning
+# (frontend/release-note.sh). WHEN is start (nothing is asked yet), install or
 # upgrade.
 release_check() {
   . ./frontend/releases.sh
   release_here
   [ -n "$rel_state" ] || return 0
-  case "$rel_state:$1" in
-  past:upgrade | old:upgrade) ;;
-  past:* | old:*)
+  if [ "$1" != upgrade ]; then
     if [ "$1" = start ] && [ "$_rescue" != 1 ] && sh ./upgrade/maia-upgrade.sh --installed; then
       return 0
     fi
@@ -2378,15 +2374,13 @@ release_check() {
     echo
     fail "nothing was installed, and nothing changed"
     exit 1
-    ;;
-  *:start) return 0 ;;
-  esac
+  fi
   if [ "$UNATTENDED" = 1 ]; then
     echo
-    release_say "$1" >&2
+    release_say upgrade >&2
     warn "$rel_name has reached the end of its support${rel_ended:+ ($rel_ended)}"
   else
-    sh ./frontend/release-note.sh "$1" || exit 1
+    sh ./frontend/release-note.sh || exit 1
   fi
 }
 
