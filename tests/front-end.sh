@@ -1032,6 +1032,55 @@ INSTALLER
     fi
 fi
 
+# 15a. Composer and what it installs come from GitHub, which has moments when it
+#      answers with an error: tried again (composer_fetch and composer_run, in
+#      installer-lib.sh), with a download, a PHP and a clock of the test's
+cat >"$work/again.sh" <<AGAIN
+. ./$os/scripts/installer-lib.sh
+tries=0 clock=0
+date() { [ "\$1" = +%s ] && echo "\$clock" || command date "\$@"; }
+sleep() { echo "slept \$1"; clock=\$((clock + \$1)); }
+step_wait() { wait "\$2"; }
+# fails GOOD SECONDS: whether this try fails, before the try number GOOD; each
+# takes that many seconds
+fails() { tries=\$((tries + 1)); clock=\$((clock + \$2)); [ "\$tries" -lt "\$1" ]; }
+fetch_url() { fails "\$good" "\$takes" && return 22; echo composer >"\$2"; }
+mkdir -p "$work/again/project"
+for case in "1 1" "3 1" "9 1" "9 100"; do
+    good=\${case% *} takes=\${case#* } tries=0
+    echo "== \$case"
+    composer_fetch "$work/again/composer.phar"
+    echo "status \$? after \$tries"
+done
+for good in 1 2 9; do
+    : >"$work/again/tries"
+    echo "== run \$good"
+    good=\$good composer_run "$work/again/php" "$work/again"
+    echo "status \$? after \$(grep -c . "$work/again/tries")"
+done
+AGAIN
+mkdir -p "$work/again"
+cat >"$work/again/php" <<PHP
+#!/bin/sh
+echo "\$*" >>"$work/again/tries"
+[ "\$(grep -c . "$work/again/tries")" -ge "\$good" ] || { echo "fatal: unable to access: 502"; exit 1; }
+PHP
+chmod 755 "$work/again/php"
+sh "$work/again.sh" >"$work/out" 2>&1
+again=$(grep -v 'trying again' "$work/out" | tr '\n' ' ')
+case "$again" in
+"== 1 1 status 0 after 1 == 3 1 slept 5 slept 15 status 0 after 3 == 9 1 slept 5 slept 15 slept 30 status 1 after 4 == 9 100 status 1 after 1 "*)
+    ok "Composer's download: tried again after 5, 15 and 30 seconds, and not where the try itself took long" ;;
+*) fail "Composer's download, tried again:"; cat "$work/out" ;;
+esac
+case "$again" in
+*"== run 1 status 0 after 1 == run 2 slept 15 status 0 after 2 == run 9 slept 15 status 1 after 2 ")
+    ok "and the modules that it installs: once more after 15 seconds" ;;
+*) fail "the modules that Composer installs, tried again:"; cat "$work/out" ;;
+esac
+grep -q '^github.com did not hand over Composer: trying again in 5 seconds$' "$work/out" && ! grep -q -i 'warning\|error' "$work/out" \
+    && ok "each is said, and is no warning when it works then" || { fail "what is said of it:"; cat "$work/out"; }
+
 # 16. A list to tick (ui_checklist, through frontend/choose.sh, which
 #     --rescue asks with): as plain text a yes or no for each line, Enter
 #     for how the line comes, and a line under another goes with it when
