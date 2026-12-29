@@ -24,10 +24,12 @@ on:
       - 'linux/cfg_tpl/maia.conf.tmpl'
       - 'linux/maia_scripts/maiadbtool.pl'
       - 'linux/maia_scripts/process-quarantine.pl'
+      - 'linux/maiad'
       - 'upgrade/account-names.sh'
       - 'tests/databases.sh'
       - 'tests/account-names.sh'
       - 'tests/learning.sh'
+      - 'tests/scan-timeout.pl'
       - 'tests/names-upgrade.sh'
       - 'tests/login-names.sh'
       - 'tests/web-server.sh'
@@ -73,3 +75,8 @@ jobs:
         run: sudo -E sh tests/names-upgrade.sh
       - name: What is learned from the quarantine, and as what
         run: sudo -E sh tests/learning.sh
+      # with Ubuntu's SpamAssassin: the installers' tests have Maia's own
+      - name: How long maiad lets SpamAssassin take
+        run: |
+          sudo apt-get install -y -q --no-install-recommends spamassassin >/dev/null
+          perl tests/scan-timeout.pl linux/maiad
