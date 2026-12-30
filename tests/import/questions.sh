@@ -74,9 +74,10 @@ note "one new host for an old site of two"
 # (first host; everything but the database; the maintenance jobs are its own;
 # the server, its kind, port, database and account as they were; the names; the
 # mail domain and where it goes)
-answers '1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
+answers '1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" = 0 ] && has 'PARTS=mx scan web cron' && has 'IMPORT=.*maia-import' && has 'DBSERVER=10.9.8.7' && has 'DBTYPE=mysql' \
-    && has 'MAILDOMAIN=example.net' && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.net' && has 'FQDN=mx.example.org'; then
+    && has 'MAILDOMAIN=example.net' && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.net' && has 'FQDN=mx.example.org' \
+    && has 'IMPORT_DOMAINS=yes' && shown "- example.com: to smtp:[10.0.0.20]:2525"; then
     ok "the old hosts' answers are proposed, and Enter takes them"
 else fail "one new host for two old ones: (status $status)"; tell; fi
 if shown "mx2.example.net: scanner, mail server" && shown "web1.example.com: web interface, maintenance jobs (Debian GNU/Linux 11" \
@@ -101,18 +102,18 @@ if grep 'blocklists that were asked.*zen.spamhaus.org' "$MAIA_IMPORT_HOME/text" 
 else fail "the list of Postfix's settings:"; cat "$MAIA_IMPORT_HOME/text"; fi
 
 note "other ways"
-answers '1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\nno\n' "MAIA_INSTALL_IMPORT=$work/site"
+answers '1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\n\nno\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" != 0 ] && [ ! -e "$MAIA_IMPORT_HOME" ] && [ ! -e installer.tmpl ] && [ -z "$(ls -A tmp)" ]; then
     ok "no at the summary: nothing is kept of it"
 else fail "no at the summary (status $status):"; ls -A tmp home; fi
 # the choice in the menu, a folder that is not there, one without exports, and
 # then the right one
 mkdir -p none
-answers "3\n$work/nowhere\n$work/none\n$work/site\n1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\nyes\n"
+answers "3\n$work/nowhere\n$work/none\n$work/site\n1\n2\n\n\n\n\n\nmx.example.org\n\n\n\n\n\nyes\n"
 if [ "$status" = 0 ] && has 'IMPORT=.*maia-import' && has 'NEXTHOP=mail.example.net' && shown "There is no $work/nowhere" && shown "There is no file of maia-export's in $work/none"; then
     ok "it can be chosen in the menu too, and a folder without exports is asked for again"
 else fail "chosen in the menu (status $status):"; tell; fi
-answers '\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/one"
+answers '\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/one"
 if [ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && has DB_INSTALL && has 'DBNAME=maia' && has 'MAILDOMAIN=example.org' && has 'NEXTHOP=10.0.0.9'; then
     ok "one old host with everything: everything on the new one, too"
 else fail "one host with everything (status $status):"; tell; fi
@@ -123,7 +124,7 @@ if [ "$status" = 0 ] && has 'PARTS=web' && has 'DBSERVER=newdb.example.org' && h
 else fail "joining with the old settings (status $status):"; tell; fi
 
 note "old hosts that differ, and one of several filters"
-answers '1\n1\n3\n\nsql1.example.net\n\n\n\n\nmx1.example.org\nweb.example.org\n\n\nmail.example.org\nyes\n' "MAIA_INSTALL_IMPORT=$work/pool"
+answers '1\n1\n3\n\nsql1.example.net\n\n\n\n\nmx1.example.org\nweb.example.org\n\n\nmail.example.org\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/pool"
 if [ "$status" = 0 ] && shown "Which old host counts?" && role filter mx1.example.net && role postfix mx1.example.net && role spamassassin mx2.example.net \
     && has 'PARTS=mx scan' && has 'DBSERVER=sql1.example.net' && has 'DBTYPE=pgsql' && has 'MAILDOMAIN=example.net'; then
     ok "two mail servers that are set up differently: it asks which one counts"
@@ -136,7 +137,7 @@ note "an export with a dump of the database"
 mkdir dumped
 ( cd old && rm -rf with && mkdir with && cd with && gzip -dc "$work/one/"maia-export-*.tar.gz | tar xf - && echo "-- a dump" | gzip >maia-export-mail.example.org/database.sql.gz \
     && tar cf - maia-export-mail.example.org | gzip >"$work/dumped/maia-export-mail.example.org-20270101.tar.gz" )
-answers '\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/dumped"
+answers '\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/dumped"
 if [ "$status" = 0 ] && [ "$(cat "$MAIA_IMPORT_HOME/mail.example.org/archive")" = "$work/dumped/maia-export-mail.example.org-20270101.tar.gz" ] \
     && [ ! -e "$MAIA_IMPORT_HOME/mail.example.org/database.sql.gz" ] && [ -f "$MAIA_IMPORT_HOME/mail.example.org/maia.conf" ]; then
     ok "the dump stays where it is until it is needed, and its file is remembered"
@@ -169,10 +170,12 @@ note "an unattended install"
 unattended() {
     rm -rf "$MAIA_IMPORT_HOME"
     printf 'HOST=mx\nFQDN=mx.example.org\nDOMAIN=example.org\nDBSERVER=db\nDBUSER=maia\nDBNAME=maia\nMAIAPASS=pw\nWEBSRV=mx.example.org\nPARTS=mx scan\n%b' "$1" >installer.tmpl
-    env MAIA_INSTALL_UNATTENDED=1 "${2:-X=}" bash "./$os/scripts/get-info.sh" >out 2>&1 </dev/null
+    env MAIA_INSTALL_UNATTENDED=1 "${2:-X=}" "$shell" "./$os/scripts/get-info.sh" >out 2>&1 </dev/null
     status=$?
 }
-if command -v bash >/dev/null 2>&1; then
+# (on Linux it is a script of bash)
+if [ "$os" = linux ]; then shell=bash; else shell=sh; fi
+if command -v "$shell" >/dev/null 2>&1; then
     unattended "IMPORT=$work/site\n"
     if [ "$status" = 0 ] && role filter mx2.example.net && role web web1.example.com; then ok "IMPORT in installer.tmpl"; else fail "IMPORT in installer.tmpl (status $status):"; cat out; fi
     unattended "" "MAIA_INSTALL_IMPORT=$work/site"
