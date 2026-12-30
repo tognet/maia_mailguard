@@ -1,0 +1,285 @@
+# frontend/options.sh: the options of ./install and of each installer in
+# installers/, read in one place. ./install reads this file itself; an
+# installer reads it through installer_options (installer-lib.sh), from the
+# top of the source tree:
+#
+#   . ./frontend/options.sh
+#   options_read "$@" || exit 2
+#
+# An option that is a setting does what its environment variable does, and
+# is exported, so that every script the installer runs has it:
+#
+#   --text          MAIA_INSTALL_PLAIN=1
+#   --menus=NAME    MAIA_INSTALL_MENUS=NAME
+#   --no-color      NO_COLOR=1
+#   --unattended    MAIA_INSTALL_UNATTENDED=1
+#   --verbose       MAIA_INSTALL_VERBOSE=1
+#   --rescue        MAIA_INSTALL_RESCUE=1
+#   --parts=LIST    MAIA_CHECK_PARTS=LIST (for --check)
+#   --url=ADDRESS   MAIA_CHECK_URL=ADDRESS (for --check)
+#   --mail=ADDRESS  MAIA_CHECK_MAIL=ADDRESS (for --check)
+#   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
+#                   space between), on a host that has no Maia yet
+#
+# An option that is something to do instead of installing is in opt_do:
+# help, which (-n), show-roles, check, cron or sa-channels; else opt_do is
+# install.
+# (sa-channels, on a host that has no Maia: options_do makes it install, with
+# the channels as a setting.)
+
+# options_usage: the one line for an option that cannot be used
+options_usage() {
+    echo "usage: ./install [options]     ./install --help lists them" >&2
+}
+
+# options_help: what ./install --help shows
+options_help() {
+    cat <<'HELP'
+usage: ./install [options]
+
+Installs Maia Mailguard on this host, or upgrades the one that is here.
+It asks its questions first, and changes nothing before its summary is
+answered with yes.
+
+  -h, --help      this help
+  -n              only say which installer in installers/ this system
+                  gets
+  --text          ask as plain text, without menus
+  --menus=NAME    draw the menus with NAME: whiptail, dialog, bsddialog,
+                  or cui (the Perl module Curses::UI)
+  --no-color      no colour in what the installer shows
+  --verbose       show all that the long steps say, as it comes, in place
+                  of their line of progress (it is in install.log either
+                  way)
+  --unattended    ask nothing: the answers are in installer.tmpl
+                  (docs/linux-unattended-install.txt, and
+                  docs/freebsd-unattended-install.txt)
+  --show-roles    show the roles found on this host, and change nothing:
+                  mail server, scanner, web interface, database,
+                  maintenance jobs
+  --check         look over the Maia Mailguard on this host, say what
+                  is wrong and what helps, and change nothing (below)
+  --cron          set Maia's maintenance jobs up on this host, and do
+                  no more (below)
+  --rescue        rescue mode, for a host whose Maia Mailguard is past
+                  upgrading: files and config are moved aside, and Maia
+                  is installed as if new (below)
+  --sa-add-channel=NAME     more rules for SpamAssassin, KAM's for one:
+  --sa-remove-channel=NAME  kam (below)
+
+--check looks at Maia's files, configuration, database, jobs and daemons on
+this host, at SpamAssassin, the virus scanner, the web interface and what
+they need. The report has a line for each: ok, a warning, or a problem,
+with what helps. Its exit status is 0 when all is well, 1 with a warning, 2
+with a problem, and 3 when nothing could be checked.
+
+  --parts=scan,web,cron,mx  what this host is to do, where that is not what
+                  was found: a maiad that is off counts as not in use
+  --url=ADDRESS   the web interface's address, where that is not
+                  http://localhost/maia/
+
+  --mail=ADDRESS  send three messages to an address that this host filters
+                  mail for, and say what became of each: a clean one, and the
+                  samples that spam filters and virus scanners are tried
+                  with, GTUBE and EICAR. Both are harmless, and stay in the
+                  address's quarantine
+
+See docs/check.txt.
+
+--cron puts Maia's maintenance jobs in the crontab of Maia's account, and
+sa-update in root's. It shows the jobs first, and asks. ONE host of a
+Maia Mailguard runs them, as a rule the one with the web interface: on
+two hosts, every user gets each quarantine digest and reminder twice.
+See docs/cronjob.txt.
+
+--sa-add-channel=NAME adds more rules to SpamAssassin, from a channel that
+others publish, and updates them each night:
+
+  kam             the KAM rules (kam.sa-channels.mcgrail.com)
+  /path/FILE      any other publisher's channel file, by its full path
+
+On a host that has Maia it does that and stops. On a new one, Maia is
+installed with the rules. --sa-remove-channel=NAME takes them out again.
+See docs/sa-channels.txt.
+
+--rescue, rescue mode, is for a host whose Maia Mailguard, or the mail
+setup around it, is past upgrading:
+
+  - it shows what it found, then a list to tick: Maia's folders, the
+    database server, Maia's database, Postfix, Dovecot, ClamAV,
+    SpamAssassin, the installer's cron jobs, and the web server. What is
+    here comes ticked, but for the web server, and for the databases as
+    long as they work
+  - nothing changes until the word "rescue" is typed
+  - the folders and settings that are ticked move to
+    /var/backups/maia-rescue-DATE, and are not deleted; their packages
+    are removed, and installed as on a new host, with their own settings
+    (downloaded first: if they cannot be, nothing changes)
+  - Maia's database, with its users, their settings and the quarantine,
+    is kept, and the new install uses it, unless its line is ticked (a
+    dump first, if asked for). It logs in as Maia does; an administrator's
+    login is asked for only where that and root's do not work
+  - the whole database server, if ticked, is started over empty, its data
+    moved aside: with other databases in it, only after a second word
+  - never touched: mailboxes, the mail in Postfix's queue, a database on
+    another host; ClamAV's signatures and SpamAssassin's rules are kept
+  - then the installer asks its questions, as on a new host
+
+See "Rescue mode" in docs/upgrade.txt.
+
+The installers in installers/ take the same options, but for -n.
+HELP
+}
+
+# options_read ARGS: 0 when every option could be used; 2, having said
+# which could not, otherwise
+options_read() {
+    opt_do=install opt_channels_add= opt_channels_remove=
+    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check=
+    for _o in "$@"; do
+        case "$_o" in
+        -h | --help) _help=1 ;;
+        -n) _which=1 ;;
+        --text) MAIA_INSTALL_PLAIN=1; export MAIA_INSTALL_PLAIN ;;
+        --menus=*)
+            case "${_o#--menus=}" in
+            whiptail | dialog | bsddialog | cui) ;;
+            *)
+                echo "--menus takes whiptail, dialog, bsddialog or cui: not '${_o#--menus=}'" >&2
+                options_usage
+                return 2
+                ;;
+            esac
+            MAIA_INSTALL_MENUS=${_o#--menus=}; export MAIA_INSTALL_MENUS
+            ;;
+        --no-color | --no-colour)
+            NO_COLOR=1; export NO_COLOR
+            unset MAIA_COLOR
+            ;;
+        --unattended) MAIA_INSTALL_UNATTENDED=1; export MAIA_INSTALL_UNATTENDED ;;
+        --verbose) MAIA_INSTALL_VERBOSE=1; export MAIA_INSTALL_VERBOSE ;;
+        --show-roles | --showroles) _roles=1 ;;
+        --cron) _cron=1 ;;
+        --check) _check=1 ;;
+        --parts=*)
+            for _p in $(echo "${_o#--parts=}" | tr ',' ' '); do
+                case "$_p" in
+                scan | web | cron | mx | none) ;;
+                *)
+                    echo "--parts takes scan, web, cron and mx, with a comma between, or none: not '$_p'" >&2
+                    options_usage
+                    return 2
+                    ;;
+                esac
+            done
+            MAIA_CHECK_PARTS=${_o#--parts=}; export MAIA_CHECK_PARTS
+            _for_check=--parts
+            ;;
+        --url=*)
+            case "${_o#--url=}" in
+            http://?* | https://?*) ;;
+            *)
+                echo "--url takes the web interface's address, http://... or https://...: not '${_o#--url=}'" >&2
+                options_usage
+                return 2
+                ;;
+            esac
+            MAIA_CHECK_URL=${_o#--url=}; export MAIA_CHECK_URL
+            _for_check=--url
+            ;;
+        --mail=*)
+            case "${_o#--mail=}" in
+            *[!A-Za-z0-9.@_+=-]* | *@*@* | @* | *@ | .* | -* | *@.* | *@-*) _ml=0 ;;
+            *@*.*) _ml=1 ;;
+            *) _ml=0 ;;
+            esac
+            if [ "$_ml" = 0 ]; then
+                echo "--mail takes one address, NAME@DOMAIN: not '${_o#--mail=}'" >&2
+                options_usage
+                return 2
+            fi
+            MAIA_CHECK_MAIL=${_o#--mail=}; export MAIA_CHECK_MAIL
+            _for_check=--mail
+            ;;
+        --rescue) MAIA_INSTALL_RESCUE=1; export MAIA_INSTALL_RESCUE ;;
+        --sa-add-channel=*)
+            _ch=${_o#--sa-add-channel=}
+            case "$_ch" in
+            *[[:space:]]* | '') _chf= ;;
+            */*) _chf=$_ch ;;
+            *) _chf=files/sa-channels/$_ch.conf ;;
+            esac
+            if [ -z "$_chf" ] || [ ! -f "$_chf" ]; then
+                echo "--sa-add-channel takes $(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//; s/ /, /g'), or a publisher's channel file by its full path: not '$_ch'" >&2
+                options_usage
+                return 2
+            fi
+            opt_channels_add="$opt_channels_add $_ch"
+            ;;
+        --sa-remove-channel=?*) opt_channels_remove="$opt_channels_remove ${_o#--sa-remove-channel=}" ;;
+        *)
+            echo "unknown option: $_o" >&2
+            options_usage
+            return 2
+            ;;
+        esac
+    done
+    if [ -n "$_for_check" ] && [ "$_check$_help" = 00 ]; then
+        echo "$_for_check goes with --check" >&2
+        options_usage
+        return 2
+    fi
+    # (one thing to do at a time: the one that changes least)
+    if [ "$_help" = 1 ]; then opt_do=help
+    elif [ "$_which" = 1 ]; then opt_do=which
+    elif [ "$_roles" = 1 ]; then opt_do=show-roles
+    elif [ "$_check" = 1 ]; then opt_do=check
+    elif [ "$_cron" = 1 ]; then opt_do=cron
+    elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
+    fi
+    return 0
+}
+
+# options_do: for show-roles, check, cron and sa-channels, which need no installer:
+# done, and its status is theirs. (help and which are the caller's to do.)
+# sa-channels on a host that has no Maia, or with --rescue, is an install
+# with the channels: opt_do is install then, and the caller goes on.
+options_do() {
+    case "$opt_do" in
+    show-roles)
+        if sh ./upgrade/maia-upgrade.sh --installed; then
+            echo "The roles found on this host:"
+            echo
+            sh ./upgrade/maia-upgrade.sh --show-roles
+        else
+            echo "No Maia Mailguard was found on this host: it has none of its roles."
+        fi
+        ;;
+    check)
+        if sh ./upgrade/maia-upgrade.sh --installed; then
+            sh ./upgrade/maia-upgrade.sh --check
+        else
+            echo "No Maia Mailguard was found on this host: there is nothing to check." >&2
+            return 3
+        fi
+        ;;
+    cron) sh ./upgrade/maia-upgrade.sh --cron ;;
+    sa-channels)
+        if [ "${MAIA_INSTALL_RESCUE:-0}" != 1 ] && sh ./upgrade/maia-upgrade.sh --installed; then
+            _chs=0
+            # shellcheck disable=SC2086
+            if [ -n "$opt_channels_remove" ]; then sh ./frontend/sa-channels.sh remove $opt_channels_remove || _chs=$?; fi
+            # shellcheck disable=SC2086
+            if [ -n "$opt_channels_add" ]; then sh ./frontend/sa-channels.sh add $opt_channels_add || _chs=$?; fi
+            return "$_chs"
+        fi
+        if [ -z "$opt_channels_add" ]; then
+            echo "No Maia Mailguard was found on this host: there is no channel to remove." >&2
+            return 1
+        fi
+        MAIA_SA_CHANNELS=$opt_channels_add
+        export MAIA_SA_CHANNELS
+        opt_do=install
+        ;;
+    esac
+}
