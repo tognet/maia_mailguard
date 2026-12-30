@@ -139,6 +139,15 @@ How
    IMPORT_DOMAINS  yes: the domains that the old mail servers took mail for,
                and that Maia's database does not have, are added to it, each
                with where its mail went. See import.txt.
+   IMPORT_DB   copy: what the old Maia's database holds is copied into the
+               one that the lines above name. keep: they name the old one
+               itself. later: neither, ./install --import-db copies it.
+   IMPORT_DB_FROM  dump: copied from the dump that maia-export --dump wrote,
+               and not from the old database's server.
+   UPGRADE_DB  for a database that has an older Maia's layout already: it is
+               brought up to date where it is, after a dump into
+               /var/backups. Without the line the install stops there.
+               UPGRADE_DB=nodump goes on where no dump can be made.
 
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the

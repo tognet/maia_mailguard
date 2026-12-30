@@ -50,6 +50,8 @@ On a host that has no Maia Mailguard
    Mailguard that works already, whose database is on another host; or one
    that takes over an earlier Maia Mailguard, from the files that maia-export
    wrote on its old hosts (./install --import does the same, import.txt).
+   Then it asks what becomes of the old database: copied into a new one, gone
+   on with, or left for later.
 
 2. What runs on this host.
 
