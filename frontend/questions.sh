@@ -11,9 +11,11 @@
 # maintenance jobs and notices (cron). There is one database, wherever it
 # is, and one host runs the maintenance jobs.
 #
-#   How this host begins     a new Maia Mailguard, or one more host for a
-#                            Maia Mailguard that already works (its database
-#                            is on another host)
+#   How this host begins     a new Maia Mailguard; one that takes over an
+#                            earlier one, from the files that maia-export
+#                            wrote on its hosts (frontend/import.sh); or one
+#                            more host for a Maia Mailguard that already works
+#                            (its database is on another host)
 #   What runs on this host   new: everything; everything but the database,
 #                            on a server there is already; or, for a Maia
 #                            Mailguard on several hosts, the mail server and
@@ -33,6 +35,7 @@
 
 . ./frontend/ui.sh
 . ./frontend/sa-pin.sh
+. ./frontend/import.sh
 
 # --------------------------------------------------------------------------
 # The questions
@@ -61,6 +64,40 @@ Install with these? (No asks the questions again.)" yes
     esac
 fi
 
+# The old hosts' settings, where --import named them, or an install that did
+# not finish has them. They are read before anything is asked.
+importing=0
+import_hosts=
+import_begin() {
+    importing=1
+    # Two hosts with the same part, set up differently: one counts
+    _first=${import_hosts%% *}
+    _differ=$(import_differ)
+    for _h in $_differ; do
+        case "$(hostname 2>/dev/null)" in "$_h" | "${_h%%.*}") _first=$_h ;; esac
+    done
+    if [ -n "$_differ" ]; then
+        case " $_differ " in *" $_first "*) ;; *) _first=${_differ%% *} ;; esac
+        set --
+        for _h in $_differ; do set -- "$@" "$_h" "$_h: $(import_parts_words "$(import_fact "$_h" parts)")"; done
+        _first=$(ui_menu "Which old host counts?" "Several of the old hosts have the same part of Maia, set up differently. This host takes the settings of one of them, and from the others what that one does not have. (The domains of all of them are read.)
+
+If this host replaces one of them, choose that one." "$_first" "$@") || leave
+    fi
+    import_use "$_first"
+    import_answers
+}
+if [ -z "${MAIA_INSTALL_IMPORT:-}" ] && [ "${MAIA_INSTALL_AGAIN:-0}" = 1 ] && import_wanted; then MAIA_INSTALL_IMPORT=$import_home; fi
+if [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
+    trap import_done EXIT
+    trap 'exit 130' INT TERM HUP
+    if ! import_open "$MAIA_INSTALL_IMPORT"; then
+        fail "$problem"
+        fail "nothing was changed"
+        exit 1
+    fi
+fi
+
 # (MAIA_INSTALL_NOTE: what an installer has to say before anything is
 # answered, such as what it does to SELinux)
 if [ "$mode" != menus ]; then _out="Ctrl-C"; elif ui_esc; then _out="Cancel or Esc"; else _out="Cancel"; fi
@@ -70,25 +107,88 @@ ui_note "Maia Mailguard: a few questions first" "No Maia Mailguard was found on 
 $MAIA_INSTALL_NOTE}
 
 The questions that follow settle what goes on this host; then a summary is shown. Nothing${MAIA_INSTALL_MENUS_ADDED:+ more} is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
+# (the exports that are unpacked go, however this ends)
+kept_conf=
+trap 'ui_screen_off; import_done; rm -f "${kept_conf:-}"' EXIT
+[ "$mode" = menus ] || trap 'exit 130' INT TERM HUP
 
 # How this host begins
-begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db
+if [ -n "$import_hosts" ]; then
+    import_begin
+else
+    begin=$(ui_menu "How this host begins" "Maia Mailguard has five parts: the mail server (mx) with its scanner, the web interface, the database, and the maintenance jobs (cron). They can all be on one host, or spread over several. $one_db
 
-Is this a new Maia Mailguard, or one more host for one that works already, whose database is on another host?" new \
-    new "A new Maia Mailguard" \
-    join "Join a Maia Mailguard that already works") || leave
+Is this a new Maia Mailguard? Does it take over an earlier one, with its settings? Or is it one more host for one that works already, whose database is on another host?" new \
+        new "A new Maia Mailguard" \
+        join "Join a Maia Mailguard that already works" \
+        import "Take over an earlier Maia Mailguard, from its old hosts") || leave
+    while [ "$begin" = import ]; do
+        _from=$(ui_input "The old hosts' settings" "On each old host, run maia-export, which is beside ./install here. It packs what that host's part of Maia is set up with into one file, and changes nothing there. Put the files of all of them into one folder on this host.
+
+That folder, with its whole path (left empty: back to the question before):" "") || leave
+        if [ -z "$_from" ]; then
+            begin=$(ui_menu "How this host begins" "Without the old hosts' files, this is a new Maia Mailguard, or one more host for one that works already." new \
+                new "A new Maia Mailguard" \
+                join "Join a Maia Mailguard that already works" \
+                import "Take over an earlier Maia Mailguard, from its old hosts") || leave
+            continue
+        fi
+        case "$_from" in
+        /*) ;;
+        *) _from=${MAIA_INSTALL_FROM:-$PWD}/$_from ;;
+        esac
+        if [ ! -e "$_from" ]; then problem="There is no $_from."
+        elif import_open "$_from"; then import_begin; break
+        fi
+        import_done
+        import_hosts=
+        ui_note "That cannot be used" "$problem"
+    done
+fi
+if [ "$importing" = 1 ]; then
+    _said=
+    for _h in $import_hosts; do
+        _s=$(import_fact "$_h" system)
+        _said="$_said
+- $_h: $(import_parts_words "$(import_fact "$_h" parts)")${_s:+ ($_s)}"
+    done
+    # what a host has here that it had not there, or otherwise
+    _notes=
+    case "$_said" in
+    *scanner*"mail server"* | *"mail server"*scanner*) ;;
+    *scanner* | *"mail server"*) _notes="$_notes
+
+The mail server and the scanner go together on a host here, and one of the two is not in what was exported. A mail server's own domains and routes are missing then, or a scanner's settings: run maia-export on that host too, if it still exists." ;;
+    esac
+    [ -z "$imp_pool" ] || _notes="$_notes
+
+$imp_pool. Here, each mail server has its own scanner, and hands mail to that alone. You are free to set up more again once this install is done."
+    [ -z "$imp_dbother" ] || _notes="$_notes
+
+$imp_dbother. The first one is meant below: check which one the old Maia Mailguard really used."
+    [ "$imp_delivery" != local ] || _notes="$_notes
+
+The old mail server had mailboxes. They are not in the export, and nor is Dovecot's setup: copy the mail over yourself, once this host is set up."
+    begin=$(ui_menu "What this host is to be" "These old hosts were exported:
+$_said$_notes
+
+Their settings are proposed in the questions that follow, and taken over by this install. Is this the first new host, or do others of the new Maia Mailguard work already?" new \
+        new "The first new host, or the only one" \
+        join "One more: the new database is there, on another host") || leave
+fi
 
 # What runs on this host
 db_local=0
 load_tables=0
+if [ "$importing" = 1 ] && [ -n "$imp_layout" ]; then _layout=$imp_layout; else _layout=; fi
 if [ "$begin" = new ]; then
-    layout=$(ui_menu "What runs on this host" "A new Maia Mailguard. On one host, the database can be made here too, or be on a database server you already have. On several hosts, each gets its parts from this installer, and the database is on a database server you already have. $one_db" all \
+    layout=$(ui_menu "What runs on this host" "A new Maia Mailguard. On one host, the database can be made here too, or be on a database server you already have. On several hosts, each gets its parts from this installer, and the database is on a database server you already have. $one_db" "${_layout:-all}" \
         all "Everything, on this one host" \
         own "Everything but the database: I have a database server" \
         mxscan "Mail server and scanner; the web interface is another host's" \
         web "Web interface; the mail servers are other hosts") || leave
 else
-    layout=$(ui_menu "What runs on this host" "This host joins a Maia Mailguard that works already, and uses the database the other hosts use: nothing is made or changed there. It can take mail as one more mail server with its scanner, serve the web interface, or both. $one_db" mxscan \
+    layout=$(ui_menu "What runs on this host" "This host joins a Maia Mailguard that works already, and uses the database the other hosts use: nothing is made or changed there. It can take mail as one more mail server with its scanner, serve the web interface, or both. $one_db" "$(echo "${_layout:-mxscan}" | sed 's/^all$/mxscanweb/')" \
         mxscan "Mail server and scanner: one more mail server" \
         web "Web interface" \
         mxscanweb "Mail server, scanner and web interface") || leave
@@ -147,7 +247,6 @@ if [ "$db_local" = 1 ]; then
         # (does it work still? A maia.conf with its login is in _kc)
         _kc=$(mktemp /tmp/maia-kept.XXXXXX) || break
         kept_conf=$_kc
-        trap 'ui_screen_off; rm -f "${kept_conf:-}"' EXIT
         KT=$(kept_of DBTYPE) KH=$(kept_of DBSERVER) KP=$(kept_of DBPORT) KN=$(kept_of DBNAME) KU=$(kept_of DBUSER) KW=$(kept_of MAIAPASS) \
             perl -e '
                 my $pg = $ENV{KT} eq "pgsql";
@@ -192,22 +291,33 @@ else
     else
         _dbtext="The database server the other hosts use: its name or address."
     fi
-    dbserver=$(ask_checked ok_host "The database server" "$_dbtext" "") || leave
-    dbtype=$(ui_menu "The database server's kind" "What kind of server is $dbserver?" mysql \
+    # (an earlier Maia's own, where this one goes on with it)
+    if [ "$importing" = 1 ] && [ -n "$imp_dbtype" ]; then
+        _dbtext="$_dbtext The old Maia Mailguard's is $imp_dbserver."
+    fi
+    dbserver=$(ask_checked ok_host "The database server" "$_dbtext" "$([ "$importing" = 0 ] || echo "$imp_dbserver")") || leave
+    _old=0
+    if [ "$importing" = 1 ] && [ "$dbserver" = "$imp_dbserver" ]; then _old=1; fi
+    dbtype=$(ui_menu "The database server's kind" "What kind of server is $dbserver?" "$([ "$_old" = 1 ] && echo "$imp_dbtype" || echo mysql)" \
         mysql "MariaDB or MySQL" \
         pgsql "PostgreSQL") || leave
     if [ "$dbtype" = pgsql ]; then _port=5432; else _port=3306; fi
-    dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$_port") || leave
+    dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$([ "$_old" = 1 ] && [ -n "$imp_dbport" ] && echo "$imp_dbport" || echo "$_port")") || leave
     [ "$dbport" = "$_port" ] && dbport=
 fi
 if [ "$db_local" = 1 ]; then _okn=ok_dbname _oku=ok_dbuser; else _okn=ok_word _oku=ok_word; fi
-dbname=$(ask_checked "$_okn" "The database's name" "The name of Maia's database." maia) || leave
-dbuser=$(ask_checked "$_oku" "The database account" "The account Maia uses in that database." maia) || leave
+dbname=$(ask_checked "$_okn" "The database's name" "The name of Maia's database." "$([ "${_old:-0}" = 1 ] && echo "$imp_dbname" || echo maia)") || leave
+dbuser=$(ask_checked "$_oku" "The database account" "The account Maia uses in that database." "$([ "${_old:-0}" = 1 ] && echo "$imp_dbuser" || echo maia)") || leave
 while :; do
     if [ "$db_local" = 1 ]; then
         _pwtext="A password for the account $dbuser, which the installer makes. It is shown as stars as you type."
     else
         _pwtext="The password of the account $dbuser on $dbserver. It is shown as stars as you type."
+    fi
+    # (the old hosts' settings have it)
+    if [ "${_old:-0}" = 1 ] && [ "$dbname:$dbuser" = "$imp_dbname:$imp_dbuser" ] && ok_password "$imp_dbpass"; then
+        dbpass=$imp_dbpass
+        break
     fi
     dbpass=$(ask_checked ok_password "The database account's password" "$_pwtext" "" secret) || leave
     # (made here: asked twice, as nothing else would show a slip)
@@ -221,13 +331,24 @@ fi
 # This host's names
 _fqdn=$(hostname -f 2>/dev/null) || _fqdn=
 [ -n "$_fqdn" ] || _fqdn=$(hostname 2>/dev/null)
-fqdn=$(ask_checked ok_fqdn "This host's full name" "The name other mail servers and browsers reach this host by, with its domain." "$_fqdn") || leave
+_wasname=
+if [ "$importing" = 1 ] && [ -n "$imp_mxname" ]; then
+    case " $parts " in *" mx "*) _wasname=" The old mail server was $imp_mxname." ;; esac
+    ( ok_fqdn "$_fqdn" ) || _fqdn=$imp_mxname
+fi
+fqdn=$(ask_checked ok_fqdn "This host's full name" "The name other mail servers and browsers reach this host by, with its domain.$_wasname" "$_fqdn") || leave
 shost=${fqdn%%.*}
 domain=${fqdn#*.}
+_websrv= _wasweb=
+if [ "$importing" = 1 ] && [ -n "$imp_websrv" ]; then
+    _wasweb=" The old one's address was $imp_weburl."
+    # (a name of its own moves along; the old host's own name does not)
+    case " $import_hosts " in *" $imp_websrv "*) ;; *) _websrv=$imp_websrv ;; esac
+fi
 if [ "$has_web" = 1 ]; then
-    websrv=$(ask_checked ok_fqdn "The web interface's name" "The name Maia's web interface is reached at, as in http://NAME/maia/. It is this host's own, unless it goes by another name for the web." "$fqdn") || leave
+    websrv=$(ask_checked ok_fqdn "The web interface's name" "The name Maia's web interface is reached at, as in http://NAME/maia/. It is this host's own, unless it goes by another name for the web.$_wasweb" "${_websrv:-$fqdn}") || leave
 else
-    websrv=$(ask_checked ok_fqdn "The web interface's name" "The web interface is on another host. The name it is reached at, as in http://NAME/maia/: the links in the mail Maia sends point there." "") || leave
+    websrv=$(ask_checked ok_fqdn "The web interface's name" "The web interface is on another host. The name it is reached at, as in http://NAME/maia/: the links in the mail Maia sends point there.$_wasweb" "$_websrv") || leave
 fi
 
 # FreeBSD: something named maia in Apache's document root already, which is
@@ -263,12 +384,21 @@ Until then, use a MariaDB or MySQL server for Maia's database; or have the mail 
     [ "$_go" = go ] || leave
 fi
 if [ "$_has_mx" = 1 ]; then
-maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface." "$domain") || leave
+_olddomains=
+if [ "$importing" = 1 ] && [ "$imp_domains" -gt 0 ]; then
+    _olddomains=" The old mail servers took mail for $imp_domains: $(cut -f 1 "$import_in/domains" | head -n 8 | tr '\n' ' ' | sed -e 's/ $//' -e 's/ /, /g')$([ "$imp_domains" -le 8 ] || echo " and more")."
+fi
+maildomain=$(ask_checked ok_fqdn "The mail domain" "The domain this server takes mail for (user@DOMAIN). More domains are added later, in the web interface.$_olddomains" "$([ "$importing" = 1 ] && [ -n "$imp_maildomain" ] && echo "$imp_maildomain" || echo "$domain")") || leave
 if [ "$db_local" = 1 ] || [ -n "$db_kept" ]; then _delivery=local; else _delivery=server; fi
 # (a database that rescue mode kept says where that domain's mail goes now:
 # that comes first, and another answer changes it there. Where it cannot be
 # read, what it has stays: DB_ROUTE=keep)
 _now= _nexthop= db_route=
+# (where the old mail server sent it)
+if [ "$importing" = 1 ] && [ "$maildomain" = "$imp_maildomain" ] && [ -n "$imp_delivery" ]; then
+    _delivery=$imp_delivery _nexthop=$imp_nexthop
+    if [ "$imp_delivery" = local ]; then _now=" The old mail server kept it in mailboxes of its own."; else _now=" The old mail server sent it on to ${imp_nexthop:-another mail server}."; fi
+fi
 if [ "$db_kept" = kept ]; then
     _now=$(maia_domain_has "$kept_conf" "$(printf '%s' "$maildomain" | tr 'A-Z' 'a-z')")
     case "$?:$_now" in
@@ -455,7 +585,10 @@ case " $parts " in
     [ -n "${MAIA_SA_CHANNELS:-}" ] && _saline="$_saline
 More rules for SpamAssassin:$MAIA_SA_CHANNELS" ;;
 esac
-summary="$( [ "$begin" = new ] && echo "A new Maia Mailguard." || echo "One more host for a Maia Mailguard that works already." )
+_first="A new Maia Mailguard."
+[ "$begin" = new ] || _first="One more host for a Maia Mailguard that works already."
+[ "$importing" = 0 ] || _first="$_first It takes over the settings of an earlier one, from $(echo "$import_hosts" | sed 's/ /, /g')."
+summary="$_first
 
 On this host: $(part_words)
 Database: $_dbline
@@ -471,6 +604,7 @@ case $? in
 *) leave ;;
 esac
 ui_screen_off
+if [ "$importing" = 1 ]; then import_keep || { fail "$import_home could not be written"; exit 1; }; fi
 
 # installer.tmpl, which the installer reads; it holds the password
 (
@@ -495,6 +629,7 @@ ui_screen_off
         [ -n "$sa" ] && echo "SPAMASSASSIN=$sa"
         echo "PARTS=$parts"
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
+        [ "$importing" = 1 ] && echo "IMPORT=$import_home"
         [ -n "$db_kept" ] && echo "DB_KEPT=yes"
         [ -n "$db_route" ] && [ "$delivery" != none ] && echo "DB_ROUTE=keep"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"

@@ -20,6 +20,9 @@
 #   --mail=ADDRESS  MAIA_CHECK_MAIL=ADDRESS (for --check)
 #   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
 #                   space between), on a host that has no Maia yet
+#   --import PATH...  MAIA_INSTALL_IMPORT=PATH, a line each: whole paths. A
+#                   PATH that is not one is looked for from MAIA_INSTALL_FROM,
+#                   the folder ./install was called from
 #
 # An option that is something to do instead of installing is in opt_do:
 # help, which (-n), show-roles, check, cron or sa-channels; else opt_do is
@@ -61,6 +64,9 @@ answered with yes.
                   is wrong and what helps, and change nothing (below)
   --cron          set Maia's maintenance jobs up on this host, and do
                   no more (below)
+  --import PATH...  a new host that takes over an earlier Maia Mailguard:
+                  PATH is a folder with the files that maia-export wrote on
+                  the old hosts, or such a file (below)
   --rescue        rescue mode, for a host whose Maia Mailguard is past
                   upgrading: files and config are moved aside, and Maia
                   is installed as if new (below)
@@ -102,6 +108,17 @@ On a host that has Maia it does that and stops. On a new one, Maia is
 installed with the rules. --sa-remove-channel=NAME takes them out again.
 See docs/sa-channels.txt.
 
+--import PATH... is for a new host that replaces an old one, or several. On
+each old host, run maia-export, which is beside ./install: it packs what the
+host's part of Maia is set up with into one file, and changes nothing there.
+Put the files of all of them into one folder on the new host:
+
+    ./install --import /root/exports
+
+The installer asks its questions as on any new host, with the old hosts'
+answers filled in. The same folder serves every new host of a site: each
+takes what is for its parts. See docs/import.txt.
+
 --rescue, rescue mode, is for a host whose Maia Mailguard, or the mail
 setup around it, is past upgrading:
 
@@ -135,9 +152,20 @@ HELP
 # which could not, otherwise
 options_read() {
     opt_do=install opt_channels_add= opt_channels_remove=
-    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check=
+    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0
+    # (./install has read them already, and the installer reads them again)
+    case " $* " in *" --import"*) MAIA_INSTALL_IMPORT= ;; esac
     for _o in "$@"; do
+        # (what follows --import, up to the next option)
+        case "$_imports:$_o" in
+        [12]:-*) ;;
+        [12]:*) options_import "$_o" || return 2; _imports=2; continue ;;
+        esac
+        if [ "$_imports" = 1 ]; then break; fi
+        _imports=0
         case "$_o" in
+        --import) _imports=1 ;;
+        --import=*) options_import "${_o#--import=}" || return 2 ;;
         -h | --help) _help=1 ;;
         -n) _which=1 ;;
         --text) MAIA_INSTALL_PLAIN=1; export MAIA_INSTALL_PLAIN ;;
@@ -224,6 +252,11 @@ options_read() {
             ;;
         esac
     done
+    if [ "$_imports" = 1 ]; then
+        echo "--import takes the folder with the files of maia-export, or such files" >&2
+        options_usage
+        return 2
+    fi
     if [ -n "$_for_check" ] && [ "$_check$_help" = 00 ]; then
         echo "$_for_check goes with --check" >&2
         options_usage
@@ -238,6 +271,22 @@ options_read() {
     elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
     fi
     return 0
+}
+
+# options_import PATH: one more to import, as a whole path
+options_import() {
+    case "$1" in
+    /*) _ip=$1 ;;
+    *) _ip=${MAIA_INSTALL_FROM:-$PWD}/$1 ;;
+    esac
+    if [ ! -f "$_ip" ] && [ ! -d "$_ip" ]; then
+        echo "--import takes the folder with the files of maia-export, or such files: there is no '$1'" >&2
+        options_usage
+        return 2
+    fi
+    MAIA_INSTALL_IMPORT="${MAIA_INSTALL_IMPORT:-}${MAIA_INSTALL_IMPORT:+
+}$_ip"
+    export MAIA_INSTALL_IMPORT
 }
 
 # options_do: for show-roles, check, cron and sa-channels, which need no installer:

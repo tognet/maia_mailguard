@@ -41,6 +41,9 @@ if [ "$UNATTENDED" = "1" ]; then
   tmpl_check || exit 1
   stage "Unattended install, with these parameters:"
   tmpl_show
+  # IMPORT: what was exported on an earlier Maia's hosts (frontend/import.sh)
+  . ./frontend/import.sh
+  import_unattended || exit 1
   echo
   exit 0
 fi
