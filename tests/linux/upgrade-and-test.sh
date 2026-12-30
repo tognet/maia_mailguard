@@ -162,6 +162,11 @@ note "the upgrade"
 fresh=clamav-freshclam
 systemctl enable "$fresh" >/dev/null 2>&1; systemctl stop "$fresh"
 systemctl -q is-enabled "$fresh" && ! systemctl -q is-active "$fresh" && echo "$fresh is set to start at boot, and does not run" || fail "$fresh could not be stopped, or is not set to start at boot"
+# (and clamd, as Debian's and Ubuntu's left it, which had started it before its
+# signatures were there; a socket of systemd's would start it again)
+clamd=clamav-daemon
+systemctl stop clamav-daemon.socket >/dev/null 2>&1; systemctl stop "$clamd"
+systemctl -q is-enabled "$clamd" && ! systemctl -q is-active "$clamd" && echo "$clamd is set to start at boot, and does not run" || fail "$clamd could not be stopped, or is not set to start at boot"
 # (what the upgrade is to bring: tests/dmarc.sh)
 had_dmarc=0
 perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && had_dmarc=1
@@ -271,6 +276,8 @@ grep -q "this site's own change" "/var/www/html/maia/themes/ocean_surf/$old_tpl"
 systemctl is-active -q maiad && ok "maiad runs" || fail "maiad does not run"
 grep -q "^  - $fresh, which fetches ClamAV's new signatures, is started" /tmp/upgrade.log && systemctl -q is-active "$fresh" \
     && ok "$fresh runs, which the upgrade said that it would start" || { fail "$fresh does not run, or the upgrade did not say that it starts it:"; systemctl status "$fresh" --no-pager | head -n 15; }
+grep -q "^  - $clamd, the virus scanner's daemon, is started" /tmp/upgrade.log && systemctl -q is-active "$clamd" \
+    && ok "$clamd runs, which the upgrade said that it would start" || { fail "$clamd does not run, or the upgrade did not say that it starts it:"; systemctl status "$clamd" --no-pager | head -n 15; }
 # maiad's size limit, 1 MB on an install from before 1.0.6, is below
 # Postfix's own, 10 MB: said at the end of the upgrade, and left as it is,
 # as is Postfix's

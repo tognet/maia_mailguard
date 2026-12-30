@@ -15,10 +15,10 @@
 #        virus go through, and the report says of each what it is; to an
 #        address of a domain that this host takes no mail for, that too
 #   sh tests/check-and-test.sh upgrade
-#        an unattended upgrade of this host, whose freshclam does not run,
-#        though it is set to start at boot, and whose firewall, where
+#        an unattended upgrade of this host, whose freshclam and clamd do not
+#        run, though they are set to start at boot, and whose firewall, where
 #        firewalld runs, keeps the port for mail closed: the upgrade starts
-#        the one, and names the other. Both are put back
+#        those, and names this. All is put back
 #   sh tests/check-and-test.sh asked "ROLE..."
 #        ./install and ./install --check on a terminal, as someone at the
 #        keyboard has them, with Enter at every question: with menus, which
@@ -296,6 +296,7 @@ upgrade)
     [ ! -f installer.tmpl ] || cp -p installer.tmpl "$work/installer.tmpl"
     echo UPGRADE >>installer.tmpl
     svc "$fresh" stop >/dev/null 2>&1
+    systemctl stop clamav-daemon.socket >/dev/null 2>&1; svc "$clamd" stop >/dev/null 2>&1
     if firewall-cmd -q --state 2>/dev/null; then firewall-cmd -q --remove-service=smtp; walled=1; else walled=0; fi
     ls -d /var/backups/maia-upgrade-* >"$work/backups1" 2>/dev/null
     MAIA_INSTALL_UNATTENDED=1 sh ./install </dev/null >/tmp/check-upgrade.log 2>&1
@@ -304,6 +305,8 @@ upgrade)
     [ "$status" = 0 ] && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $status:"; tail -n 40 /tmp/check-upgrade.log; }
     grep -q "^  - $fresh, which fetches ClamAV's new signatures, is started" /tmp/check-upgrade.log && svc "$fresh" status >/dev/null 2>&1 \
         && ok "$fresh runs, which the upgrade said that it would start" || fail "$fresh does not run, or the upgrade did not say that it starts it"
+    grep -q "^  - $clamd, the virus scanner's daemon, is started" /tmp/check-upgrade.log && svc "$clamd" status >/dev/null 2>&1 \
+        && ok "so does $clamd" || fail "$clamd does not run, or the upgrade did not say that it starts it"
     if [ "$walled" = 1 ]; then
         grep -q "firewalld on this host keeps ports closed that Maia is reached on:" /tmp/check-upgrade.log && grep -q '^   25/tcp   mail from other mail servers$' /tmp/check-upgrade.log \
             && [ "$(grep -c '^ *[0-9]*/tcp ' /tmp/check-upgrade.log)" = 1 ] && ! firewall-cmd -q --query-service=smtp \

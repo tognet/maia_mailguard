@@ -1,6 +1,6 @@
 #!/bin/sh
 # services.sh: what the upgrade and ./install --check make of the services
-# beside maiad (upgrade/services.sh), and of ports that this host's firewall
+# beside maiad, freshclam and clamd (upgrade/services.sh), and of ports that this host's firewall
 # keeps closed (fw_here in frontend/firewall.sh): what the upgrade says of
 # them at its end (upgrade/left.sh). With stand-ins for the systems' own
 # commands: nothing is started, and no firewall is needed. The upgrade tests
@@ -109,6 +109,31 @@ boots" "it is set to start at boot, and does not run: the one that the upgrade s
     OS=netbsd
     on 'service_turn_on freshclamd'; is "echo freshclamd=YES >>/etc/rc.conf && /etc/rc.d/freshclamd start" "NetBSD's command"
     OS=linux
+
+    # ------------------------------------------------------------- clamd
+    find='clamd_find; echo "($clamd_off)"'
+    rm -rf "$work/clamav"; mkdir "$work/clamav"
+    RUNS="cron clamd@scan"; BOOTS="clamav-daemon clamd@scan"
+    on "$find"; is "()" "clamd runs, under one of its names"
+    on clamd_left; silent "and nothing is said"
+    RUNS=cron; BOOTS="cron clamd@scan"
+    on "$find"; is "(clamd@scan)" "it is set to start at boot, and does not run: the one that the upgrade starts"
+    on "sig_dirs=$work/clamav; clamd_left"
+    says "It needs ClamAV's signatures, which freshclam fetches. Once they are here:" "it could not be started, without signatures"
+    on "sig_dirs=$work/clamav; sig_tries=1; signatures_come && echo here || echo none"; is none "they are waited for, and not without end"
+    : >"$work/clamav/main.cvd"; : >"$work/clamav/daily.cld"
+    on "sig_dirs=$work/clamav; signatures_come && echo here || echo none"; is here "they are here"
+    on "sig_dirs=$work/clamav; clamd_left"
+    says "  systemctl start clamd@scan" "with them, the command is given, and where to see why"
+    narrow "within 80 columns"
+    BOOTS=
+    on "$find"; is "()" "a clamd that is off is left off"
+    on clamd_left; silent "and nothing is said"
+    OS=openbsd; BOOTS=clamd
+    on "sig_dirs=$work/clamav; clamd_left"; says "  rcctl start clamd" "OpenBSD's command"
+    OS=freebsd; BOOTS=clamav_clamd
+    on "sig_dirs=$work/clamav; clamd_left"; says "  service clamav_clamd start" "FreeBSD's command"
+    OS=linux; BOOTS=
 
     # ------------------------------------- ports that the firewall closes
     FIREWALL=firewalld; LETS="25 80"; ANSWERS="25 80 587 465 143"

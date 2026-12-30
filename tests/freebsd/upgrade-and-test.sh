@@ -148,6 +148,11 @@ fresh=clamav_freshclam
 [ -f /usr/local/etc/rc.d/clamav_freshclam ] || fresh=clamav-freshclam
 service "$fresh" stop >/dev/null 2>&1
 sleep 2; service "$fresh" onestatus >/dev/null 2>&1 && fail "$fresh could not be stopped"
+# (nor does clamd)
+clamd=clamav_clamd
+[ -f /usr/local/etc/rc.d/clamav_clamd ] || clamd=clamav-clamd
+service "$clamd" stop >/dev/null 2>&1
+sleep 2; service "$clamd" onestatus >/dev/null 2>&1 && fail "$clamd could not be stopped"
 printf 'UPGRADE\nUPGRADE_DB\nUPGRADE_UNLOCK\n' >installer.tmpl
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
@@ -194,6 +199,8 @@ else
 fi
 grep -q "^  - $fresh, which fetches ClamAV's new signatures, is started" /tmp/upgrade.log && service "$fresh" onestatus >/dev/null 2>&1 \
     && ok "$fresh runs, which the upgrade said that it would start" || fail "$fresh does not run, or the upgrade did not say that it starts it"
+grep -q "^  - $clamd, the virus scanner's daemon, is started" /tmp/upgrade.log && service "$clamd" onestatus >/dev/null 2>&1 \
+    && ok "$clamd runs, which the upgrade said that it would start" || fail "$clamd does not run, or the upgrade did not say that it starts it"
 cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "/usr/local/sbin/maiad is this version's" \
     || fail "/usr/local/sbin/maiad is not this version's"
 cmp -s freebsd/etc/maiad.rc /usr/local/etc/rc.d/maiad && ok "the rc script is this version's" \

@@ -236,6 +236,9 @@ MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-t
     || fail "the upgrade's maiad or configtest.pl: $(head -n 1 /usr/local/sbin/maiad), $(head -n 1 "$scripts/configtest.pl")"
 
 note "upgrading again changes nothing"
+# (but that clamd, which is set to start at boot and does not run, is started)
+/etc/rc.d/clamd stop >/dev/null 2>&1
+sleep 2; /etc/rc.d/clamd status >/dev/null 2>&1 && fail "clamd could not be stopped"
 before=$(backups)
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-again.log 2>&1 \
         && grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = "$before" ]; then
@@ -244,6 +247,8 @@ else
     fail "upgrading again changed something, or stopped"
     cat /tmp/upgrade-again.log
 fi
+grep -q "^  - clamd, the virus scanner's daemon, is started" /tmp/upgrade-again.log && /etc/rc.d/clamd status >/dev/null 2>&1 \
+    && ok "clamd runs, which the upgrade said that it would start" || fail "clamd does not run, or the upgrade did not say that it starts it"
 grep -q "clamd's socket is in the" /tmp/upgrade-again.log \
     && fail "upgrading again still says clamd's socket is out of maiad's reach" \
     || ok "upgrading again says nothing about clamd's socket"
