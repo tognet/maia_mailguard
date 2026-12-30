@@ -205,6 +205,12 @@ What it does
    be so on purpose: the upgrade says so at its end, with the command that
    turns it on.
 
+   clamd, the virus scanner's daemon, is started in the same way, once
+   ClamAV has its signatures. Debian's and Ubuntu's installers before 1.0.6
+   started it before freshclam had fetched them, and it did not run until
+   the next boot: every message was scanned by clamscan, which is much
+   slower. A clamd that is off stays off.
+
    The firewall stays as it is. Where firewalld or ufw is on and keeps ports
    closed that Maia is reached on here (25 for mail, 80 and 443 for the web
    interface, and those of mail programs where this host has mailboxes), the

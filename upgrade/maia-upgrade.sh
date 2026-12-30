@@ -1203,6 +1203,14 @@ if [ "$has_scanner$role_scan" = 11 ]; then
     signatures_find
     if [ -n "$sig_off" ] && service_boots "$sig_off"; then fresh_start=$sig_off; fi
 fi
+# clamd_start: the same of clamd. (Debian's and Ubuntu's installers before 1.0.6
+# started it before freshclam had fetched the signatures that it needs, so it
+# did not run until the next boot.)
+clamd_start=
+if [ "$has_scanner$role_scan" = 11 ]; then
+    clamd_find
+    clamd_start=$clamd_off
+fi
 
 # Maia's patched SpamAssassin (files/spamassassin.pin,
 # frontend/sa-source.sh). sa_do: switch (the system's package gives way to
@@ -1811,6 +1819,11 @@ if [ -n "$fresh_start" ]; then
     echo "  - $fresh_start, which fetches ClamAV's new signatures, is started: it is"
     echo "    set to start at boot, and does not run now"
 fi
+if [ -n "$clamd_start" ]; then
+    echo "  - $clamd_start, the virus scanner's daemon, is started: it is set to start at"
+    echo "    boot, and does not run now. Without it every message is scanned by clamscan,"
+    echo "    which is much slower"
+fi
 if [ "$driver_again" = 1 ]; then
     echo "  - Perl's MySQL driver, DBD::mysql, is built again: as it is, NetBSD 11 stops maiad"
     echo "    and Maia's scripts at the first value that starts with a letter beyond ASCII"
@@ -2404,6 +2417,27 @@ if [ -n "$fresh_start" ]; then
         warn "$fresh_start did not start$( [ "$OS" != linux ] || echo ": journalctl -u $fresh_start says why")"
     fi
 fi
+if [ -n "$clamd_start" ]; then
+    stage "Starting $clamd_start"
+    # (it needs signatures: freshclam may have begun to fetch them only now)
+    signatures_find
+    if ! signatures_here && [ -n "$sig_service" ]; then
+        echo "waiting for freshclam, which fetches ClamAV's signatures: clamd starts with them"
+        behind "ClamAV's signatures (freshclam)" signatures_come || :
+    fi
+    # (its socket's folder can be another account's on FreeBSD: installer-lib.sh)
+    [ "$OS" != freebsd ] || clamd_socket_folder /usr/local/etc/clamd.conf
+    # (it reads its signatures first, for half a minute or more; one that finds
+    # fault with its configuration has ended a moment later)
+    if ! signatures_here; then
+        warn "ClamAV has no signatures yet, and $clamd_start does not start without them"
+    elif behind "$clamd_start reads its signatures" service_start "$clamd_start" >"$tmp/clamd.log" 2>&1 && sleep 3 && service_runs "$clamd_start"; then
+        ok "$clamd_start runs, and scans for viruses"
+    else
+        sed 's/^/  /' "$tmp/clamd.log"
+        warn "$clamd_start did not start$( [ "$OS" != linux ] || echo ": journalctl -u $clamd_start says why")"
+    fi
+fi
 
 if [ "$has_scripts" = 1 ] && [ -n "$daemon_user" ]; then
     stage "configtest.pl"
@@ -2467,6 +2501,7 @@ if [ "$backup_made" = 0 ]; then
     size_left
     clamd_socket_left
     signatures_left
+    clamd_left
     firewall_left
     imap_left
     names_left
@@ -2554,6 +2589,7 @@ filter_left
 size_left
 clamd_socket_left
 signatures_left
+clamd_left
 firewall_left
 imap_left
 names_left

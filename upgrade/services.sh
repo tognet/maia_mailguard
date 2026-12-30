@@ -1,8 +1,8 @@
 # services.sh: the services beside maiad on this host: which run, which are
 # set to start at boot, and what fetches ClamAV's new signatures; and whether
 # mail programs read mail here. Read by the upgrade (maia-upgrade.sh), which
-# starts freshclam's service where it is set to start at boot and does not run,
-# and by ./install --check (check.sh). $OS is the system, as maia-upgrade.sh
+# starts freshclam's service, and clamd's, where it is set to start at boot and
+# does not run, and by ./install --check (check.sh). $OS is the system, as maia-upgrade.sh
 # has it; job_files is in roles.sh.
 
 # service_runs SERVICE, service_boots SERVICE: it runs; and it is set to start
@@ -64,6 +64,34 @@ signatures_find() {
     netbsd) sig_off=freshclamd ;;
     *) sig_off=clamav-freshclam ;;
     esac
+}
+
+# signatures_here: ClamAV has its signatures, without which clamd does not start
+# (in a folder of its own on each system; sig_dirs: others, for the tests)
+signatures_here() {
+    for _d in ${sig_dirs:-/var/lib/clamav /var/db/clamav /var/clamav}; do
+        ls "$_d"/main.c?d "$_d"/daily.c?d >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+# signatures_come: waits until they are here, where freshclam has only begun to
+# fetch them: for five minutes at most
+signatures_come() {
+    _n=0
+    until signatures_here; do
+        [ "$_n" -lt "${sig_tries:-150}" ] || return 1
+        sleep 2
+        _n=$((_n + 1))
+    done
+}
+# clamd_find: clamd_off, the virus scanner's daemon, where it is set to start at
+# boot and does not run; nothing where one runs, or none is set to start
+clamd_find() {
+    clamd_off=
+    for _s in clamav-daemon clamd@scan clamd clamav_clamd clamav-clamd; do
+        if service_runs "$_s"; then clamd_off=; return 0; fi
+        [ -n "$clamd_off" ] || ! service_boots "$_s" || clamd_off=$_s
+    done
 }
 
 # mailboxes_here: mail programs read their mail on this host: its Dovecot is
