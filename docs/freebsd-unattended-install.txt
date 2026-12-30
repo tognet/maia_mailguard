@@ -128,7 +128,10 @@ How
    IMPORT      an earlier Maia's settings, for a new host: the folder with the
                files that maia-export wrote on the old hosts, or such a file.
    IMPORT_FIRST  HOST: the old host that counts, where two of them have the
-               same part of Maia, set up differently. See import.txt.
+               same part of Maia, set up differently.
+   IMPORT_DOMAINS  yes: the domains that the old mail servers took mail for,
+               and that Maia's database does not have, are added to it, each
+               with where its mail went. See import.txt.
 
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the

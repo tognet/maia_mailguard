@@ -56,7 +56,11 @@ host (installer-questions.txt), with the old hosts' answers filled in:
   a name of its own;
 - the mail domain, and where its filtered mail went;
 - the database server, its kind and port, the database, its account and
-  password.
+  password;
+- the domains that the old mail servers took mail for: those that Maia's
+  database does not have are added, with where their mail went. Postfix here
+  takes the domains it takes mail for from that database, and their routes
+  (mail-routing.txt).
 
 Each of them can be answered otherwise. Nothing is changed before the summary
 is answered with yes.
@@ -79,8 +83,30 @@ What the installer says, where it is so:
 - Mailboxes are not in what was exported, and nor is Dovecot's setup. Copy
   the mail over yourself.
 - Postfix is set up as on any new host. The old one's own settings,
-  blocklists for instance, are listed in /var/backups/maia-import/text, with
-  their maps under HOST/postfix/files there: take over what you still need.
+  blocklists for instance, are listed in the report, with their maps in
+  /var/backups/maia-import: take over what you still need.
+
+What it takes over by itself:
+
+- maiad.conf, maia.conf and config.php: the files are this version's own, for
+  this host. What the old site had set otherwise than Maia ever shipped it is
+  put into them, each setting below the text that explains it, marked "(from
+  HOST)". Left out are what belongs to the old host (paths, accounts, ports,
+  programs), what this version does not know any more, and what is no plain
+  setting. The old files are read as text, and never run.
+- The mail templates that the site had changed. This version's own is beside
+  each, as NAME.pkgnew. A digest.tpl from before Maia Mailguard 1.05 is only
+  put beside the new one, as its links do not work any more.
+- SpamAssassin's files, where they still make sense to the SpamAssassin here:
+  without its own .pre files, rules that it has itself by now, lines it
+  cannot read, and where the old host kept its data. A local.cf that was here
+  is kept as local.cf.before-import.
+- Whether digests and reminders of the quarantine go out, and when the
+  reminders do. The other jobs run at this version's times.
+- The key of mail that is stored encrypted ($key_file).
+
+The end of the install says what was taken over. What was left out, and why,
+is in /var/backups/maia-import/report.txt: look it over.
 
 What was exported is kept in /var/backups/maia-import, for root alone. It
 holds passwords: delete it, and the files of maia-export, once the new host
@@ -90,7 +116,8 @@ An unattended install (linux-unattended-install.txt,
 freebsd-unattended-install.txt) takes its answers from installer.tmpl as
 always. A line IMPORT= with the folder or the file there, or the option
 --import, adds the old hosts' settings. Where two hosts differ, it stops,
-unless a line IMPORT_FIRST=HOST names the one that counts.
+unless a line IMPORT_FIRST=HOST names the one that counts. With a line
+IMPORT_DOMAINS=yes, the old mail servers' domains are added.
 
 maia-db-import.pl: one database's contents into another
 -------------------------------------------------------
