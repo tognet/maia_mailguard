@@ -373,6 +373,18 @@ note "SpamAssassin's DMARC checks"
 sh tests/dmarc.sh vscan
 failures=$((failures + $?))
 
+# (its plugin is off in FreeBSD's package of SpamAssassin, frontend/
+# sa-plugins.sh; whether Razor's servers answer is not looked at. --lint alone
+# leaves the network checks out)
+note "SpamAssassin's Razor checks"
+( cd / && su -m vscan -c 'env HOME=/var/maiad spamassassin -x -D razor2 --net --lint' ) >/tmp/razor.log 2>&1
+if grep -q 'razor2 is available, version' /tmp/razor.log; then
+    ok "SpamAssassin has Razor's plugin on, and it finds its module: $(sed -n 's/.*razor2 is available, //p' /tmp/razor.log | head -n 1)"
+else
+    fail "SpamAssassin does not use Razor:"
+    head -n 5 /tmp/razor.log
+fi
+
 # A new install takes messages of up to 25 MB: Postfix, maiad
 # (maia_config.size_limit), and the database server, which has to take a
 # quarantined message whole, in one row (max_allowed_packet). An upgraded

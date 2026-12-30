@@ -1565,4 +1565,33 @@ locks_try 1 install -y p5-one && [ "$(cat locks)" = p5-one ] && ok "with it, it 
 locks_try 0 delete -y p5-one && [ "$(cat calls)" = "pkg delete -y p5-one" ] && ok "any other use of pkg is as it was" || { fail "pkg delete:"; cat calls; }
 rm -rf stubs locks locks.new calls installer.tmpl
 
+# SpamAssassin's plugins that FreeBSD's package has off (frontend/
+# sa-plugins.sh)
+mkdir confdir
+plugin_try() {
+    ( ok() { echo "ok: $*"; }; warn() { echo "warning: $*"; }
+      . "$tree/frontend/sa-plugins.sh"
+      sa_confdir() { echo "$PWD/confdir"; }
+      # shellcheck disable=SC2034
+      sa_pm=$1; shift
+      "$@" ) >out 2>&1
+}
+as_shipped() { printf '# Pyzor\n# loadplugin Mail::SpamAssassin::Plugin::Pyzor\n# Razor2\n# loadplugin Mail::SpamAssassin::Plugin::Razor2\n' >confdir/v310.pre; }
+as_shipped
+if plugin_try pkg sa_plugin_off Razor2 v310.pre && ! plugin_try apt sa_plugin_off Razor2 v310.pre \
+        && plugin_try pkg sa_plugin_on Razor2 v310.pre Razor && grep -q '^ok: ' out \
+        && [ "$(grep -c '^loadplugin' confdir/v310.pre)" = 1 ] && grep -q '^loadplugin .*::Razor2$' confdir/v310.pre \
+        && ! plugin_try pkg sa_plugin_off Razor2 v310.pre && plugin_try pkg sa_plugin_off Pyzor v310.pre; then
+    ok "a plugin that FreeBSD's package has off is put on, and no other one"
+else
+    fail "a plugin that FreeBSD's package has off is not put on as it should be:"; cat out confdir/v310.pre
+fi
+sed 's/^loadplugin/# loadplugin/' confdir/v310.pre >confdir/new && mv confdir/new confdir/v310.pre
+plugin_try pkg sa_plugin_off Razor2 v310.pre && fail "one that was turned off again would be put on again" \
+    || ok "one that was turned off again after that is left off"
+as_shipped; echo 'loadplugin Mail::SpamAssassin::Plugin::Razor2' >confdir/own.pre
+plugin_try pkg sa_plugin_off Razor2 v310.pre && fail "one that a file of the host's own loads is taken for off" \
+    || ok "one that a file of the host's own loads is on"
+rm -rf confdir out
+
 exit $failed

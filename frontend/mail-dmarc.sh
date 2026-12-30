@@ -7,9 +7,8 @@
 # SpamAssassin loads its DMARC plugin as it comes, and without this module the
 # plugin checks nothing, which only "spamassassin -D" says. The rules that go
 # by it, SpamAssassin's own and those of the KAM channel, then never match.
-# FreeBSD's package of SpamAssassin leaves the plugin itself out, too: its
-# line in v400.pre is a comment there, unless the package was built with the
-# DMARC option, which is off by default.
+# FreeBSD's package of SpamAssassin has the plugin itself off, too
+# (sa-plugins.sh).
 #
 # Debian from 12 on, Ubuntu, Fedora and the BSDs have a package of it. Where
 # there is none (the RHEL family, Arch) it is built from CPAN: this release,
@@ -25,29 +24,37 @@ mail_dmarc_here() {
   perl -MMail::DMARC::PurePerl -e 1 >/dev/null 2>&1
 }
 
-# mail_dmarc_off: SpamAssassin's DMARC plugin is off on this host as FreeBSD's
-# package has it: its line in v400.pre is that comment, and no other file
-# loads it. (One that the installer has put on, and someone turned off again
-# since, stays off: the line above it says that the installer was here.)
-mail_dmarc_line='loadplugin Mail::SpamAssassin::Plugin::DMARC'
-mail_dmarc_note='# (put on by Maia Mailguard: a comment in the package of SpamAssassin)'
-# shellcheck disable=SC2154
-mail_dmarc_off() {
-  [ "$sa_pm" = pkg ] || return 1
-  _pre=$(sa_confdir)/v400.pre
-  grep -q "^# $mail_dmarc_line\$" "$_pre" 2>/dev/null || return 1
-  if grep -q -x -F "$mail_dmarc_note" "$_pre"; then return 1; fi
-  ! cat "${_pre%/*}"/*.pre "${_pre%/*}"/*.cf 2>/dev/null | grep -q "^[[:space:]]*$mail_dmarc_line"
-}
+# (sa_plugin_off, sa_plugin_on)
+. ./frontend/sa-plugins.sh
+mail_dmarc_off() { sa_plugin_off DMARC v400.pre; }
+mail_dmarc_on() { sa_plugin_on DMARC v400.pre DMARC; }
 
-# mail_dmarc_on: that plugin is put on
-mail_dmarc_on() {
-  _pre=$(sa_confdir)/v400.pre
-  if NOTE=$mail_dmarc_note LINE=$mail_dmarc_line \
-      perl -pi -e 's/^# \Q$ENV{LINE}\E$/$ENV{NOTE}\n$ENV{LINE}/' "$_pre" && ! mail_dmarc_off; then
-    ok "SpamAssassin's DMARC plugin is on, in $_pre"
+# mail_dmarc_settings: the module's own settings are put where it looks for a
+# file of them, when it says that it misses one. From 2.x on it prints "no
+# mail-dmarc.ini found; using bundled defaults" for each message that
+# spamassassin is run on by hand. The file is a copy of those defaults, so
+# nothing else changes; one that is there already is left alone.
+# shellcheck disable=SC2154
+mail_dmarc_settings() {
+  # (it looks in ./etc, too)
+  _said=$(cd / && perl -MMail::DMARC::PurePerl -e 'Mail::DMARC::PurePerl->new->config' 2>&1 >/dev/null)
+  case "$_said" in
+  *"no mail-dmarc.ini found"*) ;;
+  *) return 0 ;;
+  esac
+  _ini=/etc/mail-dmarc.ini
+  [ "$sa_pm" != pkg ] || _ini=/usr/local/etc/mail-dmarc.ini
+  _bundled=$(perl -MFile::ShareDir=dist_file -e 'print dist_file("Mail-DMARC", "mail-dmarc.ini")' 2>/dev/null)
+  if [ ! -e "$_ini" ] && [ -s "$_bundled" ] && {
+      echo "; A copy of the defaults of Perl's Mail::DMARC, which SpamAssassin checks DMARC"
+      echo "; with. Maia Mailguard's installer put it here, as the module prints a warning"
+      echo "; for every message when there is no such file."
+      echo
+      cat "$_bundled"
+  } >"$_ini" && chmod 644 "$_ini"; then
+    ok "Mail::DMARC's settings are in $_ini, as it warns of every message without that file"
   else
-    warn "SpamAssassin's DMARC plugin could not be put on in $_pre"
+    warn "Mail::DMARC warns that it finds no mail-dmarc.ini, and $_ini could not be written"
   fi
 }
 
@@ -64,10 +71,11 @@ mail_dmarc_ready() {
 # see what pkg would do (pkg_plan, upgrade/requirements.sh).
 # shellcheck disable=SC2154
 mail_dmarc_install() {
-  if mail_dmarc_ready; then return 0; fi
+  if mail_dmarc_ready; then mail_dmarc_settings; return 0; fi
   if mail_dmarc_here; then
     stage "Putting SpamAssassin's DMARC checks on"
     mail_dmarc_on
+    mail_dmarc_settings
     return 0
   fi
   stage "Installing Perl's Mail::DMARC, for SpamAssassin's DMARC checks"
@@ -85,6 +93,7 @@ mail_dmarc_install() {
   if mail_dmarc_here; then
     ok "Mail::DMARC $(perl -MMail::DMARC -e 'print $Mail::DMARC::VERSION') is installed"
     if mail_dmarc_off; then mail_dmarc_on; fi
+    mail_dmarc_settings
   else
     warn "Mail::DMARC could not be installed: without it, SpamAssassin does not check"
     warn "mail against DMARC policies. ./install, run again, tries again."

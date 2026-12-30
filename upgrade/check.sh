@@ -537,6 +537,9 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
             if [ "$ck_scan" = 1 ] && mail_dmarc_off; then
                 ck_warn "its DMARC plugin is off, as FreeBSD's package has it: mail is not checked against DMARC policies" "./install puts it on"
             fi
+            if [ "$ck_scan" = 1 ] && sa_plugin_off Razor2 v310.pre; then
+                ck_warn "its Razor plugin is off, as FreeBSD's package has it: Razor is not asked about mail" "./install puts it on"
+            fi
             # a plugin that is loaded and does not find the Perl module it
             # needs checks nothing, and says so only with -D: --lint is fine
             for _x in DMARC=Mail::DMARC::PurePerl DKIM=Mail::DKIM SPF=Mail::SPF Razor2=Razor2::Client::Agent; do

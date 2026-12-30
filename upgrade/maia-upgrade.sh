@@ -1644,6 +1644,14 @@ if [ "$has_scanner$role_scan" = 11 ] && ! mail_dmarc_ready; then
     fi
 fi
 
+# Razor's plugin, which FreeBSD's package of SpamAssassin has off as well: it
+# is put on where razor-agents is here, or comes with the package lines
+razor_new=0
+if [ "$has_scanner$role_scan" = 11 ] && sa_plugin_off Razor2 v310.pre \
+        && { [ "$from_package" = 1 ] || [ "$need_scan" = 1 ] || perl -MRazor2::Client::Agent -e 1 >/dev/null 2>&1; }; then
+    razor_new=1
+fi
+
 # On FreeBSD, what pkg would do with the package lines that will run, before
 # anything changes: it may remove packages, and leaves locked ones alone
 if [ "$OS" = freebsd ]; then
@@ -1702,6 +1710,13 @@ if [ "$dmarc_new" = 1 ]; then
 elif [ -n "$dmarc_not" ]; then
     warn "SpamAssassin's DMARC checks need Perl's Mail::DMARC, and pkg would have to remove"
     warn "or change locked packages for it: $dmarc_not. It is not installed."
+    echo
+fi
+if [ "$razor_new" = 1 ]; then
+    echo "SpamAssassin's Razor plugin is off here, as FreeBSD's package has it, and is"
+    echo "put on. It asks Razor's servers (outgoing, TCP port 2703) whether others have"
+    echo "reported a message as spam: checksums of it are sent, not its text. Mail that"
+    echo "is known there scores 1 to 4 points higher than before."
     echo
 fi
 echo "Maia on this host is upgraded to the version in this source tree:"
@@ -1896,6 +1911,12 @@ if [ "$need_dmarc" = 1 ]; then
     mail_dmarc_install
     nothing="Maia is as it was; the packages installed stay"
 fi
+if [ "$razor_new" = 1 ]; then
+    sa_razor_on
+    [ "$from_package" = 1 ] || nothing="Maia is as it was; the packages installed stay, and SpamAssassin's plugins on"
+fi
+# (Mail::DMARC's settings file, on a host that had the module before)
+if [ "$has_scanner$role_scan" = 11 ] && mail_dmarc_here; then mail_dmarc_settings; fi
 [ "$layout_later" = 1 ] && layout_check
 if [ "$need_web" = 1 ]; then
     packages_refresh
