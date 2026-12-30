@@ -1,0 +1,73 @@
+Taking over an earlier Maia Mailguard
+=====================================
+
+maia-export: what the old hosts are set up with
+-----------------------------------------------
+
+maia-export, in the top folder of the source tree, packs what a host's part
+of Maia is configured with into one file. It is one shell script with
+nothing beside it, for systems from about 2008 on, of any kind. From the
+folder it is in:
+
+    scp maia-export root@old-host:
+    ssh -t root@old-host sh maia-export
+    scp 'root@old-host:maia-export-*.tar.gz' .
+
+It says what the host seems to do for Maia (scanner, mail server, web
+interface, maintenance jobs, database), and asks whether that is right.
+Nothing on the host is changed. With --show it only says what it finds; with
+--help it says what else it can do.
+
+Run it on every old host or jail that has a part of Maia, and put the files
+into one folder. They hold passwords: keep them for root only, and delete
+them once the new host is set up.
+
+Not in the file: mailboxes, TLS certificates and keys, and passwords for
+other mail servers. It names what it left out.
+
+maia-db-import.pl: one database's contents into another
+-------------------------------------------------------
+
+maia-db-import.pl, with Maia's other scripts, copies all that an old Maia's
+database holds into the one that maia.conf names: accounts, addresses,
+domains, lists, statistics, the quarantine, and what SpamAssassin has
+learned. The old one can be of any layout from that of Maia 1.0.2a on, and of
+the other kind: MySQL or MariaDB, and PostgreSQL. It is only read from.
+
+So it also moves a Maia that is up to date from one kind of server to the
+other:
+
+ 1. Stop maiad on every host, the web interface, and the jobs of cron.
+ 2. Make a database on the new server, and load Maia's tables into it:
+    files/maia-pgsql.sql, files/maia-mysql-linux.sql or
+    files/maia-mysql-freebsd.sql.
+ 3. Name the new one in maia.conf ($dsn, $username, $password).
+ 4. Say how the old one is reached, in a file for root only (old-database
+    here), with a tab after each name:
+
+        type	mysql
+        host	sql1.example.com
+        port	3306
+        name	maia
+        user	maia
+        password	its password
+
+    and look at both, which changes nothing, then copy:
+
+        maia-db-import.pl --report <old-database
+        maia-db-import.pl --copy <old-database
+
+ 5. Name the new one in maiad.conf (@lookup_sql_dsn) and config.php
+    ($maia_sql_dsn) on every host too, and in SpamAssassin's settings where
+    it keeps Bayes and TxRep in Maia's database (bayes-txrep-sql.txt). Start
+    everything again.
+
+It is done completely or not at all: when it fails, the new database is as
+it was. One that has accounts or mail already is only replaced with
+--replace. Its exit status is 0 when all was copied, 2 when rows were left
+out, which it names, 1 when nothing was changed, and 3 when a database could
+not be reached.
+
+SpamAssassin's Bayes data and its record of senders are kept under the
+account that maiad ran as (vscan, amavis, maia). --sa-user NAME files them
+under NAME, where the new host looks for another one.
