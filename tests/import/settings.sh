@@ -98,6 +98,12 @@ if [ "$status" = 0 ] && [ "$(now maiad.conf '$sa_kill_level_deflt')" = '$sa_kill
     && has "$MAIA_IMPORT_HOME/report.txt" "cannot be read without it"; then
     good "amavisd.conf is read as maiad.conf, and a missing key is said and not named"
 else bad "1.0.2 (status $status):"; cat said "$MAIA_IMPORT_HOME/report.txt"; fi
+more_of='and one byte more'; more_in=blowfish.key settings_of debian-1.0.2 mail.example.org
+# (they stay set after a function in some shells)
+unset more_of more_in
+if [ "$status" = 0 ] && ! grep '^[^#]*blowfish' maiad.conf >/dev/null && [ ! -e "$MAIA_IMPORT_HOME/key" ] && has "$MAIA_IMPORT_HOME/report.txt" "is not 56 bytes long"; then
+    good "nor one that maiad would not start with"
+else bad "a key that is too long (status $status):"; cat said "$MAIA_IMPORT_HOME/report.txt"; grep key_file maiad.conf; fi
 settings_of freebsd-1.0.4 mx2.example.net 'DELIVERY=local\n'
 if [ "$status" = 0 ] && now config.php '$auth_imap_host' | grep 127.0.0.1 >/dev/null && ! has config.php mail.example.net && left '$auth_imap_host' 'mailboxes of this host'; then
     good "with mailboxes on this host, people log in with these"

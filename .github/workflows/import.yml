@@ -5,11 +5,17 @@ name: import
 # own shell and tools, and on real hosts of about 2010: Debian 5, 6 and 7 with
 # their MySQL and PostgreSQL servers. maia-db-import.pl copies old databases
 # into new ones: with MariaDB, MySQL 8.4 and PostgreSQL servers of today, and
-# from those of the old hosts. And ./install --import, up to its summary.
+# from those of the old hosts. And ./install --import, up to its summary, and
+# what it does with an old database (tests/import/database-steps.sh).
 #
-# Pull requests into maiad-hardening and pushes to it start it when they
-# change what it tests. It takes a few minutes. Every run can also be started
-# by hand from the Actions page.
+# Then new hosts, installed for real (tests/import/new-host.sh): a Debian 13
+# that copies an old host's database from its server, and once more with
+# ./install --import-db; one that goes on with the old database, whose layout
+# it brings up to date; and, in a run started by hand, each BSD with an old
+# host's dump.
+#
+# Pull requests into maiad-hardening start it when they change what it tests.
+# Every run can also be started by hand from the Actions page.
 on:
   pull_request:
     branches: [maiad-hardening]
@@ -22,10 +28,16 @@ on:
       - 'frontend/options.sh'
       - '*/cfg_t*/**'
       - '*/scripts/process-changes.sh'
+      - 'maia_scripts/maiadbtool.pl'
       - 'maia_templates/**'
       - 'tests/import/**'
       - '.github/workflows/import.yml'
   workflow_dispatch:
+    inputs:
+      new-hosts:
+        description: Install new hosts on the BSDs too
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -70,6 +82,92 @@ jobs:
           sudo systemctl stop mariadb postgresql 2>/dev/null || true
       - name: Copy old databases into new ones
         run: sudo sh tests/import/database.sh
+      - name: What an install does with an old database
+        run: sudo sh tests/import/database-steps.sh
+
+  new-host:
+    name: a new host (${{ matrix.database }} the old database)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # copied into the new host's own (MySQL 5.6), or gone on with
+        # (PostgreSQL 13)
+        database: [copy, keep]
+    steps:
+      - uses: actions/checkout@v5
+      # (as in linux-installers.yml)
+      - name: The runner's AppArmor profile for unix_chkpwd, unloaded
+        run: |
+          if sudo grep -q '^unix-chkpwd ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            printf 'unix-chkpwd' | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+          fi
+      - name: Take the old host's place
+        run: sh tests/import/new-host.sh ${{ matrix.database }}
+
+  new-bsd:
+    name: a new host (${{ matrix.system }}, from a dump)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.new-hosts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['FreeBSD', 'OpenBSD', 'NetBSD']
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: What maia-export wrote on the old host, with a dump
+        run: sh tests/import/new-host.sh export
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Take its place on FreeBSD
+        if: ${{ matrix.system == 'FreeBSD' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/import/new-host.sh --inside dump
+
+      - name: Take its place on OpenBSD
+        if: ${{ matrix.system == 'OpenBSD' }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/import/new-host.sh --inside dump
+
+      - name: Take its place on NetBSD
+        if: ${{ matrix.system == 'NetBSD' }}
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          copyback: false
+          prepare: |
+            for mirror in https://cdn.NetBSD.org https://ftp.NetBSD.org; do
+              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313 && break
+            done
+          run: |
+            sh tests/import/new-host.sh --inside dump
 
   bsd:
     name: maia-export (${{ matrix.system }})
