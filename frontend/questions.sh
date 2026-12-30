@@ -239,6 +239,7 @@ case " $parts " in *" web "*) has_web=1 ;; *) has_web=0 ;; esac
 # nothing is asked. It is written down for root alone, until an install has
 # used it; from then on, installer.tmpl has it.
 db_kept=
+import_domains=0
 if [ "$db_local" = 1 ]; then
     for _k in "${MAIA_RESCUE_RECORD:-/var/backups/maia-rescue-database}" installer.tmpl; do
         [ -f "$_k" ] || continue
@@ -437,6 +438,18 @@ done
 if [ "$delivery" = server ]; then
     nexthop=$(ask_checked ok_nexthop "The mail server with the mailboxes" "That mail server's name or address, with :PORT when it is not 25." "$_nexthop") || leave
 fi
+# the old mail servers' other domains, on the first new host
+if [ "$importing" = 1 ] && [ "$begin" = new ] && [ "$imp_domains" -gt 0 ]; then
+    _list=$(awk -F '\t' -v most=12 '
+        NR <= most { printf "- %s: %s\n", $1, ($2 == "here" ? "in mailboxes of the old mail server" : $2 != "" ? "to " $2 : $3 != "" ? $3 : "no route of its own") }
+        END { if (NR > most) printf "- and %d more\n", NR - most }' "$import_in/domains")
+    ui_yesno "The old mail servers' domains" "The old mail servers took mail for these domains, and sent it:
+
+$_list
+
+This host takes mail for the domains in Maia's database, and sends each one's mail where the database says. Add those that are not there, with where their mail went?" yes
+    case $? in 0) import_domains=1 ;; 1) ;; *) leave ;; esac
+fi
 # mailboxes here: a mail setup this host has of its own is kept, unless
 # asked otherwise (MAIL_SETUP; mail_setup_found, installer-lib.sh)
 if [ "$delivery" = local ]; then
@@ -588,6 +601,8 @@ esac
 _first="A new Maia Mailguard."
 [ "$begin" = new ] || _first="One more host for a Maia Mailguard that works already."
 [ "$importing" = 0 ] || _first="$_first It takes over the settings of an earlier one, from $(echo "$import_hosts" | sed 's/ /, /g')."
+[ "$import_domains" = 0 ] || _maillines="$_maillines
+The old mail servers' domains: added to Maia's database where they are not there"
 summary="$_first
 
 On this host: $(part_words)
@@ -630,6 +645,7 @@ if [ "$importing" = 1 ]; then import_keep || { fail "$import_home could not be w
         echo "PARTS=$parts"
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
         [ "$importing" = 1 ] && echo "IMPORT=$import_home"
+        [ "$import_domains" = 1 ] && echo "IMPORT_DOMAINS=yes"
         [ -n "$db_kept" ] && echo "DB_KEPT=yes"
         [ -n "$db_route" ] && [ "$delivery" != none ] && echo "DB_ROUTE=keep"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"

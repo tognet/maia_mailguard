@@ -81,8 +81,8 @@ import_extract() (
     _file=$1 _dir=$2 _list=$3
     set --
     if [ "$(uname -s)" = OpenBSD ]; then
-        # (its tar takes no names from an archive that begins with their
-        # folder, and leaves out what a substitution takes the name of)
+        # (its tar did not take the files by their names; one whose name a
+        # substitution takes away, it leaves out)
         set -- -s '#^.*/database\.sql\.gz$##'
     else
         while IFS= read -r _n; do set -- "$@" "$_n"; done <"$_list"
@@ -401,4 +401,385 @@ import_keep() {
     ) || return 1
     import_done
     import_in=$import_home
+}
+
+# --------------------------------------------------------------------------
+# Putting it in place
+# --------------------------------------------------------------------------
+# What was taken over and what was not is written down as the install goes on,
+# in import_home/report.txt; import_said has its short form, for the end.
+import_report=$import_home/report.txt
+import_note() { printf '%s\n' "$*" >>"$import_report"; }
+
+# import_known: the values that this version's own files have, and the settings
+# it knows, beside frontend/import-defaults.txt, in a file
+import_known() {
+    {
+        LC_ALL=C awk -f ./frontend/import-conf.awk -v mode=maiad-vars files/maiad
+        LC_ALL=C awk -f ./frontend/import-conf.awk -v mode=defaults -v with_knows=1 role=web php/config.php.dist
+    } >"$1"
+}
+# import_conf_ok KIND FILE: the program that reads it can. For maiad.conf: it
+# runs under "use strict", and a setting that maiad does not declare stops it.
+# (config.php only where PHP is here already)
+import_conf_ok() {
+    case "$1" in
+    maiad.conf)
+        {
+            echo "use strict 'vars'; no warnings;"
+            echo "use vars qw($(sed -n "s/^K${import_tab}maiad$import_tab//p" "$import_home/.known" | tr '\n' ' '));"
+            echo 'sub new_RE; sub read_hash; sub read_array; sub read_text; sub read_l10n_templates; sub ll;'
+            echo "# line 1 \"$2\""
+            sed 's/^[[:space:]]*use strict[^;]*;//' "$2"
+        } >"$import_home/.check"
+        perl -c "$import_home/.check" >"$import_home/.said" 2>&1
+        ;;
+    maia.conf) perl -c "$2" >"$import_home/.said" 2>&1 ;;
+    *) ! command -v php >/dev/null 2>&1 || php -l "$2" >"$import_home/.said" 2>&1 ;;
+    esac
+}
+
+# import_confs: maiad.conf, maia.conf and config.php, as process-changes.sh has
+# just written them in the folder the installer runs in, get what the old site
+# had set. It is run again when they are written again.
+import_confs() {
+    import_wanted || return 0
+    import_in=$import_home
+    : >"$import_report"
+    chmod 600 "$import_report"
+    : >"$import_home/taken"
+    rm -f "$import_home/key" "$import_home/key-missing"
+    import_known "$import_home/.known"
+    _mailboxes=0
+    [ "$(delivery)" != local ] || _mailboxes=1
+    for _k in maiad.conf maia.conf config.php; do
+        [ -f "$_k" ] || continue
+        case "$_k" in
+        maiad.conf) _role=filter _awkrole=maiad ;;
+        maia.conf) _role=maia _awkrole=maia ;;
+        *) _role=web _awkrole=web ;;
+        esac
+        _h=$(import_of "$_role")
+        [ -n "$_h" ] || continue
+        _old=$(import_file "$_role" "$_h") || continue
+        _o=$import_home/.$_k
+        rm -rf "${_o:?}"
+        mkdir -p "$_o"
+        LC_ALL=C awk -f ./frontend/import-conf.awk -v out="$_o" -v defaults="./frontend/import-defaults.txt $import_home/.known" \
+            -v mailboxes="$_mailboxes" role="$_awkrole" "$_old"
+        : >>"$_o/left"
+        [ -f "$_o/settings" ] || : >"$_o/settings"
+        import_conf "$_k" "$_o" "$_h" || return 1
+        import_key_file "$_k" "$_h" "$(sed -n "s/^key_file$import_tab//p" "$_o/facts" 2>/dev/null | tail -n 1)"
+        import_conf_report "$_k" "$_o" "$_h" "$_old"
+        rm -rf "${_o:?}"
+    done
+    rm -f "$import_home/.known" "$import_home/.check" "$import_home/.said"
+}
+# import_conf KIND FOLDER HOST: the settings in FOLDER go into the file KIND here.
+# Where the file cannot be read with all of them, each is tried by itself.
+import_conf() {
+    [ -s "$2/settings" ] || return 0
+    cp "$2/left" "$2/left.before"
+    if ! perl ./frontend/import-conf.pl "$1" "$1" "$2/settings" "$3" "$2/left" >"$2/new"; then
+        fail "the settings of $3's $1 could not be taken over"
+        return 1
+    fi
+    _skip=
+    if ! import_conf_ok "$1" "$2/new"; then
+        _skip=$(sed -n "s/^=\\([^$import_tab]*\\)$import_tab.*/\\1/p" "$2/settings" | sort -u | tr '\n' ' ')
+        for _n in $_skip; do
+            _try=
+            for _m in $_skip; do [ "$_m" = "$_n" ] || _try="$_try $_m"; done
+            # shellcheck disable=SC2086
+            if perl ./frontend/import-conf.pl "$1" "$1" "$2/settings" "$3" /dev/null $_try >"$2/new" && import_conf_ok "$1" "$2/new"; then _skip=$_try; fi
+        done
+        cp "$2/left.before" "$2/left"
+        # shellcheck disable=SC2086
+        perl ./frontend/import-conf.pl "$1" "$1" "$2/settings" "$3" "$2/left" $_skip >"$2/new" || return 1
+        for _n in $_skip; do printf '%s\t\tthis version cannot read it as it was written\t\n' "$_n" >>"$2/left"; done
+    fi
+    # (what is taken over: all that was not left out)
+    sed -n "s/^=\\([^$import_tab]*\\)$import_tab.*/\\1/p" "$2/settings" | awk '!seen[$0]++' >"$2/names"
+    for _n in $_skip $(awk -F '\t' '$3 ~ /^names a file/ { print $1 }' "$2/left"); do
+        grep -v -x -F -e "$_n" "$2/names" >"$2/names.new"
+        mv "$2/names.new" "$2/names"
+    done
+    cat "$2/new" >"$1"
+}
+# import_conf_report KIND FOLDER HOST OLD: for the report, and the end's words
+import_conf_report() {
+    _v=$(sed -n "s/^version$import_tab//p" "$2/facts" 2>/dev/null | tail -n 1)
+    import_note "$1, from $3's $(basename "$4")${_v:+ (Maia Mailguard $_v)}"
+    import_note ""
+    if [ -s "$2/names" ]; then
+        import_note "  Taken over: $(tr '\n' ' ' <"$2/names" | sed -e 's/ $//' -e 's/ /, /g')" | fold -s -w 78
+        printf '%s\t%s\n' "$1" "$(tr '\n' ' ' <"$2/names" | sed -e 's/ $//' -e 's/ /, /g')" >>"$import_home/taken"
+    else
+        import_note "  It had no settings of its own that this version takes over."
+    fi
+    if [ -s "$2/left" ]; then
+        import_note "  Left out:"
+        awk -F '\t' '{ printf "    %-26s %s%s%s\n", $1, ($2 != "" ? "(line " $2 ") " : ""), $3, ($4 != "" ? ". It was: " $4 : "") }' "$2/left" >>"$import_report"
+    fi
+    if [ -s "$2/same" ]; then import_note "  As Maia has it, and so left to this version's own: $(wc -l <"$2/same" | tr -d ' ') settings"; fi
+    import_note ""
+}
+
+# import_key_file KIND HOST PATH: the key of mail that is stored encrypted, which
+# the old file named: the new one names it in Maia's configuration folder here,
+# where import_key puts it
+import_key_file() {
+    [ -n "$3" ] || return 0
+    _kn=$(basename "$3")
+    _key=
+    for _d in "$2" $(cd "$import_home" && ls); do
+        if [ -f "$import_home/$_d/$_kn" ]; then _key=$import_home/$_d/$_kn; break; fi
+    done
+    if [ -z "$_key" ]; then
+        printf '%s\t%s\n' "$2" "$3" >"$import_home/key-missing"
+        import_note "$1: \$key_file: the key of the mail that is stored encrypted, $3 on $2, is NOT in what was exported. That mail cannot be read without it, and new mail is not encrypted."
+        return 0
+    fi
+    printf '%s\n' "$_key" >"$import_home/key"
+    _kp=$(maia_conf_dir)/$_kn _km=$2 perl -i -0777 -p -e '
+        my $line = "\$key_file = \x27$ENV{_kp}\x27;";
+        s/^(\s*)\$key_file\s*=.*$/$1# (from $ENV{_km})\n$1$line/m
+          or s/^(1;\s*)\z/# (from $ENV{_km}) the key of mail that is stored encrypted\n$line\n\n$1/m
+          or $_ .= "$line\n";' "$1"
+}
+
+# import_before_maiad: what has to be there before maiad starts: the key, and
+# the mail templates. The accounts, the folders and Maia's configuration are.
+import_before_maiad() {
+    import_wanted || return 0
+    import_in=$import_home
+    [ -n "${cron_account:-}" ] || cron_values
+    stage "What the old hosts had: the mail templates and the key"
+    if [ -s "$import_home/key" ]; then
+        _key=$(cat "$import_home/key")
+        _to=$(maia_conf_dir)/$(basename "$_key")
+        if cp "$_key" "$_to" && chown "$cron_account:$(id -gn "$cron_account")" "$_to" && chmod 440 "$_to"; then
+            ok "the key of the mail that is stored encrypted is $_to"
+            import_note "The key of the mail that is stored encrypted: $_to"
+            import_note ""
+        else
+            fail "the key of the mail that is stored encrypted could not be put at $_to"
+        fi
+    elif [ -f "$import_home/key-missing" ]; then
+        warn "The old Maia Mailguard stored mail encrypted, and its key is not in what was"
+        warn "exported ($(sed 's/	/: /' "$import_home/key-missing")). Without it, that mail cannot be read. Copy it"
+        warn "to this host, and name it in maiad.conf and maia.conf (\$key_file) and in the"
+        warn "web interface's system settings."
+    fi
+    import_templates
+}
+# import_templates: those that the old site had changed, in place of Maia's. An
+# old one of Maia's own is not taken for that (upgrade/shipped-checksums.txt).
+import_templates() {
+    _h=$(import_of templates)
+    _td=$(import_setting "$(maia_conf_dir)/maia.conf" template_dir)
+    _td=${_td%/}
+    if [ -z "$_h" ] || [ -z "$_td" ] || [ ! -d "$_td" ]; then return 0; fi
+    _took= _keptown=0
+    for _f in "$import_home/$_h"/templates/*.tpl; do
+        [ -f "$_f" ] || continue
+        _n=$(basename "$_f")
+        if [ ! -f "maia_templates/$_n" ]; then
+            import_note "Mail template $_n: left out, as Maia uses none of that name"
+            continue
+        fi
+        _sum=$(import_sum "$_f")
+        if [ -n "$_sum" ] && grep "^$_sum maia_templates/" upgrade/shipped-checksums.txt >/dev/null; then continue; fi
+        # (the digest's links are made otherwise since Maia Mailguard 1.05)
+        if [ "$_n" = digest.tpl ] && ! { grep euid "$_f" && grep 'subject *| *html' "$_f"; } >/dev/null; then
+            cp "$_f" "$_td/$_n.$_h" && chmod 644 "$_td/$_n.$_h"
+            import_note "Mail template $_n: changed by the old site, but made from an older version, whose links do not work any more. It is beside this version's, as $_td/$_n.$_h: make your changes in the new one."
+            _keptown=1
+            continue
+        fi
+        cp "$_td/$_n" "$_td/$_n.pkgnew" && cat "$_f" >"$_td/$_n" || continue
+        _took="$_took${_took:+, }$_n"
+    done
+    if [ -n "$_took" ]; then
+        ok "mail templates that the old site had changed: $_took"
+        import_note "Mail templates taken over: $_took. This version's own is beside each, as NAME.pkgnew."
+        printf 'templates\t%s\n' "$_took" >>"$import_home/taken"
+    elif [ "$_keptown" = 0 ]; then
+        ok "the old site had changed no mail template"
+    fi
+    if [ "$_keptown" = 1 ]; then warn "the old site's digest.tpl is made from an older version: it is beside this version's, as $_td/digest.tpl.$_h"; fi
+    import_note ""
+}
+# import_sum FILE: its SHA-256
+import_sum() {
+    { sha256sum "$1" 2>/dev/null || sha256 -q "$1" 2>/dev/null || cksum -a sha256 -q "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null || openssl dgst -r -sha256 "$1" 2>/dev/null; } | sed 's/[ 	].*//' | head -n 1
+}
+
+# import_finish: what comes last, once all of Maia is here: SpamAssassin's files,
+# the times of the mail that people get, the domains, and the key for the web
+# interface. maiad is started again with it.
+import_finish() {
+    import_wanted || return 0
+    import_in=$import_home
+    [ -n "${cron_account:-}" ] || cron_values
+    if wants_scripts; then import_sa_files; fi
+    if has_part cron; then import_cron; fi
+    if has_part mx && [ "$(tmpl IMPORT_DOMAINS)" = yes ]; then import_domains; fi
+    import_key_web
+    if [ -s "$import_home/text" ]; then
+        {
+            echo "Postfix is set up as on any new host. What the old one had beyond that, and this"
+            echo "one has not (the maps are in $import_home/HOST/postfix/files):"
+            echo
+            cat "$import_home/text"
+        } >>"$import_report"
+    fi
+    if has_part scan; then sh -c "$cron_restart" >/dev/null 2>&1; fi
+}
+# import_sa_files: the old SpamAssassin folder's, made ready for this one's
+import_sa_files() {
+    _h=$(import_of spamassassin)
+    [ -n "$_h" ] || return 0
+    stage "What the old hosts had: SpamAssassin's files"
+    rm -rf "$import_home/spamassassin.new"
+    import_note "SpamAssassin's files, from $_h:"
+    import_note ""
+    behind "Reading them with this host's SpamAssassin" import_sa_run "$import_home/$_h/spamassassin"
+    _st=$?
+    if [ "$_st" = 1 ]; then
+        warn "they could not be read, and none is taken over: $(tail -n 1 "$import_home/.said")"
+        import_note "  They could not be read, and none is taken over."
+        import_note ""
+        return 0
+    fi
+    cat "$import_home/.sa-report" >>"$import_report"
+    import_note ""
+    _took=
+    while IFS= read -r _n; do
+        [ -f "$import_home/spamassassin.new/$_n" ] || continue
+        if [ -f "$cron_sa/$_n" ]; then cp -p "$cron_sa/$_n" "$cron_sa/$_n.before-import"; fi
+        cat "$import_home/spamassassin.new/$_n" >"$cron_sa/$_n" && chmod 644 "$cron_sa/$_n" && _took="$_took${_took:+, }$_n"
+    done <"$import_home/.sa-files"
+    if [ -n "$_took" ]; then
+        ok "taken over, in $cron_sa: $_took"
+        printf "SpamAssassin's files\t%s\n" "$_took" >>"$import_home/taken"
+        [ "$_st" = 0 ] || warn "SpamAssassin has something to say of them: see $import_report"
+    else
+        ok "they had nothing that this SpamAssassin does not have itself"
+    fi
+    rm -rf "$import_home/spamassassin.new" "$import_home/.sa-files" "$import_home/.sa-report" "$import_home/.said"
+}
+import_sa_run() {
+    PATH=$cron_path:$PATH perl ./frontend/import-sa.pl --etc "$cron_sa" --out "$import_home/spamassassin.new" \
+        --report "$import_home/.sa-report" "$1" >"$import_home/.sa-files" 2>"$import_home/.said"
+}
+# import_cron: digests and reminders go out if they did, and the reminders when
+# they did. The jobs that keep Maia in order run at this version's times.
+import_cron() {
+    _h=$(import_of cron)
+    if [ "${cron_state:-}" != added ]; then return 0; fi
+    if [ -z "$_h" ]; then _cr=; else _cr=$(awk -f ./frontend/import-cron.awk "$import_home/$_h/cron"); fi
+    [ -n "$_cr" ] || return 0
+    _dg=$(echo "$_cr" | sed -n 's/^digests=//p')
+    _rm=$(echo "$_cr" | sed -n 's/^reminders=//p')
+    cron_lines "$cron_account" >"$import_home/.cron"
+    _dg=$_dg _rm=$_rm _hn=$_h perl -p -e '
+        if ($ENV{_dg} eq "off") { s/^(\d.*send-quarantine-digests\.pl)/# ($ENV{_hn} sent no digests: without the # in front, they are sent)\n#$1/ }
+        if ($ENV{_rm} ne "off") { s/^#\S+ \S+ \S+ \S+ \S+(\t.*send-quarantine-reminders\.pl)/$ENV{_rm}$1/ }' "$import_home/.cron" >"$import_home/.cron.new"
+    if [ "$_dg" = off ]; then _w="it sent no digests, and none are sent"; else _w="digests are sent, as each account asks for them"; fi
+    if [ "$_rm" = off ]; then _w="$_w; nor reminders"; else _w="$_w; the reminder of what waits in the quarantine is sent when it was, $_rm"; fi
+    if crontab -u "$cron_account" "$import_home/.cron.new"; then
+        ok "mail from the maintenance jobs, as on $_h: $_w"
+        import_note "The maintenance jobs, as on $_h: $_w."
+        import_note ""
+    fi
+    rm -f "$import_home/.cron" "$import_home/.cron.new"
+}
+# import_domains: the domains of the old mail servers that Maia does not have,
+# each with where its mail went; and that for one it has without
+import_domains() {
+    [ -s "$import_home/domains" ] || return 0
+    stage "What the old hosts had: the mail domains"
+    _tool=$cron_scripts/maiadbtool.pl
+    [ -x "$_tool" ] || return 0
+    _added= _routed= _open= _other=
+    while IFS="$import_tab" read -r _d _r _w; do
+        # (read's fields: an empty route leaves the note in its place)
+        _r=$(awk -F '\t' -v d="$_d" '$1 == d { print $2; exit }' "$import_home/domains")
+        if [ "$_r" = here ]; then
+            if [ "$(delivery)" = local ]; then _r=local:; else _r=; fi
+        fi
+        _have=$(maia_domain_has maia.conf "$_d")
+        case "$?:$_have" in
+        0:= | 0:=:)
+            if [ -n "$_r" ]; then
+                if maia_domain_set maia.conf "$_d" "$_r" >/dev/null; then _routed="$_routed${_routed:+, }$_d ($_r)"; fi
+            else _open="$_open${_open:+, }$_d"; fi
+            ;;
+        0:=*)
+            _have=${_have#=}
+            if [ -n "$_r" ] && ! route_same "$_have" "$_r"; then _other="$_other${_other:+, }$_d (to $_have in Maia, $_r on the old mail server)"; fi
+            ;;
+        2:*)
+            if ! _out=$("$_tool" --add-domain "$_d" 2>&1 </dev/null); then
+                warn "$_d could not be added: $_out"
+                continue
+            fi
+            _added="$_added${_added:+, }$_d"
+            if [ -n "$_r" ]; then maia_domain_set maia.conf "$_d" "$_r" >/dev/null; else _open="$_open${_open:+, }$_d"; fi
+            ;;
+        *) warn "Maia's table of domains could not be read: $_have"; return 0 ;;
+        esac
+    done <"$import_home/domains"
+    import_note "Mail domains:"
+    if [ -n "$_added" ]; then ok "added to Maia's domains: $_added"; import_note "  Added: $_added"; fi
+    if [ -n "$_routed" ]; then ok "their mail goes where it went: $_routed"; import_note "  They were in Maia without a transport, and have the old mail server's now: $_routed"; fi
+    if [ -n "$_other" ]; then warn "left as Maia has them: $_other"; import_note "  Left as Maia has them: $_other"; fi
+    if [ -n "$_open" ]; then
+        warn "Postfix takes no mail for these until they have a transport, on the domain's"
+        warn "page in the web interface: $_open"
+        import_note "  Without a transport, which is for you to set: $_open"
+    fi
+    if [ -z "$_added$_routed$_other$_open" ]; then ok "Maia has all of them, with where their mail goes"; import_note "  Maia had all of them, with where their mail goes."; fi
+    import_note ""
+}
+# import_key_web: the web interface reads the key too, where it says in the
+# database that it is
+import_key_web() {
+    [ -s "$import_home/key" ] || return 0
+    _to=$(maia_conf_dir)/$(basename "$(cat "$import_home/key")")
+    if has_part web; then
+        for _c in /var/www/html/maia/config.php /var/www/maia/config.php /srv/http/maia/config.php /usr/local/www/maia-mailguard/config.php; do
+            [ -f "$_c" ] || continue
+            _g=$(ls -l "$_c" | awk '{ print $4 }')
+            if [ ! -f "$_to" ]; then
+                cp "$(cat "$import_home/key")" "$_to" && chown root "$_to"
+            fi
+            chgrp "$_g" "$_to" && chmod 440 "$_to"
+            break
+        done
+    fi
+    if wants_scripts && [ -f maia.conf ]; then
+        _err=$(perl -MDBI -e '
+            our ($dsn, $username, $password);
+            do "./maia.conf";
+            my $dbh = DBI->connect($dsn, $username, $password, { PrintError => 0, RaiseError => 0 }) or do { print $DBI::errstr; exit 1 };
+            defined $dbh->do("UPDATE maia_config SET key_file = ? WHERE id = 0", undef, $ARGV[0]) or do { print $dbh->errstr; exit 1 };' "$_to" 2>&1) \
+            || warn "the key's place could not be set for the web interface ($_err): set it in its system settings, $_to"
+    else
+        import_note "The web interface reads the key where its system settings say: $_to"
+    fi
+}
+# import_words: for the end of the install: what was taken over
+import_words() {
+    import_wanted || return 0
+    echo "This host took over the settings of $(cut -f 2 "$import_home/used" | sort -u | tr '\n' ' ' | sed -e 's/ $//' -e 's/ /, /g')."
+    if [ -s "$import_home/taken" ]; then
+        awk -F '\t' '{ print "  " $1 ": " $2 }' "$import_home/taken" | fold -s -w 76 | sed '/^  /!s/^/    /'
+    fi
+    echo "What was left out, and why, is in $import_report: look it over."
+    echo "$import_home holds passwords. Delete it, and the files of"
+    echo "maia-export, once this host does all that it should."
+    echo
 }

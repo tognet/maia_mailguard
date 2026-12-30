@@ -139,6 +139,9 @@ install_again() {
 # installed is looked over, as ./install --check does. Leaves install_bad=1,
 # and the problems in $install_bads, when something does not work.
 install_look() {
+  # (a host that takes over an earlier Maia: the rest of its settings)
+  . ./frontend/import.sh
+  import_finish
   stage "Looking over what was installed"
   echo "(this takes half a minute or so)"
   _il=$(mktemp /tmp/maia-look.XXXXXX) || return 0
@@ -191,6 +194,7 @@ install_look() {
 install_words() {
   if [ "${install_bad:-0}" = 0 ]; then stage "The install is done. What to do next:"
   else stage "The install is not complete (the end of this says what is wrong). What to do next:"; fi
+  import_words
 }
 # install_ends: the very end. With a problem, that is the last thing said, and
 # the status is 1.
