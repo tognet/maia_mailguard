@@ -1,0 +1,116 @@
+name: import
+
+# Taking over an earlier Maia. maia-export, which packs an old host's settings,
+# is tried with hosts laid out in folders, on Linux and on each BSD with its
+# own shell and tools, and on real hosts of about 2010: Debian 5, 6 and 7 with
+# their MySQL and PostgreSQL servers.
+#
+# Pull requests into maiad-hardening and pushes to it start it when they
+# change what it tests. It takes a few minutes. Every run can also be started
+# by hand from the Actions page.
+on:
+  pull_request:
+    branches: [maiad-hardening]
+    paths:
+      - 'maia-export'
+      - 'tests/import/**'
+      - '.github/workflows/import.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: maia-export (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Other systems' shells and awks
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends mksh busybox original-awk mawk gawk >/dev/null
+      - name: Test maia-export
+        run: sh tests/import/export.sh
+
+  bsd:
+    name: maia-export (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['FreeBSD', 'OpenBSD', 'NetBSD']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Test maia-export on FreeBSD
+        if: ${{ matrix.system == 'FreeBSD' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y perl5
+          run: |
+            sh tests/import/export.sh
+
+      - name: Test maia-export on OpenBSD
+        if: ${{ matrix.system == 'OpenBSD' }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          run: |
+            sh tests/import/export.sh
+
+      - name: Test maia-export on NetBSD
+        if: ${{ matrix.system == 'NetBSD' }}
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          copyback: false
+          prepare: |
+            for mirror in https://cdn.NetBSD.org https://ftp.NetBSD.org; do
+              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add perl && break
+            done
+          run: |
+            sh tests/import/export.sh
+
+  old:
+    name: on Debian ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Debian 5, 6 and 7: MySQL 5.0, 5.1 and 5.5, PostgreSQL 8.3, 8.4 and 9.1
+        release: [lenny, squeeze, wheezy]
+    steps:
+      - uses: actions/checkout@v5
+      # The packages of a retired release do not change; kept, a run does not
+      # depend on archive.debian.org being quick.
+      - uses: actions/cache@v4
+        with:
+          path: debs
+          key: old-debs-${{ matrix.release }}-v1
+      - name: Test maia-export on an old host
+        run: sh tests/import/old-hosts.sh "${{ matrix.release }}" "$PWD/debs"
