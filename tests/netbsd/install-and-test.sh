@@ -277,6 +277,12 @@ else
     fail "configtest.pl does not report maiad's install path as OK"
 fi
 
+# (on the BSDs a child that is still at work holds the port: tests/
+# maiad-stop.pl)
+note "maiad's stop, with a child that is busy"
+perl tests/maiad-stop.pl /usr/local/sbin/maiad
+failures=$((failures + $?))
+
 note "SpamAssassin's DMARC checks"
 sh tests/dmarc.sh _maia
 failures=$((failures + $?))
