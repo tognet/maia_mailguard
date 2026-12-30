@@ -823,7 +823,7 @@ if [ "$want_dump" = yes ]; then
         { PGPASSWORD=$db_password pg_dump ${db_host:+-h "$db_host"} ${db_port:+-p "$db_port"} -U "$db_user" -O -x "$db_name" 2>"$work/dump.err" || echo failed >"$work/dump.failed"; } \
             | gzip -c >"$box/database.sql.gz"
     fi
-    if [ -f "$work/dump.failed" ] || ! gzip -t "$box/database.sql.gz" 2>/dev/null; then
+    if [ -f "$work/dump.failed" ] || ! gzip -dc <"$box/database.sql.gz" >/dev/null 2>&1; then
         die "the dump did not work: $(tail -n 2 "$work/dump.err")"
     fi
     printf 'file\tdatabase.sql.gz\t\ta dump of the database\n' >>"$manifest"
@@ -842,7 +842,7 @@ version schema "$(db_value schema)"
 
 file=$out_dir/$name-$stamp.tar.gz
 ( cd "$stage" && tar cf - "$name" ) | gzip -9 >"$stage/file" || die "the file could not be made"
-gzip -t "$stage/file" 2>/dev/null || die "the file could not be made"
+gzip -dc <"$stage/file" >/dev/null 2>&1 || die "the file could not be made"
 mv -f "$stage/file" "$file" || die "could not write $file"
 chmod 600 "$file"
 
