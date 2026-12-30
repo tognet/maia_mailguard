@@ -475,6 +475,11 @@ firewall_summary
 # Last, and on its own: how to become the web interface's administrator.
 # With mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses.
+# (a host that took over an earlier Maia has its administrators)
+if import_admins_there; then
+stage "Last step: log in"
+import_admins "$web_scheme://$host/maia/"
+else
 stage "Last step: register Maia's first administrator"
 if [ "$(delivery)" = local ]; then
 echo    "Log in at"
@@ -486,6 +491,7 @@ echo    "  $web_scheme://$host/maia/internal-init.php"
 echo    "Maia sends its login credentials to the email address given in that form."
 echo    "Then log in with them at (note the \"super=register\" argument)"
 echo    "  $web_scheme://$host/maia/login.php?super=register"
+fi
 fi
 echo
 else

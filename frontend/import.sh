@@ -387,9 +387,56 @@ import_unattended() {
         ;;
     esac
     import_use "$_first"
+    import_old_facts "" || true
     import_keep || { fail "$import_home cannot be written"; return 1; }
     trap - EXIT
     ok "read what was exported on $(echo "$import_hosts" | sed 's/ /, /g')"
+}
+
+# import_old_facts SERVER: how the old database is reached, for the copy
+# (import_in/old-database): SERVER, or else as its host said it, "localhost"
+# being that host
+import_old_facts() {
+    _h=$(import_of database)
+    [ -n "$_h" ] || return 1
+    # (on the old host itself: by that host's name. One that was typed is meant)
+    _os=${1:-$(import_db "$_h" host)}
+    [ -n "${1:-}" ] || case "$_os" in "" | localhost | 127.* | ::1 | /*) _os=$_h ;; esac
+    (
+        umask 077
+        for _n in type host port name user password; do
+            if [ "$_n" = host ]; then _ov=$_os; else _ov=$(import_db "$_h" "$_n"); fi
+            printf '%s\t%s\n' "$_n" "$_ov"
+        done >"$import_in/old-database"
+    )
+}
+
+# import_port_closed HOST PORT: nothing takes a connection there. Status 1 where
+# something does, and where this host has nothing to find out with.
+import_port_closed() {
+    if perl -MIO::Socket::INET -e 1 2>/dev/null; then
+        perl -MIO::Socket::INET -e '
+            my $s = IO::Socket::INET->new(PeerAddr => $ARGV[0], PeerPort => $ARGV[1], Proto => "tcp", Timeout => 8);
+            exit($s || $ARGV[0] =~ /:/ ? 1 : 0);' "$1" "$2" 2>/dev/null
+        return
+    fi
+    command -v nc >/dev/null 2>&1 || return 1
+    ! nc -z -w 8 "$1" "$2" >/dev/null 2>&1 </dev/null
+}
+# import_how_text: what lets a new host in, as maia-export wrote it on the
+# database's own host, for a question
+import_how_text() {
+    for _d in $import_hosts; do
+        [ -f "$import_in/$_d/database-access.txt" ] || continue
+        printf '
+
+'
+        cat "$import_in/$_d/database-access.txt"
+        return 0
+    done
+    printf '
+
+maia-export says what to change there, when it is run on that server.'
 }
 
 # import_keep: from the temporary folder to the one that stays. An earlier
@@ -541,6 +588,12 @@ import_key_file() {
         import_note "$1: \$key_file: the key of the mail that is stored encrypted, $3 on $2, is NOT in what was exported. That mail cannot be read without it, and new mail is not encrypted."
         return 0
     fi
+    # (maiad does not start with one that is not as generate-key.pl makes them)
+    if ! perl -e 'open(my $f, "<", $ARGV[0]) or exit 1; binmode $f; my $k = ""; sysread($f, $k, 64); exit($k =~ /\A[^\0]{56}(?:\r?\n)?\z/s ? 0 : 1)' "$_key"; then
+        printf '%s\t%s\tunfit\n' "$2" "$3" >"$import_home/key-missing"
+        import_note "$1: \$key_file: $3 on $2, the key of the mail that is stored encrypted, is not 56 bytes long, as maiad needs it, or has a byte of zero in it. maiad would not start with it, so it is not named here: that mail cannot be read, and new mail is not encrypted. The file is $_key."
+        return 0
+    fi
     printf '%s\n' "$_key" >"$import_home/key"
     _kp=$(maia_conf_dir)/$_kn _km=$2 perl -i -0777 -p -e '
         my $line = "\$key_file = \x27$ENV{_kp}\x27;";
@@ -554,6 +607,7 @@ import_key_file() {
 import_before_maiad() {
     import_wanted || return 0
     import_in=$import_home
+    # (the account, and SpamAssassin's folder: cron_account, cron_sa)
     [ -n "${cron_account:-}" ] || cron_values
     stage "What the old hosts had: the mail templates and the key"
     if [ -s "$import_home/key" ]; then
@@ -566,6 +620,10 @@ import_before_maiad() {
         else
             fail "the key of the mail that is stored encrypted could not be put at $_to"
         fi
+    elif grep "unfit$" "$import_home/key-missing" >/dev/null 2>&1; then
+        warn "The old Maia Mailguard named a key for stored mail that maiad cannot use"
+        warn "($(cut -f 1,2 "$import_home/key-missing" | sed 's/	/: /')): it is not 56 bytes long, or has a byte of zero"
+        warn "in it. It is not named here. Mail that was stored encrypted cannot be read."
     elif [ -f "$import_home/key-missing" ]; then
         warn "The old Maia Mailguard stored mail encrypted, and its key is not in what was"
         warn "exported ($(sed 's/	/: /' "$import_home/key-missing")). Without it, that mail cannot be read. Copy it"
@@ -573,6 +631,8 @@ import_before_maiad() {
         warn "web interface's system settings."
     fi
     import_templates
+    import_db_install
+    import_db_settings
 }
 # import_templates: those that the old site had changed, in place of Maia's. An
 # old one of Maia's own is not taken for that (upgrade/shipped-checksums.txt).
@@ -696,9 +756,11 @@ import_cron() {
     fi
     rm -f "$import_home/.cron" "$import_home/.cron.new"
 }
-# import_domains: the domains of the old mail servers that Maia does not have,
-# each with where its mail went; and that for one it has without
+# import_domains [CONF [known]]: the domains of the old mail servers that Maia
+# does not have, each with where its mail went; and that for one it has without.
+# With "known", those that it has alone. CONF is maia.conf, else the one here.
 import_domains() {
+    _mc=${1:-maia.conf} _known=${2:-}
     [ -s "$import_home/domains" ] || return 0
     stage "What the old hosts had: the mail domains"
     _tool=$cron_scripts/maiadbtool.pl
@@ -710,24 +772,26 @@ import_domains() {
         if [ "$_r" = here ]; then
             if [ "$(delivery)" = local ]; then _r=local:; else _r=; fi
         fi
-        _have=$(maia_domain_has maia.conf "$_d")
+        _have=$(maia_domain_has "$_mc" "$_d")
         case "$?:$_have" in
         0:= | 0:=:)
             if [ -n "$_r" ]; then
-                if maia_domain_set maia.conf "$_d" "$_r" >/dev/null; then _routed="$_routed${_routed:+, }$_d ($_r)"; fi
+                if maia_domain_set "$_mc" "$_d" "$_r" >/dev/null; then _routed="$_routed${_routed:+, }$_d ($_r)"; fi
             else _open="$_open${_open:+, }$_d"; fi
             ;;
         0:=*)
             _have=${_have#=}
-            if [ -n "$_r" ] && ! route_same "$_have" "$_r"; then _other="$_other${_other:+, }$_d (to $_have in Maia, $_r on the old mail server)"; fi
+            # (when the old database is copied once more, that is as it should be)
+            if [ -n "$_r" ] && [ "$_known" != known ] && ! route_same "$_have" "$_r"; then _other="$_other${_other:+, }$_d (to $_have in Maia, $_r on the old mail server)"; fi
             ;;
         2:*)
+            [ "$_known" != known ] || continue
             if ! _out=$("$_tool" --add-domain "$_d" 2>&1 </dev/null); then
                 warn "$_d could not be added: $_out"
                 continue
             fi
             _added="$_added${_added:+, }$_d"
-            if [ -n "$_r" ]; then maia_domain_set maia.conf "$_d" "$_r" >/dev/null; else _open="$_open${_open:+, }$_d"; fi
+            if [ -n "$_r" ]; then maia_domain_set "$_mc" "$_d" "$_r" >/dev/null; else _open="$_open${_open:+, }$_d"; fi
             ;;
         *) warn "Maia's table of domains could not be read: $_have"; return 0 ;;
         esac
@@ -771,13 +835,55 @@ import_key_web() {
         import_note "The web interface reads the key where its system settings say: $_to"
     fi
 }
+# import_admins_look: the administrators of the old database, where this Maia
+# has it or a copy: import_admin_names
+import_admins_look() {
+    import_admin_names=
+    [ -f "$import_home/db-copied" ] || [ "$(tmpl IMPORT_DB)" = keep ] || return 0
+    [ -f maia.conf ] || return 0
+    import_admin_names=$(perl -MDBI -e '
+        our ($dsn, $username, $password);
+        do "./maia.conf";
+        my $dbh = DBI->connect($dsn, $username, $password, { PrintError => 0, RaiseError => 0 }) or exit 1;
+        my @n = map { $_->[0] } @{ $dbh->selectall_arrayref("SELECT user_name FROM maia_users WHERE user_level = \x27S\x27 ORDER BY id") || [] };
+        splice(@n, 4, @n - 4, "...") if @n > 5;
+        print join(", ", @n);' 2>/dev/null)
+}
+import_admins_there() { [ -n "${import_admin_names:-}" ]; }
+# import_admins URL: for the end of the install, in place of how the first
+# administrator registers. Status 1 where there is none yet.
+import_admins() {
+    import_admins_there || return 1
+    echo "The accounts are those of the old Maia Mailguard, and its administrators are"
+    echo "administrators here: $import_admin_names"
+    echo "Log in at"
+    echo "  ${1}login.php"
+    if [ "$(delivery)" = local ]; then
+        echo "with a mailbox's address and password: each needs an account on this host."
+    fi
+}
 # import_words: for the end of the install: what was taken over
 import_words() {
     import_wanted || return 0
+    import_admins_look
     echo "This host took over the settings of $(cut -f 2 "$import_home/used" | sort -u | tr '\n' ' ' | sed -e 's/ $//' -e 's/ /, /g')."
     if [ -s "$import_home/taken" ]; then
         awk -F '\t' '{ print "  " $1 ": " $2 }' "$import_home/taken" | fold -s -w 76 | sed '/^  /!s/^/    /'
     fi
+    if [ -f "$import_home/db-copied" ]; then
+        echo
+        echo "The old database was copied at $(cat "$import_home/db-copied"). The old hosts can work on"
+        echo "until this one takes their place. What comes in there is in the old database"
+        echo "alone: when you switch, stop them, and copy it again: ./install --import-db"
+    elif [ -f "$import_home/db-failed" ]; then
+        echo
+        cat "$import_home/db-failed"
+        echo "Put that right, then: ./install --import-db"
+    elif [ "$(tmpl IMPORT_DB)" = later ] || { [ -z "$(tmpl IMPORT_DB)" ] && [ -s "$import_home/old-database" ] && grep -q -x -e DB_INSTALL -e 'DB_LOAD_TABLES=yes' installer.tmpl; }; then
+        echo
+        echo "The old database is not copied yet: ./install --import-db does it."
+    fi
+    if [ -f "$import_home/db-back" ]; then echo; cat "$import_home/db-back"; fi
     echo "What was left out, and why, is in $import_report: look it over."
     echo "$import_home holds passwords. Delete it, and the files of"
     echo "maia-export, once this host does all that it should."

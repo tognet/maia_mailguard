@@ -3288,6 +3288,12 @@ sub layout_plan_mysql($) {
     my ($charset) = $dbh->selectrow_array("SELECT @\@character_set_database");
     push @{$plan->{notes}}, (($version || '') =~ /mariadb/i ? "MariaDB" : "MySQL") .
                             " database, server version $version, character set $charset";
+    if (($version || '') =~ /^(\d+)\.(\d+)\.(\d+)/ && sprintf('%d%03d%03d', $1, $2, $3) < 5005003) {
+        layout_problem($plan, "This server is too old for this Maia, which keeps subjects and names as " .
+                              "utf8mb4: that came with MySQL 5.5.3.\n" .
+                              "The database can be copied to a newer server: docs/import.txt.");
+        return $plan;
+    }
 
     my (%t, @missing);
     foreach my $name (layout_tables()) {

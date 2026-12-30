@@ -76,6 +76,7 @@ sa_sql_setup() {
   sa_sql_run setup
   # (a host that takes over an earlier Maia: before maiad starts)
   . ./frontend/import.sh
+  . ./frontend/import-db.sh
   import_before_maiad
   return 0
 }

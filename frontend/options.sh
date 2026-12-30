@@ -25,8 +25,8 @@
 #                   the folder ./install was called from
 #
 # An option that is something to do instead of installing is in opt_do:
-# help, which (-n), show-roles, check, cron or sa-channels; else opt_do is
-# install.
+# help, which (-n), show-roles, check, cron, import-db or sa-channels; else
+# opt_do is install.
 # (sa-channels, on a host that has no Maia: options_do makes it install, with
 # the channels as a setting.)
 
@@ -67,6 +67,8 @@ answered with yes.
   --import PATH...  a new host that takes over an earlier Maia Mailguard:
                   PATH is a folder with the files that maia-export wrote on
                   the old hosts, or such a file (below)
+  --import-db     copy the old Maia Mailguard's database into this one's,
+                  now or once more (below)
   --rescue        rescue mode, for a host whose Maia Mailguard is past
                   upgrading: files and config are moved aside, and Maia
                   is installed as if new (below)
@@ -119,6 +121,12 @@ The installer asks its questions as on any new host, with the old hosts'
 answers filled in. The same folder serves every new host of a site: each
 takes what is for its parts. See docs/import.txt.
 
+--import-db copies what the old Maia Mailguard's database holds into the one
+that this host uses. An install with --import does it too; what comes in on
+the old hosts after that is only in the old one. So when you switch, stop
+them, and run this once more. It shows what both hold, and asks. The old
+database is only read from; what the new one has is replaced.
+
 --rescue, rescue mode, is for a host whose Maia Mailguard, or the mail
 setup around it, is past upgrading:
 
@@ -152,9 +160,9 @@ HELP
 # which could not, otherwise
 options_read() {
     opt_do=install opt_channels_add= opt_channels_remove=
-    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0
+    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0 _importdb=0
     # (./install has read them already, and the installer reads them again)
-    case " $* " in *" --import"*) MAIA_INSTALL_IMPORT= ;; esac
+    case " $* " in *" --import "* | *" --import="*) MAIA_INSTALL_IMPORT= ;; esac
     for _o in "$@"; do
         # (what follows --import, up to the next option)
         case "$_imports:$_o" in
@@ -165,6 +173,7 @@ options_read() {
         _imports=0
         case "$_o" in
         --import) _imports=1 ;;
+        --import-db) _importdb=1 ;;
         --import=*) options_import "${_o#--import=}" || return 2 ;;
         -h | --help) _help=1 ;;
         -n) _which=1 ;;
@@ -268,6 +277,7 @@ options_read() {
     elif [ "$_roles" = 1 ]; then opt_do=show-roles
     elif [ "$_check" = 1 ]; then opt_do=check
     elif [ "$_cron" = 1 ]; then opt_do=cron
+    elif [ "$_importdb" = 1 ]; then opt_do=import-db
     elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
     fi
     return 0
@@ -289,7 +299,7 @@ options_import() {
     export MAIA_INSTALL_IMPORT
 }
 
-# options_do: for show-roles, check, cron and sa-channels, which need no installer:
+# options_do: for show-roles, check, cron, import-db and sa-channels, which need no installer:
 # done, and its status is theirs. (help and which are the caller's to do.)
 # sa-channels on a host that has no Maia, or with --rescue, is an install
 # with the channels: opt_do is install then, and the caller goes on.
@@ -313,6 +323,7 @@ options_do() {
         fi
         ;;
     cron) sh ./upgrade/maia-upgrade.sh --cron ;;
+    import-db) sh ./frontend/import-db-run.sh ;;
     sa-channels)
         if [ "${MAIA_INSTALL_RESCUE:-0}" != 1 ] && sh ./upgrade/maia-upgrade.sh --installed; then
             _chs=0

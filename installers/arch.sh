@@ -409,7 +409,9 @@ echo    " $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
-if [ "$(delivery)" = local ]; then
+# (a host that took over an earlier Maia has its administrators)
+if import_admins "$web_scheme://$host/maia/"; then :
+elif [ "$(delivery)" = local ]; then
 echo    "if everything passes, register the first administrator by logging in at"
 echo    " $web_scheme://${host}/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
@@ -424,6 +426,7 @@ echo    "log into the url below (note the super=register arg)"
 echo    " $web_scheme://${host}/maia/login.php?super=register"
 fi
 echo
+if ! import_admins_there; then
 echo	"There have been reports of the admin having to log in with"
 echo 	"super=register more than once before the admin option appears"
 echo	"in their welcome page"
@@ -431,6 +434,7 @@ echo
 echo	"You can achieve the same thing by setting the user_level to S in" 
 echo	"the maia_users table for the admin user"
 echo
+fi
 # HTTPS, and its certificate (frontend/https.sh)
 https_summary
 echo
