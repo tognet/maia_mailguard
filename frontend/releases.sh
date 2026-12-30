@@ -1,5 +1,5 @@
 # frontend/releases.sh: which release of which system this host runs, and
-# the releases Maia's installers no longer cover, or soon will not. Read by
+# the releases Maia's installers no longer cover. Read by
 # ./install, by the installers (release_check, installer-lib.sh) and by
 # frontend/release-note.sh, from the top of the source tree.
 #
@@ -17,8 +17,7 @@
 #   rel_name            the system's name, for someone to read
 #   rel_state           past      its publisher's support has ended
 #                       old       too old for this version of Maia
-#                       leaving   it has an installer still, for the last time
-#                       (empty)   none of these
+#                       (empty)   neither of these
 #   rel_ended           when its support ended, where that is worth saying
 #   rel_go              what to run Maia on instead
 #
@@ -63,7 +62,7 @@ release_state() {
     case "$rel_major" in
     [1-9]) rel_state=past ;;
     10) rel_state=past; rel_ended="on 30 June 2024" ;;
-    11) rel_state=leaving; rel_ended="on 31 August 2026" ;;
+    11) rel_state=past; rel_ended="on 31 August 2026" ;;
     esac
     ;;
   ubuntu)
@@ -165,20 +164,6 @@ EOT
 $rel_name is too old for this version of Maia Mailguard, which has no installer for it.
 
 Upgrade this system, or use another host, and run the installer there. For Maia: $rel_go.
-EOT
-    ;;
-  leaving:install)
-    cat <<EOT
-$rel_name $_ended. It no longer gets the regular security fixes, and its packages cannot always be had any longer: an install can fail partway, and Maia's installer for it is no longer tested.
-
-That installer will be removed after Maia Mailguard 1.0.6. Better to upgrade this system first, or to use another host: $rel_go.
-EOT
-    ;;
-  leaving:upgrade)
-    cat <<EOT
-$rel_name $_ended: it no longer gets the regular security fixes, and its packages cannot always be had any longer.
-
-Maia's installer for it will be removed after Maia Mailguard 1.0.6. The Maia Mailguard on this host can be upgraded now, but a later version may not do it. Upgrade the system soon: $rel_go.
 EOT
     ;;
   esac
