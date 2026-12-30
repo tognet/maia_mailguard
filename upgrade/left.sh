@@ -239,6 +239,29 @@ signatures_left() {
     echo "Have it run, now and after each boot:"
     echo "  $(service_turn_on "$sig_off")"
 }
+# clamd_left: clamd is set to start at boot, and does not run: the upgrade could
+# not start it (maia-upgrade.sh)
+clamd_left() {
+    [ "${has_scanner:-0}${role_scan:-0}" = 11 ] || return 0
+    clamd_find
+    [ -n "$clamd_off" ] || return 0
+    echo
+    warn "$clamd_off, the virus scanner's daemon, does not run. Every"
+    warn "message is scanned by clamscan without it, which is much slower."
+    if ! signatures_here; then
+        echo "It needs ClamAV's signatures, which freshclam fetches. Once they are here:"
+    elif [ "$OS" = linux ]; then
+        echo "See why (journalctl -u $clamd_off), and start it:"
+    else
+        echo "See why, in the log that LogFile in clamd.conf names, and start it:"
+    fi
+    case "$OS" in
+    freebsd) echo "  service $clamd_off start" ;;
+    openbsd) echo "  rcctl start $clamd_off" ;;
+    netbsd) echo "  /etc/rc.d/$clamd_off start" ;;
+    *) echo "  systemctl start $clamd_off" ;;
+    esac
+}
 # firewall_left: this host's firewall keeps ports closed that Maia's parts are
 # reached on (fw_here, in frontend/firewall.sh). The installers before 1.0.6
 # opened some of them in firewalld, and not the one that mail programs send
