@@ -1,0 +1,32 @@
+name: openbsd
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  today:
+    name: from today's installer (openbsd 8.0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: mkdir upgrade-from && git archive 1ecd77725be839661f1872b1b2226cd69a2d0756 | tar -x -C upgrade-from
+      - run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || true
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then exit 0; fi
+            sleep 30
+          done
+          exit 1
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/no-nightly.sh || exit 1
+            sh tests/from-today.sh upgrade-from openbsd

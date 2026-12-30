@@ -1,0 +1,31 @@
+name: linux-installers
+on:
+  workflow_dispatch:
+    inputs:
+      installer:
+        default: all
+
+permissions:
+  contents: read
+jobs:
+  today:
+    name: from today's installer (${{ matrix.installer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {installer: debian-13, image: 'debian:13'}
+          - {installer: ubuntu-24, image: 'ubuntu:24.04'}
+          - {installer: rocky-10, image: 'rockylinux/rockylinux:10'}
+          - {installer: rocky-9, image: 'rockylinux/rockylinux:9'}
+          - {installer: fedora, image: 'fedora:45'}
+          - {installer: arch, image: 'archlinux:latest'}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: mkdir upgrade-from && git archive 1ecd77725be839661f1872b1b2226cd69a2d0756 | tar -x -C upgrade-from
+      - run: bash tests/linux/start-system.sh ${{ matrix.image }}
+      - run: docker exec -w /root/maia maia-test sh tests/from-today.sh upgrade-from ${{ matrix.installer }}
