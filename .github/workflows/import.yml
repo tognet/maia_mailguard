@@ -20,6 +20,9 @@ on:
       - 'frontend/import*'
       - 'frontend/questions.sh'
       - 'frontend/options.sh'
+      - '*/cfg_t*/**'
+      - '*/scripts/process-changes.sh'
+      - 'maia_templates/**'
       - 'tests/import/**'
       - '.github/workflows/import.yml'
   workflow_dispatch:
@@ -46,6 +49,10 @@ jobs:
         run: sh tests/import/export.sh
       - name: Test ./install --import, up to its summary
         run: sudo sh tests/import/questions.sh
+      - name: Test what becomes of the old settings
+        run: |
+          sudo apt-get install -y -q --no-install-recommends spamassassin php-cli >/dev/null
+          sudo sh tests/import/settings.sh
 
   database:
     name: maia-db-import.pl
@@ -98,7 +105,8 @@ jobs:
             pkg install -y perl5
           run: |
             sh tests/import/export.sh || exit 1
-            sh tests/import/questions.sh
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh
 
       - name: Test maia-export on OpenBSD
         if: ${{ matrix.system == 'OpenBSD' }}
@@ -108,7 +116,8 @@ jobs:
           copyback: false
           run: |
             sh tests/import/export.sh || exit 1
-            sh tests/import/questions.sh
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh
 
       - name: Test maia-export on NetBSD
         if: ${{ matrix.system == 'NetBSD' }}
@@ -122,7 +131,8 @@ jobs:
             done
           run: |
             sh tests/import/export.sh || exit 1
-            sh tests/import/questions.sh
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh
 
   old:
     name: on Debian ${{ matrix.release }}

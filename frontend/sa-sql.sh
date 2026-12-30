@@ -73,7 +73,11 @@ sa_sql_run() {
 # here is left off, and said: Maia works without.
 sa_sql_setup() {
   stage "SpamAssassin's Bayes data and TxRep, in Maia's database"
-  sa_sql_run setup || return 0
+  sa_sql_run setup
+  # (a host that takes over an earlier Maia: before maiad starts)
+  . ./frontend/import.sh
+  import_before_maiad
+  return 0
 }
 
 # sa_sql_here: this host keeps SpamAssassin's Bayes data or TxRep in the

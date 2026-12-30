@@ -47,4 +47,7 @@ if [ "$(delivery)" = local ]; then
     maia_auth_imap "$f" || { fail "could not set the web interface's logins to IMAP in $f"; exit 1; }
   done
 fi
+# an earlier Maia's settings, for a host that takes it over (IMPORT)
+. ./frontend/import.sh
+import_confs || exit 1
 ok "maia.conf, maiad.conf and config.php are written"
