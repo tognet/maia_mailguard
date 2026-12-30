@@ -196,11 +196,10 @@ sub open_it {
     my $password = defined $f->{password} ? $f->{password} : '';
     my $dbh;
     if ($mysql) {
-        # As this client does it by itself first, encrypted where both can; old
-        # servers have no encryption that a client of today takes, so without
-        # it then; and one that keeps passwords the newest way, and has no
-        # encryption, has to be asked for its key.
-        for my $how ('', ';mysql_ssl=0', ';mysql_ssl=0;mysql_get_server_pubkey=1') {
+        # Encrypted first, where both can: MySQL 8 lets nobody in otherwise who
+        # was not there before. Old servers have no encryption that a client of
+        # today takes: so without it then, and as the client has it by itself.
+        for my $how (';mysql_ssl=1;mysql_ssl_optional=1', ';mysql_ssl=0', '') {
             $dbh = DBI->connect("DBI:mysql:database=$f->{name};host=$f->{host};port=$port;mysql_connect_timeout=20$how",
                                 $f->{user}, $password, { PrintError => 0, RaiseError => 0, AutoCommit => 1, mysql_enable_utf8 => 0 });
             # (nothing answers there, or it answers and says no)

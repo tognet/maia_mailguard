@@ -54,7 +54,7 @@ jobs:
         run: |
           sudo systemctl stop mysql postgresql 2>/dev/null || true
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mariadb-server mariadb-client postgresql libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl >/tmp/apt.log 2>&1 || { tail -n 30 /tmp/apt.log; exit 1; }
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mariadb-server mariadb-client postgresql libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/tmp/apt.log 2>&1 || { tail -n 30 /tmp/apt.log; exit 1; }
           sudo systemctl stop mariadb postgresql 2>/dev/null || true
       - name: Copy old databases into new ones
         run: sudo sh tests/import/database.sh

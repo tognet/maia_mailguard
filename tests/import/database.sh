@@ -98,9 +98,7 @@ new() {
     mysql84)
         my8 -e "DROP DATABASE IF EXISTS maia; CREATE DATABASE maia; DROP USER IF EXISTS maia; CREATE USER maia IDENTIFIED BY 'pw'; GRANT ALL ON maia.* TO maia"
         my8 --default-character-set=utf8mb4 maia <"$top/files/maia-mysql-freebsd.sql"
-        MAIA_DB_TYPE=mysql MAIA_DB_PORT=33307 _dsn="DBI:mysql:database=maia;host=127.0.0.1;port=33307"
-        # (Perl's driver of this system, which may have no encryption with it)
-        my8 -e "SELECT 1" >/dev/null
+        MAIA_DB_TYPE=mysql MAIA_DB_PORT=33307 _dsn="DBI:mysql:database=maia;host=127.0.0.1;port=33307;mysql_ssl=1;mysql_ssl_optional=1"
         ;;
     esac
     export MAIA_DB_TYPE MAIA_DB_PORT
@@ -157,7 +155,10 @@ if perl "$work/maiadbtool.pl" --check-layout >"$work/said" 2>&1 && perl "$work/m
 if [ "$my84" = yes ]; then
     old mysql84 1.0; new mysql84
     if source_of mysql84 | import --copy >"$work/said" 2>&1; then
-        MAIA_DB_TYPE=mysql; arrived mysql 1.0 "MySQL 8.4 into MySQL 8.4"
+        MAIA_DB_TYPE=mysql MAIA_DB_OPTIONS=";mysql_ssl=1;mysql_ssl_optional=1"
+        export MAIA_DB_OPTIONS
+        arrived mysql 1.0 "MySQL 8.4 into MySQL 8.4"
+        unset MAIA_DB_OPTIONS
     else fail "--copy from MySQL 8.4 to MySQL 8.4:"; cat "$work/said"; fi
     new pgsql
     if source_of mysql84 | import --copy >"$work/said" 2>&1; then arrived mysql 1.0 "MySQL 8.4 into PostgreSQL"; else fail "--copy from MySQL 8.4:"; cat "$work/said"; fi
