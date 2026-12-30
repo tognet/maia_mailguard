@@ -27,9 +27,9 @@ the same way, with more to it: see "From the FreeBSD package" below. So is
 a Linux install laid out as before 1.05: see "From a Linux install from
 before 1.05".
 
-To install as on a new host instead, with what is there moved aside and
-Maia's database cleared, run the installer with --rescue: see "Starting
-over" below.
+To install as on a new host instead, with what is there moved aside, run the
+installer with --rescue: see "Rescue mode" below. Maia's database is kept for
+the new install, unless it is ticked to be wiped.
 
 An install that did not finish is not upgraded, but started again: see the
 next section.
@@ -123,8 +123,8 @@ What it does
 
    The mail templates, the web interface's themes, maiad's systemd unit or
    FreeBSD, OpenBSD or NetBSD rc script, and the SpamAssassin files Maia
-   brings (clamav.cf, sanesecurity.cf, kam_maia_scores.cf) are replaced only when they are as
-   Maia shipped them: their checksum is one of those in
+   brings (clamav.cf, sanesecurity.cf, kam_maia_scores.cf) are replaced only
+   when they are as Maia shipped them: their checksum is one of those in
    upgrade/shipped-checksums.txt. One that was changed on this host is kept,
    and this version's goes beside it as <file>.pkgnew.
 
@@ -660,9 +660,9 @@ Then, besides what an upgrade of 1.05 or later does:
   everything is in the backup folder first. Its message about removing the
   vscan account by hand does not apply: maiad still runs as vscan.
 - It moves the configuration from /usr/local/etc/maia to
-  /usr/local/etc/maia-mailguard, brought up to date as above. A mail template changed on the host (unlike its .dist copy) is
-  kept; the others are this version's. The .bak and .dist files stay in the
-  backup folder.
+  /usr/local/etc/maia-mailguard, brought up to date as above. A mail template
+  changed on the host (unlike its .dist copy) is kept; the others are this
+  version's. The .bak and .dist files stay in the backup folder.
 - It leaves links at the old places, so that paths in the configuration and
   cron jobs keep working:
 
@@ -710,11 +710,12 @@ for instance:
   /var/amavisd/maia/templates    the mail templates
   amavisd.service, or /etc/init.d/amavisd, which starts the daemon
 
-No two of these installs need be alike, so the upgrade first looks for each
-of these paths: in the service that starts the daemon, in maia.conf's
-$script_dir and $template_dir, and in the usual places. It shows all that it
-found, and asks once whether that is right. After a no, each path is kept,
-corrected or left out (-) by itself. Nothing happens before that. To see what it finds without changing anything:
+No two of these installs need be alike, so the upgrade first looks for each of
+these paths: in the service that starts the daemon, in maia.conf's $script_dir
+and $template_dir, and in the usual places. It shows all that it found, and
+asks once whether that is right. After a no, each path is kept, corrected or
+left out (-) by itself. Nothing happens before that. To see what it finds
+without changing anything:
 
   sh upgrade/maia-upgrade.sh --find
 
@@ -726,8 +727,9 @@ upgrade again.
 Besides what an upgrade of 1.05 or later does, it then:
 
 - moves the daemon's configuration and maia.conf to /etc/maia/maiad.conf and
-  /etc/maia/maia.conf, brought up to date as above; and the mail templates to /var/lib/maia/templates, where one that
-  is not as Maia shipped it is kept, with this version's as .pkgnew;
+  /etc/maia/maia.conf, brought up to date as above; and the mail templates to
+  /var/lib/maia/templates, where one that is not as Maia shipped it is kept,
+  with this version's as .pkgnew;
 - installs this version's maiad as /usr/local/sbin/maiad, and the scripts
   in /var/lib/maia/scripts;
 - leaves a link at each old place (the old daemon's too), so that paths in
@@ -1077,16 +1079,16 @@ anything, without --rescue too (on Debian and Ubuntu when the database is to
 be made on this host: DB_INSTALL in installer.tmpl), and says what pkg or
 apt-get would remove.
 
-Its data folder (/var/lib/mysql on Linux, /var/db/mysql on FreeBSD,
-/var/mysql on OpenBSD, /var/db/mariadb on NetBSD) is renamed beside
-itself, to <folder>.maia-rescue-DATE, with every database in it, and an empty one
-made in its place; the server, or the installer, makes its system tables
-when it starts. The conflicting packages are removed, with what depends on
-them (they are listed first): on FreeBSD with pkg delete, and what they left
-in /usr/local/etc/mysql goes to the backup folder, and the installer then
+Its data folder (/var/lib/mysql on Linux, /var/db/mysql on FreeBSD, /var/mysql
+on OpenBSD, /var/db/mariadb on NetBSD) is renamed beside itself, to
+<folder>.maia-rescue-DATE, with every database in it, and an empty one made in
+its place; the server, or the installer, makes its system tables when it
+starts. The conflicting packages are removed, with what depends on them (they
+are listed first): on FreeBSD with pkg delete, and what they left in
+/usr/local/etc/mysql goes to the backup folder, and the installer then
 installs mysql84-server; on Debian and Ubuntu with apt-get purge, and the
-installer then installs mariadb-server. To have the old data back: stop the server, move the new
-data folder away and rename the old one back.
+installer then installs mariadb-server. To have the old data back: stop the
+server, move the new data folder away and rename the old one back.
 
 A server that cannot be used may still run, or keep being restarted:
 mysqld_safe restarts one that crashes, as one with damaged data may do
@@ -1142,20 +1144,19 @@ is not its data: the install stops there, with the end of its log. When
 --rescue lists the server, it says too when its program does not run at all
 (a package to reinstall first) or the disk is nearly full.
 
-Unattended, --rescue or MAIA_INSTALL_RESCUE=1 stands for the list as it
-comes and for typing "rescue". The database server is started over only
-where it cannot be used as it is, and only with
-MAIA_INSTALL_RESCUE_DBSERVER=erase (without it, that case stops having
-changed nothing). Where it can be used, Maia's database is kept as long as
-it is in order: with DB_INSTALL in installer.tmpl, --rescue puts the
-database and its login there in place of that, with DB_KEPT=yes.
-MAIA_INSTALL_RESCUE_MAIADB=wipe wipes it instead, for the install to make it
-again. MAIA_INSTALL_RESCUE_DUMP=1 asks for the dump,
-MAIA_INSTALL_RESCUE_APACHE=1 ticks the web server's line, and MAIA_INSTALL_RESCUE_KEEP names the lines
-to leave alone, as the list has them: maia, dbserver, maiadb, postfix,
-dovecot, clamav, spamassassin, cron (MAIA_INSTALL_RESCUE_KEEP="postfix
-dovecot"). installer.tmpl has an install's lines, with DB_INSTALL for a
-database on this host.
+Unattended, --rescue or MAIA_INSTALL_RESCUE=1 stands for the list as it comes
+and for typing "rescue". The database server is started over only where it
+cannot be used as it is, and only with MAIA_INSTALL_RESCUE_DBSERVER=erase
+(without it, that case stops having changed nothing). Where it can be used,
+Maia's database is kept as long as it is in order: with DB_INSTALL in
+installer.tmpl, --rescue puts the database and its login there in place of
+that, with DB_KEPT=yes. MAIA_INSTALL_RESCUE_MAIADB=wipe wipes it instead, for
+the install to make it again. MAIA_INSTALL_RESCUE_DUMP=1 asks for the dump,
+MAIA_INSTALL_RESCUE_APACHE=1 ticks the web server's line, and
+MAIA_INSTALL_RESCUE_KEEP names the lines to leave alone, as the list has them:
+maia, dbserver, maiadb, postfix, dovecot, clamav, spamassassin, cron
+(MAIA_INSTALL_RESCUE_KEEP="postfix dovecot"). installer.tmpl has an install's
+lines, with DB_INSTALL for a database on this host.
 
 A Linux install laid out as before 1.05 is not cleared: --rescue stops, and
 sh upgrade/maia-upgrade.sh --find shows where its files are.
@@ -1167,7 +1168,8 @@ For developers
 upgrade/shipped-checksums.txt is made from the git history by
 upgrade/make-shipped-checksums.sh. A change to a mail template, a theme,
 maiad's systemd unit or rc script, or clamav.cf, sanesecurity.cf or
-kam_maia_scores.cf, or the removal of any file from php/, has to come with the list made again:
+kam_maia_scores.cf, or the removal of any file from php/, has to come with the
+list made again:
 
   sh upgrade/make-shipped-checksums.sh
 

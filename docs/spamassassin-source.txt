@@ -258,11 +258,11 @@ run it as root from the source tree, and start maiad again:
 
    sh frontend/sa-package-back.sh
 
-It removes the release, by its list, installs the system's package again
-(and what was removed with it), locks it if it was locked, and sets
-maia.conf's $sa_learn and the nightly sa-update back. The settings stay, but for the files that came with
-the release and that the package does not have (v403.pre, say, which loads a
-plugin an earlier SpamAssassin lacks): they move to a folder in
+It removes the release, by its list, installs the system's package again (and
+what was removed with it), locks it if it was locked, and sets maia.conf's
+$sa_learn and the nightly sa-update back. The settings stay, but for the files
+that came with the release and that the package does not have (v403.pre, say,
+which loads a plugin an earlier SpamAssassin lacks): they move to a folder in
 /var/backups. If the package cannot be installed, the release is put back as
 it was.
 

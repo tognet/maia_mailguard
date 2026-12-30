@@ -106,11 +106,11 @@ host:
   PARTS=web                          the web interface alone
   PARTS=web cron                     the web interface, and the maintenance jobs
 
-An installer.tmpl written by hand needs no PARTS line: without one, the
-host gets the mail server, the scanner and the web interface, and, with
-DB_INSTALL, the database and the maintenance jobs. With one: mx and scan go together; a host has
-them, web, or both; and database, which goes with DB_INSTALL, is for a
-host that has every part.
+An installer.tmpl written by hand needs no PARTS line: without one, the host
+gets the mail server, the scanner and the web interface, and, with DB_INSTALL,
+the database and the maintenance jobs. With one: mx and scan go together; a
+host has them, web, or both; and database, which goes with DB_INSTALL, is for
+a host that has every part.
 
 What a host with some of the parts gets:
 

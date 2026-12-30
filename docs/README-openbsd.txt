@@ -15,9 +15,9 @@ or, from the top of the source tree, as root:
   sh installers/openbsd.sh
 
 The installer asks its questions, as menus when the dialog package is
-installed, which it offers to install first (see installer-questions.txt). It can put everything on one machine,
-or the mail server and scanner, or the web interface, of a Maia Mailguard
-on several hosts. Everything on one machine is:
+installed, which it offers to install first (see installer-questions.txt). It
+can put everything on one machine, or the mail server and scanner, or the web
+interface, of a Maia Mailguard on several hosts. Everything on one machine is:
 Postfix, ClamAV, SpamAssassin, maiad and Maia's scripts, the web interface
 with OpenBSD's httpd and PHP 8.3, and, when asked to, MariaDB with Maia's
 database.
@@ -160,12 +160,12 @@ They start at boot: rcctl enable has been run for each.
   takes the domains it receives mail for, and each one's transport, from
   Maia's database. Further domains are added in the web interface. See
   mail-routing.txt.
-- With the answer "l" (DELIVERY=local), mail for the domain is delivered
-  to mailboxes on this host: its system accounts, each one's mail in
-  ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
-  and sets up Postfix's ports 587 and 465 for mail programs, with a TLS certificate
-  signed by itself in /etc/maia/tls, for you to replace with a real one.
-  See mail-routing.txt.
+- With the answer "l" (DELIVERY=local), mail for the domain is delivered to
+  mailboxes on this host: its system accounts, each one's mail in ~/Maildir.
+  The installer installs Dovecot (dovecot) for IMAP and POP3, and sets up
+  Postfix's ports 587 and 465 for mail programs, with a TLS certificate signed
+  by itself in /etc/maia/tls, for you to replace with a real one. See
+  mail-routing.txt.
 - clamd listens on /var/db/clamav/clamd.sock, set in /etc/clamd.conf, in
   the _clamav group, mode 660 (LocalSocketGroup, LocalSocketMode). maiad
   is started as root and keeps only the groups maiad.conf's $daemon_group
@@ -335,12 +335,12 @@ database.
 
   MAIA_INSTALL_UNATTENDED=1 sh installers/openbsd.sh </dev/null
 
-A step that needs attention stops the install, where it would wait for
-Enter otherwise. Run again, it starts the one that did not finish again (see
-"An install that did not finish" in upgrade.txt). At its end it looks over
-what it installed (./install --check, check.txt), and its exit status is 1
-when something does not work. tests/openbsd/install-and-test.sh installs this way, in
-the "openbsd" workflow, on both releases.
+A step that needs attention stops the install, where it would wait for Enter
+otherwise. Run again, it starts the one that did not finish again (see "An
+install that did not finish" in upgrade.txt). At its end it looks over what it
+installed (./install --check, check.txt), and its exit status is 1 when
+something does not work. tests/openbsd/install-and-test.sh installs this way,
+in the "openbsd" workflow, on both releases.
 
 
 Afterwards
@@ -358,15 +358,14 @@ Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
 https://HOST/maia/login.php?super=register.
 
-Cron jobs keep the quarantine, the rules and the statistics up to date,
-and send users the digest of their quarantine. They run on one host only.
-On the host that has the maintenance jobs (the one with everything, or
-the one the installer's questions were told runs them), the installer
-sets them up: Maia's scripts in the crontab of the _maia account
-(crontab -u _maia -l), between two marker lines, and in root's sa-update,
-each night, which restarts maiad when it fetched new rules. The weekly
-reminder mail is there too, commented out. A crontab that runs Maia's
-scripts already is left as it is. On any other host it sets up sa-update alone, where that host scans. To
-move the jobs to another host later, run ./install --cron
-there, and take them out of the first one's crontab. docs/cronjob.txt has the jobs, and what
-each does.
+Cron jobs keep the quarantine, the rules and the statistics up to date, and
+send users the digest of their quarantine. They run on one host only. On the
+host that has the maintenance jobs (the one with everything, or the one the
+installer's questions were told runs them), the installer sets them up: Maia's
+scripts in the crontab of the _maia account (crontab -u _maia -l), between two
+marker lines, and in root's sa-update, each night, which restarts maiad when
+it fetched new rules. The weekly reminder mail is there too, commented out. A
+crontab that runs Maia's scripts already is left as it is. On any other host
+it sets up sa-update alone, where that host scans. To move the jobs to another
+host later, run ./install --cron there, and take them out of the first one's
+crontab. docs/cronjob.txt has the jobs, and what each does.
