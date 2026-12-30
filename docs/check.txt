@@ -131,10 +131,10 @@ mail. Where it is somewhere else:
   ./install --check --url=https://mail.example.com/maia/
 
 The firewall: whether firewalld or ufw, where one is on, lets in the ports
-that Maia needs here: 25 for mail, 80 and 443 for the web interface (443
-where it has HTTPS), and the mail programs' where this host has mailboxes. The rules of pf, npf and
-ipfw are not read, nor a firewall in front of the host seen: the ports are
-named, to be looked at there.
+that Maia needs here: 25 for mail, 80 and 443 for the web interface (443 where
+it has HTTPS), and the mail programs' where this host has mailboxes. The rules
+of pf, npf and ipfw are not read, nor a firewall in front of the host seen:
+the ports are named, to be looked at there.
 
 Certificates: how many days those of Postfix, Dovecot and the web server are
 good for. A warning comes 15 days before the end.
@@ -146,9 +146,10 @@ scores without them. And whether there are newer rules than those here.
 
 Room on the disks: where the mail, the database and the logs are.
 
-What maiad logged: the trouble it wrote to the log in the last day, each
-kind once, with how often it came, and how long ago the last of it was: trouble
-that is over, as when a disk was slow for an hour, is out of the report after a day.
+What maiad logged: the trouble it wrote to the log in the last day, each kind
+once, with how often it came, and how long ago the last of it was: trouble
+that is over, as when a disk was slow for an hour, is out of the report after
+a day.
 
 
 Sending mail through it
