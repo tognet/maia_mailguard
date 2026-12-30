@@ -121,7 +121,7 @@ if (!$check) {
 # --- did it arrive? -----------------------------------------------------------------
 require DBI;
 my $to_mysql = ($ENV{MAIA_DB_TYPE} || 'mysql') eq 'mysql';
-my ($dsn) = $to_mysql ? "DBI:mysql:database=$ENV{MAIA_DB_NAME};host=$ENV{MAIA_DB_HOST};port=" . ($ENV{MAIA_DB_PORT} || 3306)
+my ($dsn) = $to_mysql ? "DBI:mysql:database=$ENV{MAIA_DB_NAME};host=$ENV{MAIA_DB_HOST};port=" . ($ENV{MAIA_DB_PORT} || 3306) . ($ENV{MAIA_DB_OPTIONS} || '')
                       : "DBI:Pg:dbname=$ENV{MAIA_DB_NAME};host=$ENV{MAIA_DB_HOST};port=" . ($ENV{MAIA_DB_PORT} || 5432);
 my $dbh = DBI->connect($dsn, $ENV{MAIA_DB_USER}, $ENV{MAIA_DB_PASSWORD}, { RaiseError => 1, PrintError => 0 });
 if ($to_mysql) { $dbh->do('SET NAMES utf8mb4'); } else { $dbh->{pg_enable_utf8} = 0; $dbh->do("SET client_encoding = 'UTF8'"); }
