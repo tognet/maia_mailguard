@@ -5,7 +5,7 @@ name: import
 # own shell and tools, and on real hosts of about 2010: Debian 5, 6 and 7 with
 # their MySQL and PostgreSQL servers. maia-db-import.pl copies old databases
 # into new ones: with MariaDB, MySQL 8.4 and PostgreSQL servers of today, and
-# from those of the old hosts.
+# from those of the old hosts. And ./install --import, up to its summary.
 #
 # Pull requests into maiad-hardening and pushes to it start it when they
 # change what it tests. It takes a few minutes. Every run can also be started
@@ -17,6 +17,9 @@ on:
       - 'maia-export'
       - 'maia_scripts/maia-db-import.pl'
       - 'files/maia-*.sql'
+      - 'frontend/import*'
+      - 'frontend/questions.sh'
+      - 'frontend/options.sh'
       - 'tests/import/**'
       - '.github/workflows/import.yml'
   workflow_dispatch:
@@ -41,6 +44,8 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends mksh busybox original-awk mawk gawk >/dev/null
       - name: Test maia-export
         run: sh tests/import/export.sh
+      - name: Test ./install --import, up to its summary
+        run: sudo sh tests/import/questions.sh
 
   database:
     name: maia-db-import.pl
@@ -92,7 +97,8 @@ jobs:
           prepare: |
             pkg install -y perl5
           run: |
-            sh tests/import/export.sh
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh
 
       - name: Test maia-export on OpenBSD
         if: ${{ matrix.system == 'OpenBSD' }}
@@ -101,7 +107,8 @@ jobs:
           release: '8.0'
           copyback: false
           run: |
-            sh tests/import/export.sh
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh
 
       - name: Test maia-export on NetBSD
         if: ${{ matrix.system == 'NetBSD' }}
@@ -114,7 +121,8 @@ jobs:
               PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add perl && break
             done
           run: |
-            sh tests/import/export.sh
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh
 
   old:
     name: on Debian ${{ matrix.release }}
