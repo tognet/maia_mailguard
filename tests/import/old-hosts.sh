@@ -3,9 +3,11 @@
 #
 # maia-export on real hosts of about 2010: Debian lenny (2009), squeeze (2011)
 # or wheezy (2013), from Debian's own images of its retired releases, with the
-# shell, tools, Perl, Postfix, MySQL and PostgreSQL of that time. FOLDER keeps
-# the release's packages between runs. Needs Docker and the network; the
-# packages come from archive.debian.org.
+# shell, tools, Perl, Postfix, MySQL and PostgreSQL of that time. Then
+# maia-db-import.pl, in a Debian of today, from its two database servers, with
+# the grants that maia-export says, and from the dumps. FOLDER keeps the
+# release's packages between runs. Needs Docker and the network; the packages
+# come from archive.debian.org.
 #
 # lenny has no Docker image that a kernel of today cannot run: these need the
 # "vsyscall" page, which the runners of GitHub's have.
@@ -16,6 +18,45 @@ failures=0
 
 case "${1:-}" in
 --inside) ;;
+--today)
+    # In a Debian of today: a MariaDB with Maia's tables, and the old host by
+    # the name old-host.
+    release=$2
+    export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+    { apt-get update && apt-get install -y --no-install-recommends perl libdbi-perl libdbd-mysql-perl libdbd-pg-perl mariadb-server gzip; } >/tmp/apt.log 2>&1 \
+        || { tail -n 20 /tmp/apt.log; fail "today's packages"; exit 1; }
+    service mariadb start >/dev/null 2>&1
+    n=0; until mariadb-admin ping >/dev/null 2>&1 || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
+    export MAIA_DB_TYPE=mysql MAIA_DB_HOST=127.0.0.1 MAIA_DB_PORT=3306 MAIA_DB_NAME=maia MAIA_DB_USER=maia MAIA_DB_PASSWORD=pw
+    printf '$dsn = "DBI:mysql:maia:127.0.0.1";\n$username = "maia";\n$password = "pw";\n1;\n' >/tmp/maia.conf
+    mariadb -e "SET GLOBAL max_allowed_packet = 67108864; CREATE USER 'maia'@'127.0.0.1' IDENTIFIED BY 'pw'; GRANT ALL ON maia.* TO 'maia'@'127.0.0.1'"
+    import() { perl /repo/maia_scripts/maia-db-import.pl --config /tmp/maia.conf "$@"; }
+    for db in mysql pgsql; do
+        for how in server dump; do
+            mariadb -e "DROP DATABASE IF EXISTS maia; CREATE DATABASE maia CHARACTER SET utf8mb4"
+            mariadb maia </repo/files/maia-mysql-linux.sql || { fail "today's layout"; exit 1; }
+            set --
+            [ $how = server ] || { set -- --dump /tmp/dump.gz; tar -xzOf /files/$db/maia-export-*.tar.gz maia-export-mail.example.org/database.sql.gz >/tmp/dump.gz; }
+            # What maia-export wrote of it, with the old host's name
+            tar -xzOf /files/$db/maia-export-*.tar.gz maia-export-mail.example.org/database | sed 's/^host	localhost$/host	old-host/' >/tmp/source
+            if import --report "$@" </tmp/source >/tmp/report 2>&1 && grep '^report status=ok' /tmp/report >/dev/null \
+                    && grep '^report source_mails=3' /tmp/report >/dev/null && grep '^report source_accounts=2' /tmp/report >/dev/null; then
+                ok "[$release, $db, $how] $(sed -n 's/^report source_version=//p' /tmp/report) can be read"
+            else
+                fail "[$release, $db, $how] the old database:"; cat /tmp/report; continue
+            fi
+            if import --copy "$@" </tmp/source >/tmp/copied 2>&1; then
+                ok "[$release, $db, $how] maia-db-import.pl copies it"
+            else
+                fail "[$release, $db, $how] maia-db-import.pl:"; cat /tmp/copied; continue
+            fi
+            MAIA_TEST_RULES=no perl /repo/tests/import/old-database.pl --check $db 1.0.2a >/tmp/checked 2>&1 || failures=$((failures + 1))
+            if grep '^FAIL' /tmp/checked >/dev/null; then grep -v '^ok' /tmp/checked; else ok "[$release, $db, $how] all of it arrived: $(grep -c '^ok' /tmp/checked) checks"; fi
+        done
+    done
+    [ "$failures" = 0 ]
+    exit
+    ;;
 *)
     release=${1:?lenny, squeeze or wheezy}
     root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -38,6 +79,9 @@ case "${1:-}" in
     docker exec "$name" sh /repo/tests/import/old-hosts.sh --inside "$release" || failures=$((failures + 1))
     docker exec "$name" sh -c "chown -R $(id -u):$(id -g) /files /debs"
 
+    echo "=== [$release] maia-db-import.pl from its servers and dumps"
+    docker run --rm --network "$name" -v "$root:/repo:ro" -v "$work/files:/files:ro" debian:trixie-slim \
+        sh /repo/tests/import/old-hosts.sh --today "$release" || failures=$((failures + 1))
     echo
     if [ "$failures" = 0 ]; then echo "all checks passed"; exit 0; fi
     echo "failed"
