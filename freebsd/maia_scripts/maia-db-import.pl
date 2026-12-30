@@ -3,9 +3,11 @@
 # maia.conf names here. ./install --import and --import-db run it; by itself,
 # it also moves a Maia from MySQL or MariaDB to PostgreSQL, or back.
 #
-#   maia-db-import.pl --report [--dump FILE]
-#       Looks at both, and changes nothing: "report NAME=VALUE" lines.
+#   maia-db-import.pl --report [--dump FILE] [--source-only]
+#       Looks at both, and changes nothing: "report NAME=VALUE" lines. With
+#       --source-only at the old one alone: maia.conf is not needed then.
 #   maia-db-import.pl --copy [--dump FILE] [--replace] [--sa-user NAME]
+#                     [--keep-routes]
 #       Copies everything. A new database, with nothing in it but what Maia's
 #       tables came with, is filled; one with accounts or mail of its own only
 #       with --replace, which drops them.
@@ -35,6 +37,9 @@
 # with the most in it goes by NAME then, for a SpamAssassin that looks for that
 # (bayes_sql_override_username).
 #
+# --keep-routes: a domain that has a transport of its own in the new database
+# keeps it; and domains that only the new one had are named, as they go.
+#
 # All of it happens in one transaction: it is done completely, or not at all.
 # Nothing else may use the new database meanwhile: stop maiad, the web
 # interface and the jobs of cron.
@@ -51,15 +56,16 @@ $| = 1;
 
 my %opt;
 my $config_file = "/usr/local/etc/maia-mailguard/maia.conf";
-Getopt::Long::GetOptions(\%opt, 'report', 'copy', 'replace', 'dump=s', 'sa-user=s', 'config=s', 'help|h') or usage(1);
+Getopt::Long::GetOptions(\%opt, 'report', 'copy', 'replace', 'dump=s', 'sa-user=s', 'config=s', 'source-only', 'keep-routes', 'help|h') or usage(1);
 usage(0) if $opt{help};
-usage(1) if @ARGV || !($opt{report} xor $opt{copy}) || (($opt{replace} || defined $opt{'sa-user'}) && !$opt{copy});
+usage(1) if @ARGV || !($opt{report} xor $opt{copy}) || (($opt{replace} || $opt{'keep-routes'} || defined $opt{'sa-user'}) && !$opt{copy})
+    || ($opt{'source-only'} && !$opt{report});
 $config_file = $opt{config} if defined $opt{config};
 
 sub usage {
     my ($status) = @_;
-    my $text = "usage: maia-db-import.pl --report [--dump FILE] [--config FILE]\n"
-             . "       maia-db-import.pl --copy [--dump FILE] [--replace] [--sa-user NAME] [--config FILE]\n"
+    my $text = "usage: maia-db-import.pl --report [--dump FILE] [--source-only] [--config FILE]\n"
+             . "       maia-db-import.pl --copy [--dump FILE] [--replace] [--sa-user NAME] [--keep-routes] [--config FILE]\n"
              . "       (how to reach the old server is read from standard input)\n";
     if ($status) { print STDERR $text; } else { print $text; }
     exit $status;
@@ -538,7 +544,7 @@ sub target_count { my ($table, $where) = @_; my ($n) = $dbh->selectrow_array("SE
 # Rows go in by the dozen; a large one, and any that the many fail with, by
 # itself.
 my $most = 4 * 1024 * 1024;
-my (%copied, %refused, %renamed, @waiting, $waiting_bytes, $waiting_for);
+my (%copied, %refused, %renamed, @only_new, @stays, @waiting, $waiting_bytes, $waiting_for);
 $waiting_bytes = 0;
 sub insert_rows {
     my ($table, $columns, $rows) = @_;
@@ -597,6 +603,7 @@ sub look {
     report('source_mails',    $source->count('maia_mail'));
     report('source_accounts', $source->count('maia_users', "user_name NOT LIKE '\@%'"));
     report('source_domains',  $source->count('maia_domains') - 1);
+    return (0, 0) if $opt{'source-only'};
     my $mails    = target_count('maia_mail');
     my $accounts = target_count('maia_users', "user_name NOT LIKE '\@%'");
     report('target_mails',    $mails);
@@ -628,6 +635,7 @@ sub copy_all {
     my %theme  = map { $_->[1] => $_->[0] } @{ $dbh->selectall_arrayref('SELECT id, path FROM maia_themes') };
     my ($plain_theme) = sort { $a <=> $b } values %theme;
     my (%old_theme, %old_config);
+    my $routes = $opt{'keep-routes'} ? $dbh->selectall_arrayref("SELECT domain, transport FROM maia_domains WHERE domain <> '\@.'") : [];
 
     $dbh->begin_work;
     $dbh->do("DELETE FROM $_") for @tables;
@@ -670,10 +678,17 @@ sub copy_all {
     my %keep = map { $_ => 1 } @kept_settings;
     # (a logo's link to a site of Maia's that is no more)
     if (defined $old_config{logo_url} && $old_config{logo_url} =~ /renaissoft|maiamailguard\.(?:com|org)|sourceforge/) { $keep{$_} = 1 for qw(logo_url); }
+    # (the largest mail that is scanned: 1 MB until 1.0.6, which nobody chose.
+    # Postfix takes 25 MB here, and what is between the two would be bounced.)
+    if (defined $old_config{size_limit} && $old_config{size_limit} eq '1000000') { $keep{$_} = 1 for qw(size_limit); }
     my @settings = grep { !$keep{$_} && $to{maia_config}{$_} } sort keys %old_config;
     if (@settings) {
         $dbh->do('UPDATE maia_config SET ' . join(', ', map { qt($_) . ' = ?' } @settings) . ' WHERE id = 0', undef,
                  map { fitted($old_config{$_}, $there->{maia_config}{$_}, $to{maia_config}{$_}) } @settings);
+    }
+    if (my @own = grep { $_ ne 'id' && $keep{$_} && defined $old_config{$_} && $old_config{$_} ne '' && $to{maia_config}{$_} } sort keys %old_config) {
+        my $here = $dbh->selectrow_hashref('SELECT * FROM maia_config WHERE id = 0') || {};
+        @stays = map { [$_, $old_config{$_}] } grep { !defined $here->{$_} || $here->{$_} ne $old_config{$_} } @own;
     }
     # Themes go by their folder; one that is no more becomes the first there is.
     for my $id (sort { $a <=> $b } keys %old_theme) {
@@ -696,6 +711,14 @@ sub copy_all {
             if ($known{ $r->{rule_name} }) { $set->execute((map { $r->{$_} } @now), $r->{rule_name}) if $set; }
             else { $add->execute(++$next, $r->{rule_name}, 0, map { $r->{$_} } @now); }
         }
+    }
+    # The new one's routes
+    for my $r (@$routes) {
+        my ($domain, $route) = @$r;
+        my ($there_too) = $dbh->selectrow_array('SELECT COUNT(*) FROM maia_domains WHERE domain = ?', undef, $domain);
+        if (!$there_too) { push @only_new, $r; next; }
+        next if !defined $route || $route eq '' || $route eq ':';
+        $dbh->do('UPDATE maia_domains SET transport = ? WHERE domain = ?', undef, $route, $domain);
     }
     # SpamAssassin's data, under the name that is looked for here
     if (defined $opt{'sa-user'}) {
@@ -736,12 +759,12 @@ sub copy_all {
 }
 
 # --- what was asked ---------------------------------------------------------------------------------------
-read_config();
+read_config() unless $opt{'source-only'};
 if (!defined $opt{dump}) { read_facts(); }
-open_target();
+open_target() unless $opt{'source-only'};
 my $source = eval { defined $opt{dump} ? Source::Dump->open_it($opt{dump}) : Source::Server->open_it(\%wanted_facts) };
 stop(1, 'no-source', $@ || 'the old database could not be opened') unless $source;
-if ($source->{dbh} && $source->{mysql} == $mysql) {
+if ($dbh && $source->{dbh} && $source->{mysql} == $mysql) {
     my ($old, $new) = (the_very($source->{dbh}, $mysql), the_very($dbh, $mysql));
     stop(1, 'same', "the old database $source->{where} is the one that $config_file names already: there is nothing to copy") if defined $old && defined $new && $old eq $new;
 }
@@ -766,6 +789,9 @@ for my $table (@tables) {
     printf "  %-32s %12s rows%s\n", $table, grouped($copied{$table} || 0), $refused{$table} ? ', and ' . grouped($refused{$table}{n}) . ' left out' : '';
 }
 printf "SpamAssassin's %s data, which was filed under %s, is now under %s.\n", $_, $renamed{$_}, $opt{'sa-user'} for sort keys %renamed;
+printf "Only the new database had the domain %s (transport %s).\n", substr($_->[0], 1), defined $_->[1] && $_->[1] ne '' ? $_->[1] : ':' for @only_new;
+print "Settings that stay as they are here, and what the old one had:\n" if @stays;
+printf "  %s: %s\n", @$_ for @stays;
 print "Changed on the way:\n" if %notes;
 printf "  %s, in %s rows\n", $_, grouped($notes{$_}) for sort keys %notes;
 if (%refused) {

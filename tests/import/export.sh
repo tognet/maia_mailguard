@@ -191,6 +191,53 @@ checks() {
         fail "maia-export on a host without Maia:"; cat "$work/said"
     fi
 
+    note "[$with] a Postfix that asks a database for its domains"
+    rm -rf "$work/freebsd-sqlmx" "$work/client"
+    sh "$here/old-host.sh" "$work/freebsd-sqlmx" freebsd-sqlmx
+    mkdir "$work/client"
+    cat >"$work/client"/psql <<X
+#!/bin/sh
+# (a stand-in for one of 8.3: what it was asked, and with which password)
+case " \$* " in *" --help "*) echo "  -W  force password prompt"; exit 0 ;; *" -w "*) echo "psql: invalid option -- w" >&2; exit 1 ;; esac
+{ echo "args: \$*"; echo "password: \$PGPASSWORD"; sed 's/^/sql: /'; } >>"$work/client/log"
+[ ! -e "$work/client/away" ] || { echo "psql: could not connect to server: Connection refused" >&2; exit 2; }
+if grep 'SELECT domain, transport' "$work/client/log" >/dev/null; then printf 'example.net\tsmtp:[mail.example.net]\nexample.com\tsmtp:[10.0.0.20]:2525\nplain.example\t\n'
+else printf 'example.net\t1\nexample.com\t1\nplain.example\t1\n'; fi
+X
+    chmod 755 "$work/client/psql"
+    _path=$PATH
+    PATH=$work/client:$PATH MAIA_EXPORT_ASK=1
+    export PATH MAIA_EXPORT_ASK
+    _dir=$unpacked/postfix/files/usr/local/etc/postfix
+    if export_from freebsd-sqlmx mx5.example.net --yes && unpack mx5.example.net \
+            && [ "$(tr '\t\n' '= ' <"$_dir/routes.cf.list")" = 'example.net=smtp:[mail.example.net] example.com=smtp:[10.0.0.20]:2525 ' ] \
+            && [ "$(grep -c . "$_dir/relaydomains.cf.list")" = 3 ] && [ ! -e "$_dir/aliases.cf.list" ]; then
+        ok "the domains and routes that Postfix asks a database for are listed, and not the addresses of people"
+    else
+        fail "the lists from the database:"; cat "$work/said" "$work/client/log"; find "$unpacked/postfix"
+    fi
+    if grep '^args: -h db5.example.net -p 5433 -U postfix -d postfix ' "$work/client/log" >/dev/null && grep '^password: swordfish 2$' "$work/client/log" >/dev/null \
+            && grep '^sql: SELECT domain, transport FROM transport WHERE domain IS NOT NULL AND active;$' "$work/client/log" >/dev/null && grep '^sql: BEGIN READ ONLY;$' "$work/client/log" >/dev/null \
+            && ! grep '^args:.*swordfish' "$work/client/log" >/dev/null && [ -z "$(find "$unpacked" -type f -exec grep -l swordfish {} \;)" ] && ! said swordfish; then
+        ok "with Postfix's own account, only reading, and its password is in no command line, no message and no file"
+    else
+        fail "how the database was asked:"; cat "$work/client/log"
+    fi
+    if has manifest "^left${tab}/usr/local/etc/postfix/canonical${tab}canonical_maps: only its table is there" && ! has manifest 'no-such.sock' && ! has manifest 'body_checks:'; then
+        ok "a map of which only the table is there is named; a socket is not taken for one"
+    else
+        fail "what was not packed:"; grep '^left' "$unpacked/manifest"
+    fi
+    touch "$work/client/away"
+    if export_from freebsd-sqlmx mx6.example.net --yes && said_flat "transport_maps: its domains could not be listed. db5.example.net:5433 did not answer it: psql: could not connect"; then
+        ok "a database that does not answer is said"
+    else
+        fail "a database that is away:"; cat "$work/said"
+    fi
+    PATH=$_path
+    unset MAIA_EXPORT_ASK
+    rm -f "$files"/maia-export-mx5* "$files"/maia-export-mx6*
+
     note "[$with] maia-export: what is asked and named"
     if printf '\n' | export_from freebsd-mxscan mx3.example.net && unpack mx3.example.net && parts_are scan,mx && said "Is that right?"; then
         ok "Enter confirms what was found"

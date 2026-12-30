@@ -177,11 +177,61 @@ Their settings are proposed in the questions that follow, and taken over by this
         join "One more: the new database is there, on another host") || leave
 fi
 
+# The old Maia Mailguard's database: copied, gone on with, or left alone. (Not
+# where rescue mode kept this host's own.)
+import_db=
+import_from=
+_server=
+if [ "$importing" = 1 ] && [ "$begin" = new ] && [ -n "$imp_dbtype" ] && [ ! -f "${MAIA_RESCUE_RECORD:-/var/backups/maia-rescue-database}" ]; then
+    case "$imp_dbtype" in pgsql) _kind=PostgreSQL ;; *) _kind="MySQL or MariaDB" ;; esac
+    _where=
+    [ "$imp_dbhere" = 0 ] || _where=", on the old host itself"
+    import_db=$(ui_menu "The old Maia Mailguard's database" "It is $imp_dbname on $imp_dbserver ($_kind$_where). It holds the accounts, their addresses and settings, the lists, the statistics and the quarantine, and what SpamAssassin has learned.
+
+Copied into a new one, it is only read from: the old hosts work on until you switch, and the copy can be made again then. The new one can be of the other kind, and it has this version's layout.
+
+Or this Maia Mailguard goes on with it, on the server where it is. Where its layout is an old one, it is brought up to date, after a dump and a question of its own: old hosts cannot use it any more after that." copy \
+        copy "Copy it into a new database" \
+        keep "Go on with it, where it is" \
+        no "Neither: begin with an empty one (it can be copied later)") || leave
+    if [ "$import_db" = no ]; then import_db=later; fi
+    if [ "$import_db" = copy ]; then
+        while :; do
+            _server=$(ask_checked ok_host "The old database's server" "The name or address by which this host reaches the server that $imp_dbname is on. It has to let this host in: maia-export said how, when it ran on that server." "$imp_dbserver") || leave
+            import_from=server
+            if import_port_closed "$_server" "${imp_dbport:-$([ "$imp_dbtype" = pgsql ] && echo 5432 || echo 3306)}"; then
+                set -- again "Try again, or name it otherwise"
+                [ -z "$imp_dump" ] || set -- "$@" dump "Copy the dump that was exported with $imp_dump"
+                set -- "$@" on "Go on: it is asked again before Maia is set up" later "Copy it later, with ./install --import-db"
+                _how=$(ui_menu "The old database's server does not answer" "Nothing on $_server takes this host's connection. MySQL and PostgreSQL often listen for their own host alone, or a firewall is in between.$(import_how_text)" again "$@") || leave
+                case "$_how" in
+                again) continue ;;
+                dump) import_from=dump ;;
+                later) import_db=later ;;
+                esac
+            elif [ -n "$imp_dump" ]; then
+                import_from=$(ui_menu "The server, or the dump" "What was exported with $imp_dump has a dump of the database, as it was then. The server has what came since." server \
+                    server "Copy from the server" \
+                    dump "Copy the dump") || leave
+            fi
+            break
+        done
+    fi
+    [ "$import_db" = keep ] || import_old_facts "$_server"
+fi
+
 # What runs on this host
 db_local=0
 load_tables=0
 if [ "$importing" = 1 ] && [ -n "$imp_layout" ]; then _layout=$imp_layout; else _layout=; fi
-if [ "$begin" = new ]; then
+if [ "$import_db" = keep ]; then
+    # (the database is on its server: nothing is made here)
+    [ "$_layout" != all ] || _layout=own
+    layout=$(ui_menu "What runs on this host" "This Maia Mailguard goes on with the old one's database, on $imp_dbserver. The rest can be on one host, or each of several gets its parts from this installer. $one_db" "${_layout:-own}" \
+        own "Mail server, scanner and web interface" \
+        mxscan "Mail server and scanner; the web interface is another host's" \
+        web "Web interface; the mail servers are other hosts") || leave
+elif [ "$begin" = new ]; then
     layout=$(ui_menu "What runs on this host" "A new Maia Mailguard. On one host, the database can be made here too, or be on a database server you already have. On several hosts, each gets its parts from this installer, and the database is on a database server you already have. $one_db" "${_layout:-all}" \
         all "Everything, on this one host" \
         own "Everything but the database: I have a database server" \
@@ -229,10 +279,16 @@ esac
 # (Maia's tables are loaded by a host that has Maia's scripts: one with the
 # scanner, or with the maintenance jobs)
 case "$begin: $parts " in
-new:*" scan "* | new:*" cron "*) [ "$db_local" = 1 ] || load_tables=1 ;;
+new:*" scan "* | new:*" cron "*) [ "$db_local" = 1 ] || [ "$import_db" = keep ] || load_tables=1 ;;
 *) load_tables=0 ;;
 esac
 case " $parts " in *" web "*) has_web=1 ;; *) has_web=0 ;; esac
+# (Maia's scripts copy the old database, so a host with some)
+import_elsewhere=0
+case "$import_db: $parts " in
+copy:*" scan "* | copy:*" cron "*) ;;
+copy:*) import_db= import_elsewhere=1 ;;
+esac
 
 # The database that rescue mode kept on this host, or left empty there, for
 # this install (upgrade/rescue-db.sh): used with the login it has, and
@@ -286,29 +342,35 @@ dbport=
 if [ "$db_local" = 1 ]; then
     dbserver=localhost
     ui_note "The database" "The installer installs a database server on this host (MariaDB, or MySQL 8.4 on FreeBSD), makes Maia's database in it, and an account for Maia. The next questions name them." || leave
+elif [ "$import_db" = keep ]; then
+    dbserver=$(ask_checked ok_host "The database server" "The name or address by which this host reaches the server that the old Maia Mailguard's database, $imp_dbname, is on. It has to let this host in, with the account $imp_dbuser." "$imp_dbserver") || leave
+    dbtype=$imp_dbtype dbport=$imp_dbport
 else
     if [ "$begin" = new ]; then
         _dbtext="The database server Maia's database is, or is to be, on: its name or address. The database and its account have to be there already; a database that is empty gets Maia's tables."
     else
         _dbtext="The database server the other hosts use: its name or address."
     fi
-    # (an earlier Maia's own, where this one goes on with it)
-    if [ "$importing" = 1 ] && [ -n "$imp_dbtype" ]; then
-        _dbtext="$_dbtext The old Maia Mailguard's is $imp_dbserver."
-    fi
-    dbserver=$(ask_checked ok_host "The database server" "$_dbtext" "$([ "$importing" = 0 ] || echo "$imp_dbserver")") || leave
-    _old=0
-    if [ "$importing" = 1 ] && [ "$dbserver" = "$imp_dbserver" ]; then _old=1; fi
-    dbtype=$(ui_menu "The database server's kind" "What kind of server is $dbserver?" "$([ "$_old" = 1 ] && echo "$imp_dbtype" || echo mysql)" \
+    dbserver=$(ask_checked ok_host "The database server" "$_dbtext" "") || leave
+    dbtype=$(ui_menu "The database server's kind" "What kind of server is $dbserver?" mysql \
         mysql "MariaDB or MySQL" \
         pgsql "PostgreSQL") || leave
     if [ "$dbtype" = pgsql ]; then _port=5432; else _port=3306; fi
-    dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$([ "$_old" = 1 ] && [ -n "$imp_dbport" ] && echo "$imp_dbport" || echo "$_port")") || leave
+    dbport=$(ask_checked ok_port "The database server's port" "The port $dbserver answers on." "$_port") || leave
     [ "$dbport" = "$_port" ] && dbport=
 fi
 if [ "$db_local" = 1 ]; then _okn=ok_dbname _oku=ok_dbuser; else _okn=ok_word _oku=ok_word; fi
-dbname=$(ask_checked "$_okn" "The database's name" "The name of Maia's database." "$([ "${_old:-0}" = 1 ] && echo "$imp_dbname" || echo maia)") || leave
-dbuser=$(ask_checked "$_oku" "The database account" "The account Maia uses in that database." "$([ "${_old:-0}" = 1 ] && echo "$imp_dbuser" || echo maia)") || leave
+if [ "$import_db" = keep ]; then
+    dbname=$imp_dbname dbuser=$imp_dbuser
+else
+while :; do
+    dbname=$(ask_checked "$_okn" "The database's name" "The name of Maia's database." maia) || leave
+    # (not the old one itself, which is to be copied)
+    if [ "$import_db" != copy ] || [ "$dbserver:$dbname:$dbtype" != "$_server:$imp_dbname:$imp_dbtype" ]; then break; fi
+    ui_note "That answer cannot be used" "$dbname on $dbserver is the old Maia Mailguard's database itself. The new one is another database, which can be on the same server."
+done
+dbuser=$(ask_checked "$_oku" "The database account" "The account Maia uses in that database." maia) || leave
+fi
 while :; do
     if [ "$db_local" = 1 ]; then
         _pwtext="A password for the account $dbuser, which the installer makes. It is shown as stars as you type."
@@ -316,7 +378,7 @@ while :; do
         _pwtext="The password of the account $dbuser on $dbserver. It is shown as stars as you type."
     fi
     # (the old hosts' settings have it)
-    if [ "${_old:-0}" = 1 ] && [ "$dbname:$dbuser" = "$imp_dbname:$imp_dbuser" ] && ok_password "$imp_dbpass"; then
+    if [ "$import_db" = keep ] && ok_password "$imp_dbpass"; then
         dbpass=$imp_dbpass
         break
     fi
@@ -543,8 +605,17 @@ elif [ "$db_kept" = empty ]; then
 else
     _dbline="$dbname on $dbserver${dbport:+, port $dbport} ($_kind), account $dbuser"
     [ "$load_tables" = 1 ] && _dbline="$_dbline; Maia's tables are loaded if it is empty"
-    [ "$begin" = new ] && [ "$load_tables" = 0 ] && _dbline="$_dbline; Maia's tables are loaded by the first host with the mail server or the maintenance jobs"
+    [ "$begin" = new ] && [ "$load_tables" = 0 ] && [ "$import_db" != keep ] && _dbline="$_dbline; Maia's tables are loaded by the first host with the mail server or the maintenance jobs"
 fi
+case "$import_db" in
+keep) _dbline="the old Maia Mailguard's, $_dbline. Its layout is brought up to date if it is an old one, once you agree to that" ;;
+copy)
+    if [ "$import_from" = dump ]; then _w="the dump of the old one, $imp_dbname, exported with $imp_dump"; else _w="the old one, $imp_dbname on $_server"; fi
+    _dbline="$_dbline. Copied into it: $_w"
+    ;;
+later) _dbline="$_dbline. It begins empty: the old one can be copied later, with ./install --import-db" ;;
+esac
+[ "$import_elsewhere" = 0 ] || _dbline="$_dbline. The old one is copied into it by the first host with the mail server or the maintenance jobs"
 case "$delivery" in
 local) _mailline="to mailboxes on this host" ;;
 server) _mailline="on to $nexthop" ;;
@@ -646,6 +717,8 @@ if [ "$importing" = 1 ]; then import_keep || { fail "$import_home could not be w
         [ "$load_tables" = 1 ] && echo "DB_LOAD_TABLES=yes"
         [ "$importing" = 1 ] && echo "IMPORT=$import_home"
         [ "$import_domains" = 1 ] && echo "IMPORT_DOMAINS=yes"
+        [ -n "$import_db" ] && echo "IMPORT_DB=$import_db"
+        [ "$import_db:$import_from" = copy:dump ] && echo "IMPORT_DB_FROM=dump"
         [ -n "$db_kept" ] && echo "DB_KEPT=yes"
         [ -n "$db_route" ] && [ "$delivery" != none ] && echo "DB_ROUTE=keep"
         [ "$db_local" = 1 ] && echo "DB_INSTALL"

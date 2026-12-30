@@ -13,6 +13,12 @@ In short:
 
         ./install --import /root/exports
 
+ 4. When the new host is to take over: stop Maia and Postfix on the old
+    ones, and where the database was copied, bring over what has come in
+    since:
+
+        ./install --import-db
+
 This is for a new host. A Maia Mailguard is upgraded where it is with
 ./install alone, see upgrade.txt.
 
@@ -37,8 +43,14 @@ Run it on every old host or jail that has a part of Maia, and put the files
 into one folder. They hold passwords: keep them for root only, and delete
 them once the new host is set up.
 
+Where the old Postfix asks MySQL or PostgreSQL for the domains it takes mail
+for and where it sends it, maia-export puts that question to the database
+once, for all domains, with the account that Postfix has for it, and packs the
+list. It only reads. Other maps that are kept in a database, such as those of
+aliases, are not listed: they hold people's addresses.
+
 Not in the file: mailboxes, TLS certificates and keys, and passwords for
-other mail servers. It names what it left out.
+other mail servers or for Postfix's databases. It names what it left out.
 
 ./install --import: the new host
 --------------------------------
@@ -55,8 +67,8 @@ host (installer-questions.txt), with the old hosts' answers filled in:
 - the names: this host's own, and the web interface's old one, where that had
   a name of its own;
 - the mail domain, and where its filtered mail went;
-- the database server, its kind and port, the database, its account and
-  password;
+- the old Maia Mailguard's database: copied into a new one, or gone on with,
+  or left for later (below);
 - the domains that the old mail servers took mail for: those that Maia's
   database does not have are added, with where their mail went. Postfix here
   takes the domains it takes mail for from that database, and their routes
@@ -117,7 +129,86 @@ freebsd-unattended-install.txt) takes its answers from installer.tmpl as
 always. A line IMPORT= with the folder or the file there, or the option
 --import, adds the old hosts' settings. Where two hosts differ, it stops,
 unless a line IMPORT_FIRST=HOST names the one that counts. With a line
-IMPORT_DOMAINS=yes, the old mail servers' domains are added.
+IMPORT_DOMAINS=yes, the old mail servers' domains are added. IMPORT_DB=copy
+copies the old database into the one that installer.tmpl names; it stops
+before anything of Maia's is set up where the old one cannot be read.
+IMPORT_DB=keep says that installer.tmpl names the old one itself.
+
+The old database
+----------------
+
+The first new host asks what becomes of it.
+
+Copy it into a new database (the answer that is offered). The new one is made
+on this host, or is an empty one on a database server that you have, of
+either kind. The old one is only read from, and is not changed: the old hosts
+work on as long as you like, and are the way back. The old database's server
+has to let the new host in. maia-export says how, when it ran there; the
+installer shows that again where it cannot get in. Before anything of Maia's
+is set up, the installer looks whether the old database can be read, and
+says how much is in it. With a large quarantine the copy takes a while.
+
+Where the server lets no other host in, let maia-export make a dump, on the
+old database's host:
+
+    sh maia-export --dump
+
+The dump is in its file then, and is copied from there.
+
+Go on with it, where it is. Nothing is copied. A database of an older Maia
+Mailguard mostly has an older layout, which this version cannot use: the
+installer says so before anything of Maia's is set up, and offers to bring it
+up to date (database-layout.txt). Old hosts cannot use it any more after that.
+So it offers a dump first, into /var/backups on the new host. A large
+quarantine makes that take long, and gigabytes; it says how large the database
+is, and what room there is. At the end it says the command that puts the dump
+back. Where no dump can be made from the new host, one can be made on the
+database's server while the installer waits, or it goes on without one, once
+you have typed that you want it so. A server older than MySQL 5.5.3 or PostgreSQL
+9.4 cannot be gone on with; copy the database.
+
+Begin with an empty one. It can be copied later, with ./install --import-db.
+
+Copied or gone on with, the settings in the database (System Configuration, in
+the web interface) are the old site's, but for those that say where things
+are on a host: the mail server that Maia's own mail goes through, the
+templates' files, and the key. Where the old site left the largest message
+that maiad scans at the 1 MB of older versions, it is this version's 25 MB, as
+Postfix here takes. The administrators are those of the old site: none is to
+register.
+
+The same question about the layout comes on any new host that is to use a
+database that is there already, also without --import.
+
+./install --import-db: the old database once more
+-------------------------------------------------
+
+What the old hosts take in after the copy is in the old database alone. When
+the new hosts take over:
+
+ 1. On the old hosts, stop Postfix, maiad, the web interface and the
+    maintenance jobs.
+ 2. On every new host but one, stop maiad and the web interface.
+ 3. On that one, a host with the mail server or the maintenance jobs:
+
+        ./install --import-db
+
+ 4. Send the mail to the new hosts (the MX records, or what stands before
+    them), and start maiad and the web interface on the others again.
+
+It says what both databases hold, and asks. What the new database has is
+replaced by all that the old one holds: what came in on the new hosts since
+the first copy goes. But a domain's mail goes where the new hosts send it, and
+a domain that only the new hosts had is added again. maiad, the web server and
+cron on this host stand still meanwhile, and start again. When the copy does
+not come to its end, the new database is as it was.
+
+It knows from the install how the old database is reached. Without that, it
+reads what maia-export wrote (./install --import-db --import FOLDER), or asks.
+With no one to answer, --unattended needs MAIA_IMPORT_REPLACE=1 in the
+environment where the new database has accounts or mail already.
+
+What was copied is listed in /var/backups/maia-import/database-copy.txt.
 
 maia-db-import.pl: one database's contents into another
 -------------------------------------------------------

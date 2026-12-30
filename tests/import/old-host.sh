@@ -8,6 +8,8 @@
 # (tests/import/old-hosts.sh), never on a host of yours.
 #
 #   freebsd-mxscan  FreeBSD, Maia 1.0.4: mail server and filter
+#   freebsd-sqlmx   the same, with its domains and routes in a database that
+#                   Postfix asks, and its mail filtered by another host
 #   freebsd-port    FreeBSD, Maia 1.0.4 from its port: mail server and filter,
 #                   both stopped; the port's web interface and scripts are
 #                   there and not in use, their maia.conf as it came; one of
@@ -84,6 +86,28 @@ X
     printf 'relay.example.net user:swordfish\n' | put /usr/local/etc/postfix/sasl_passwd
     printf 'PRIVATE KEY\n' | put /usr/local/etc/postfix/tls/key.pem
     printf '%s\n' '  501  ??  Ss  0:01.00 /usr/local/libexec/postfix/master -w' '  733  ??  Ss  0:12.00 maiad (master) (perl)' '  900  ??  S  0:00.10 sshd: root' | put /ps
+    ;;
+freebsd-sqlmx)
+    sh "$here/old-host.sh" "$root" freebsd-mxscan
+    put /usr/local/etc/postfix/main.cf <<'X'
+config_directory = /usr/local/etc/postfix
+myhostname = mx5.example.net
+content_filter = amavis:filter.example.net:10024
+relay_domains = pgsql:/usr/local/etc/postfix/relaydomains.cf
+transport_maps = proxy:pgsql:/usr/local/etc/postfix/routes.cf
+virtual_alias_maps = hash:/usr/local/etc/postfix/virtual, pgsql:/usr/local/etc/postfix/aliases.cf
+header_checks = regexp:/usr/local/etc/postfix/header_checks
+body_checks = regexp:/usr/local/etc/postfix/body_checks
+canonical_maps = hash:/usr/local/etc/postfix/canonical
+smtpd_milters = unix:/var/run/no-such.sock
+X
+    for f in relaydomains:1 routes:transport; do
+        printf "hosts = db5.example.net:5433\nuser = postfix\npassword = swordfish 2\ndbname = postfix\nquery = SELECT %s FROM transport WHERE domain = '%%s' AND active\n" "${f#*:}" | put "/usr/local/etc/postfix/${f%:*}.cf"
+    done
+    printf '# nothing yet\n' | put /usr/local/etc/postfix/virtual
+    : | put /usr/local/etc/postfix/body_checks
+    printf '/^X-Site:/ IGNORE\n' | put /usr/local/etc/postfix/header_checks
+    printf 'x' | put /usr/local/etc/postfix/canonical.db
     ;;
 freebsd-port)
     sh "$here/old-config.sh" "$files" freebsd-1.0.4

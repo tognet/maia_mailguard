@@ -77,7 +77,8 @@ sub call {
 }
 
 for (['busy for 3 more seconds', 3, 0, 2, 10], ['that misses the signal', 60, 1, 1, 10],
-     ['that does not stop', 120, 0, 29, 45]) {
+     # (30 seconds; one of the test's virtual machines took 52 for it)
+     ['that does not stop', 100, 0, 29, 80]) {
     my ($what, $busy, $misses, $least, $most) = @$_;
     my $main = start($busy, $misses);
     my ($s, $child) = call();

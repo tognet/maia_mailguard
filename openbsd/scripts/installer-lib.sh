@@ -507,6 +507,11 @@ tmpl_check() {
     fail "installer.tmpl: IMPORT=$_l is not there"
     _bad=1
   fi
+  _l=$(tmpl IMPORT_DB)
+  case "$_l" in
+  ""|copy|keep|later|done) ;;
+  *) fail "installer.tmpl: IMPORT_DB=$_l, where it can be copy, keep or later"; _bad=1 ;;
+  esac
   # (docs/README-openbsd.txt)
   if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx && ! postfix_pgsql_ok; then
     warn "OpenBSD's Postfix package, up to 3.11.8v0, crashes when it logs in to a PostgreSQL server"
@@ -1114,7 +1119,11 @@ maia_domain_route() {
       ok "the domain $_dom is in Maia's table already, with the transport $_have"
       return 0
     fi
-    if grep -q -x -e DB_INSTALL -e 'DB_KEPT=yes' installer.tmpl && ! grep -q -x 'DB_ROUTE=keep' installer.tmpl; then
+    # (this Maia's own database, made here or copied by this host from an
+    # earlier Maia's; and one of an earlier Maia's own that it goes on with,
+    # where that says nothing: older layouts have no transports)
+    if { grep -q -x -e DB_INSTALL -e 'DB_KEPT=yes' -e 'IMPORT_DB=copy' installer.tmpl && ! grep -q -x 'DB_ROUTE=keep' installer.tmpl; } \
+      || { grep -q -x 'IMPORT_DB=keep' installer.tmpl && [ -z "${_have#:}" ]; }; then
       if ! _err=$(maia_domain_set maia.conf "$_dom" "$_tr"); then
         fail "the transport of $_dom could not be set: $_err"
         return 1
@@ -1210,8 +1219,13 @@ mailboxes_summary() {
   echo "with the address: NAME@$(mail_domain)."
   echo
   echo "Maia's web interface takes the same logins, checked by Dovecot: the"
-  echo "mailbox's address and password. The first administrator registers at its"
-  echo "login.php?super=register, once logged in."
+  # (one that took over an earlier Maia has its administrators)
+  if [ -n "${import_admin_names:-}" ]; then
+    echo "mailbox's address and password."
+  else
+    echo "mailbox's address and password. The first administrator registers at its"
+    echo "login.php?super=register, once logged in."
+  fi
   echo
 }
 
@@ -2239,14 +2253,22 @@ mailboxes_setup() {
 # has a line DB_LATER (the database is set up after the install).
 # Once they reach it, db_tables_ready checks that it has Maia's tables.
 db_reachable() {
-  grep -q '^DB_INSTALL' installer.tmpl 2>/dev/null && return 0
+  . ./frontend/import.sh
+  . ./frontend/import-db.sh
+  if grep -q '^DB_INSTALL' installer.tmpl 2>/dev/null; then
+    # (an earlier Maia's database, to be copied into the one made here)
+    import_db_look
+    return 0
+  fi
   [ -f maia.conf ] || return 0
   while :; do
     stage "Checking the connection to the database on $(sed -n 's/^DBSERVER=//p' installer.tmpl)"
     if _err=$(db_try maia.conf); then
       ok "the database details reach the database"
       db_tables_ready
+      db_layout_ready
       names_as_database
+      import_db_look
       # (what rescue mode left for this install, with the password: used now)
       rm -f /var/backups/maia-rescue-database
       return 0

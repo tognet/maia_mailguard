@@ -23,7 +23,7 @@ case "${1:-}" in
     # the name old-host.
     release=$2
     export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-    { apt-get update && apt-get install -y --no-install-recommends perl libdbi-perl libdbd-mysql-perl libdbd-pg-perl mariadb-server gzip; } >/tmp/apt.log 2>&1 \
+    { apt-get update && apt-get install -y --no-install-recommends perl libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl mariadb-server gzip; } >/tmp/apt.log 2>&1 \
         || { tail -n 20 /tmp/apt.log; fail "today's packages"; exit 1; }
     service mariadb start >/dev/null 2>&1
     n=0; until mariadb-admin ping >/dev/null 2>&1 || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
@@ -53,6 +53,26 @@ case "${1:-}" in
             MAIA_TEST_RULES=no perl /repo/tests/import/old-database.pl --check $db 1.0.2a >/tmp/checked 2>&1 || failures=$((failures + 1))
             if grep '^FAIL' /tmp/checked >/dev/null; then grep -v '^ok' /tmp/checked; else ok "[$release, $db, $how] all of it arrived: $(grep -c '^ok' /tmp/checked) checks"; fi
         done
+    done
+    # Going on with the old database, on its old server: what this version's
+    # maiadbtool.pl says of it. It needs MySQL 5.5.3, which wheezy has, or
+    # PostgreSQL 9.4, which none of them has.
+    for db in mysql pgsql; do
+        case $db in
+        mysql) printf '$dsn = "DBI:mysql:maia:old-host";\n$username = "keep";\n$password = "keep-pw";\n1;\n' >/tmp/keep.conf ;;
+        pgsql) printf '$dsn = "DBI:Pg:dbname=maia;host=old-host";\n$username = "amavis";\n$password = "it\x27s \\"old\\"";\n1;\n' >/tmp/keep.conf ;;
+        esac
+        sed 's|"/etc/maia/maia.conf"|"/tmp/keep.conf"|' /repo/maia_scripts/maiadbtool.pl >/tmp/tool.pl
+        st=0; perl /tmp/tool.pl --check-layout >/tmp/layout 2>&1 || st=$?
+        case "$release:$db:$st" in
+        lenny:mysql:1 | squeeze:mysql:1)
+            if grep 'too old for this Maia' /tmp/layout >/dev/null; then ok "[$release, $db] going on with it is refused: $(sed -n 's/.*server version \([^,]*\),.*/MySQL \1/p' /tmp/layout) is too old"; else fail "[$release, $db] --check-layout:"; cat /tmp/layout; fi ;;
+        *:pgsql:1)
+            if grep 'PostgreSQL 9.4 or later is needed' /tmp/layout >/dev/null; then ok "[$release, $db] going on with it is refused: $(sed -n 's/.*needed; this is /PostgreSQL /p' /tmp/layout) is too old"; else fail "[$release, $db] --check-layout:"; cat /tmp/layout; fi ;;
+        *:2)
+            if perl /tmp/tool.pl --upgrade-layout >/tmp/layout 2>&1 && perl /tmp/tool.pl --check-layout >/tmp/layout2 2>&1; then ok "[$release, $db] its layout can be brought up to date where it is"; else fail "[$release, $db] --upgrade-layout:"; cat /tmp/layout /tmp/layout2; fi ;;
+        *) fail "[$release, $db] --check-layout, status $st:"; cat /tmp/layout ;;
+        esac
     done
     [ "$failures" = 0 ]
     exit
@@ -118,6 +138,10 @@ CREATE DATABASE maia;
 GRANT ALL ON maia.* TO 'amavis'@'localhost' IDENTIFIED BY 'it\'s "old"';
 SET PASSWORD FOR 'amavis'@'localhost' = OLD_PASSWORD('it\'s "old"');
 SET GLOBAL max_allowed_packet = 16777216;
+CREATE DATABASE postfix;
+CREATE TABLE postfix.transport (domain varchar(80) PRIMARY KEY, transport varchar(80), active int);
+INSERT INTO postfix.transport VALUES ('example.org', 'smtp:[10.0.0.9]', 1), ('Example.com', 'smtp:[10.0.0.20]:2525', 1), ('off.example', 'x', 0), ('plain.example', NULL, 1);
+GRANT SELECT ON postfix.* TO 'postfix'@'localhost' IDENTIFIED BY 'sword "fish\' 2';
 SQL
 perl /repo/tests/import/old-database.pl mysql 1.0.2a | mysql -uroot --max_allowed_packet=16777216 maia || { fail "MySQL's tables"; exit 1; }
 conf=/etc/postgresql/$pgv/main
@@ -127,6 +151,12 @@ n=0; until su postgres -c "psql -c 'SELECT 1'" >/dev/null 2>&1 || [ $n -ge 60 ];
 cat >/tmp/pg.sql <<'SQL'
 CREATE USER amavis PASSWORD 'it''s "old"';
 CREATE DATABASE maia OWNER amavis ENCODING 'UTF8' TEMPLATE template0;
+CREATE USER postfix PASSWORD 'sword "fish'' 2';
+CREATE DATABASE postfix TEMPLATE template0;
+\c postfix
+CREATE TABLE transport (domain varchar(80) PRIMARY KEY, transport varchar(80), active boolean);
+INSERT INTO transport VALUES ('example.org', 'smtp:[10.0.0.9]', true), ('Example.com', 'smtp:[10.0.0.20]:2525', true), ('off.example', 'x', false), ('plain.example', NULL, true);
+GRANT SELECT ON transport TO postfix;
 SQL
 chmod 644 /tmp/pg.sql
 su postgres -c "psql -q -f /tmp/pg.sql" || { cat /tmp/pg.log; fail "PostgreSQL"; exit 1; }
@@ -147,6 +177,11 @@ for db in mysql pgsql; do
         sed -i 's/DBI:mysql:maia:localhost/DBI:Pg:dbname=maia;host=localhost/' /etc/maia.conf /etc/amavisd.conf
         sed -i 's,mysql://,pgsql://,' /var/www/maia/config.php
     fi
+    # Postfix asks that server for domains and routes, too (one map in the form
+    # that Postfix had before 2.2)
+    printf 'hosts = localhost\nuser = postfix\npassword = sword "fish'"'"' 2\ndbname = postfix\nquery = SELECT transport FROM transport WHERE lower(domain) = lower('"'%%s'"')\n  AND active LIMIT 1\n' >/etc/postfix/routes.cf
+    printf 'hosts = localhost\nuser = postfix\npassword = sword "fish'"'"' 2\ndbname = postfix\ntable = transport\nselect_field = domain\nwhere_field = domain\nadditional_conditions = AND active\n' >/etc/postfix/domains.cf
+    postconf -e "transport_maps = $db:/etc/postfix/routes.cf, hash:/etc/postfix/transport" "relay_domains = example.org, proxy:$db:/etc/postfix/domains.cf"
     find / -xdev -type f -not -path '/proc/*' -not -path '/var/lib/*' -not -path '/var/log/*' -not -path '/var/spool/postfix/*' -not -path '/tmp/*' \
         -not -path '/files/*' -not -path '/var/run/*' -not -path '/sys/*' | sort | xargs cksum >/tmp/before 2>/dev/null
     if ( cd /files/$db && sh /repo/maia-export --yes --dump ) >/tmp/said 2>&1 && file=$(ls /files/$db/maia-export-mail.example.org-*.tar.gz); then
@@ -164,6 +199,12 @@ for db in mysql pgsql; do
         ok "all five parts are found, with their files"
     else
         fail "the parts:"; cat /tmp/said; cat $in/manifest
+    fi
+    if [ "$(sort $in/postfix/files/etc/postfix/routes.cf.list | tr '\t\n' ' |')" = 'Example.com smtp:[10.0.0.20]:2525|example.org smtp:[10.0.0.9]|' ] \
+            && [ "$(cut -f 1 $in/postfix/files/etc/postfix/domains.cf.list | sort | tr '\n' ' ')" = 'Example.com example.org plain.example ' ] && ! grep -r 'sword "fish' $in /tmp/said >/dev/null; then
+        ok "the domains and routes that Postfix asks $db for are listed, without its password"
+    else
+        fail "the lists from Postfix's database:"; cat /tmp/said; cat $in/postfix/files/etc/postfix/*.list
     fi
     if [ "$(value type database)" = $db ] && [ "$(value schema database)" = 9 ] && [ "$(value mails database)" = 3 ] && [ -n "$(value version database)" ] \
             && [ -n "$(value size_mb database)" ] && [ -n "$(value listens database)" ]; then
@@ -189,7 +230,9 @@ sed -i 's/^bind-address.*/bind-address = 0.0.0.0/' /etc/mysql/my.cnf
 n=0; until mysqladmin ping >/dev/null 2>&1 || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
 access=/tmp/un-mysql/maia-export-mail.example.org/database-access.txt
 mkdir /tmp/un-mysql; tar -xzf /files/mysql/maia-export-*.tar.gz -C /tmp/un-mysql
-sed -n -e '/^ *SET SESSION old_passwords/p' -e '/^ *GRANT SELECT/p' $access | sed -e 's/NEW-HOST/%/' -e "s/'its password'/'it''s \"old\"'/" >/tmp/grant.sql
+sed -n -e '/^ *SET SESSION old_passwords/p' -e '/^ *GRANT SELECT/p' -e '/^ *IDENTIFIED BY/p' $access | sed -e 's/NEW-HOST/%/' -e "s/'its password'/'it''s \"old\"'/" >/tmp/grant.sql
+# (and one that may change it: --today goes on with it at the end)
+echo "GRANT ALL ON maia.* TO 'keep'@'%' IDENTIFIED BY 'keep-pw';" >>/tmp/grant.sql
 if grep 'GRANT SELECT' /tmp/grant.sql >/dev/null && grep 'bind-address = 0.0.0.0' $access >/dev/null && mysql -uroot </tmp/grant.sql; then
     ok "MySQL lets the new host in with the lines that maia-export says"
 else

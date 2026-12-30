@@ -13,6 +13,9 @@ fail() { echo "FAIL - $*"; failed=1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
+top=$(dirname "$(dirname "$(dirname "$lib")")")
+ln -s "$top/linux" linux
+ln -s "$top/frontend" frontend
 
 # run_check DSN TMPL: db_reachable, unattended, with maia.conf's $dsn DSN
 # and installer.tmpl TMPL; its output in out, its status in status
@@ -46,7 +49,6 @@ run_check "DBI:mysql:maia:127.0.0.1:1" 'DBSERVER=localhost\nDB_INSTALL\n'
 # with questions, the details are asked for again, each checked: another kind of
 # server, its port, and a password with quotes in it reach installer.tmpl and
 # maia.conf
-ln -s "$(dirname "$(dirname "$(dirname "$lib")")")/linux" linux
 printf '$dsn = "DBI:mysql:maia:127.0.0.1:1";\n$username = "maia";\n$password = "secret";\n1;\n' >maia.conf
 printf 'HOST=mx\nFQDN=mx.example.com\nDOMAIN=example.com\nDBSERVER=127.0.0.1\nDBUSER=maia\nDBNAME=maia\nMAIAPASS=secret\nWEBSRV=mx.example.com\n' >installer.tmpl
 chmod 600 installer.tmpl

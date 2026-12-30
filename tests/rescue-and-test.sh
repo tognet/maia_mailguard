@@ -626,5 +626,8 @@ grep -q 'rescue-test marker' "$clam_db/rescue-test.marker" 2>/dev/null && [ -n "
     && ok "ClamAV's signatures in $clam_db are kept: the same files" \
     || fail "ClamAV's signatures in $clam_db were not kept (main was \"$sigs_before\", is \"$(ls -i "$clam_db"/main.c[vl]d 2>/dev/null)\")"
 rm -f "$clam_db/rescue-test.marker"
-installed_check /tmp/rescue-erase.log
+# (a mail from cron may have come in while Maia's login did not work, above:
+# maiad put it off, and the check at the end quotes that from the log)
+sed '/lookup failed: SQL server(s) not reachable/d' /tmp/rescue-erase.log >/tmp/rescue-erase-read.log
+installed_check /tmp/rescue-erase-read.log
 finish

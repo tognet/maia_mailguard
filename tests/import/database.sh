@@ -20,38 +20,7 @@ ok()   { printf 'ok   - %s\n' "$*"; }
 fail() { printf 'FAIL - %s\n' "$*"; failures=$((failures + 1)); }
 work=$(mktemp -d /tmp/maia-db-test.XXXXXX) || exit 1
 chmod 755 "$work"
-container=maia-db-test-$$
-stop_all() {
-    [ ! -s "$work/run/my.pid" ] || kill "$(cat "$work/run/my.pid")" 2>/dev/null
-    [ ! -d "$work/pg" ] || as_nobody "$pgbin/pg_ctl" -D "$work/pg" -m immediate stop >/dev/null 2>&1
-    [ ! -f "$work/docker" ] || docker rm -f "$container" >/dev/null 2>&1
-    n=0; while [ -s "$work/run/my.pid" ] && [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done
-    rm -rf "${work:?}"
-}
-trap stop_all 0
-trap 'exit 1' 1 2 15
-as_nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups env HOME="$work" "$@"; }
-within() { n=0; until "$@" >/dev/null 2>&1; do n=$((n + 1)); [ $n -lt 90 ] || return 1; sleep 1; done; }
-
-note "the servers"
-myport=${MAIA_TEST_MYPORT:-33306} pgport=${MAIA_TEST_PGPORT:-55432}
-pgbin=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)
-mkdir "$work/my" "$work/run"
-chown nobody "$work/my" "$work/run"
-mariadb-install-db --no-defaults --user=nobody --datadir="$work/my" --skip-test-db --auth-root-authentication-method=normal >"$work/install.log" 2>&1 \
-    || { fail "mariadb-install-db"; tail "$work/install.log"; exit 1; }
-mariadbd=$(command -v mariadbd || ls /usr/sbin/mariadbd /usr/libexec/mariadbd 2>/dev/null | head -n 1)
-as_nobody "$mariadbd" --no-defaults --datadir="$work/my" --socket="$work/run/my.sock" --port="$myport" --bind-address=127.0.0.1 --pid-file="$work/run/my.pid" \
-    --max-allowed-packet=64M >"$work/my.log" 2>&1 &
-mkdir "$work/pg"; chown nobody "$work/pg"
-as_nobody "$pgbin/initdb" -D "$work/pg" -U postgres -A trust -E UTF8 --locale=C >"$work/pg.log" 2>&1 || { fail "initdb"; tail "$work/pg.log"; exit 1; }
-printf 'host all postgres 127.0.0.1/32 trust\nhost all all 127.0.0.1/32 scram-sha-256\nlocal all all trust\n' >"$work/pg/pg_hba.conf"
-as_nobody "$pgbin/pg_ctl" -D "$work/pg" -l "$work/run/pg.log" -o "-p $pgport -k $work/run -c listen_addresses=127.0.0.1" start >/dev/null 2>&1
-my() { mariadb --no-defaults -S "$work/run/my.sock" -uroot "$@"; }
-pg() { psql -X -q -v ON_ERROR_STOP=1 -h "$work/run" -p "$pgport" -U postgres "$@"; }
-within my -e 'SELECT 1' || { fail "MariaDB did not start"; tail "$work/my.log"; exit 1; }
-within pg -c 'SELECT 1' || { fail "PostgreSQL did not start"; tail "$work/run/pg.log"; exit 1; }
-ok "MariaDB $(my -N -e 'SELECT VERSION()') and PostgreSQL $(pg -At -c 'SHOW server_version')"
+. "$top/tests/import/servers.sh"
 my84=no
 if [ "${MAIA_TEST_DOCKER:-yes}" = yes ] && docker info >/dev/null 2>&1; then
     : >"$work/docker"
@@ -196,6 +165,29 @@ for to in mysql pgsql; do
         [ "$got" = "maia 400 maia " ] && ok "into $to: what was the old account's is maia's" || fail "the names in $to: $got"
     else fail "--sa-user into $to:"; cat "$work/said"; fi
 done
+
+note "once more, into a database that is in use"
+# (a domain that both have, with another way for its mail in the new one; and
+# one that only the new one has)
+for to in mysql pgsql; do
+    new $to
+    source_of mysql | import --copy >"$work/said" 2>&1 || { fail "the first copy into $to:"; cat "$work/said"; }
+    if said '^  smtp_server: old.example.org$' && said '^  reminder_template_file: old-reminder.tpl$'; then ok "into $to: the settings that stay are named, with what the old one had"; else fail "the settings that stay:"; cat "$work/said"; fi
+    sql="UPDATE maia_domains SET transport = 'smtp:[10.0.0.77]' WHERE domain = '@example.org'; INSERT INTO maia_domains (domain, routing_domain, transport) VALUES ('@only.example', 'only.example', 'smtp:[10.0.0.78]:26'); DELETE FROM maia_mail_recipients"
+    case "$to" in mysql) my maia -e "$sql" ;; pgsql) pg maia -c "$sql" >/dev/null ;; esac
+    if source_of mysql | import --copy --replace --keep-routes >"$work/said" 2>&1 && said '^Only the new database had the domain only.example (transport smtp:\[10.0.0.78\]:26).$'; then
+        sql="SELECT domain, transport FROM maia_domains WHERE domain LIKE '%example%' ORDER BY domain"
+        case "$to" in mysql) got=$(my -N maia -e "$sql" | tr '\t\n' '= ') ;; pgsql) got=$(pg maia -At -F = -c "$sql" | tr '\n' ' ') ;; esac
+        case "$got" in
+        "@example.net="*" @example.org=smtp:[10.0.0.77] ") ok "into $to: where a domain's mail goes stays, and a domain that would be lost is named" ;;
+        *) fail "the domains in $to: $got" ;;
+        esac
+        case "$to" in mysql) my maia -e "UPDATE maia_domains SET transport = ':' WHERE domain = '@example.org'" ;; pgsql) pg maia -c "UPDATE maia_domains SET transport = ':' WHERE domain = '@example.org'" >/dev/null ;; esac
+        arrived mysql 1.0.2a "the second copy into $to"
+    else fail "--copy --replace --keep-routes into $to:"; cat "$work/said"; fi
+done
+status=0; source_of mysql | perl "$tool" --config "$work/none.conf" --report --source-only >"$work/said" 2>&1 || status=$?
+if [ "$status" = 0 ] && said '^report status=ok' && said '^report source_mails=3$' && ! said '^report target_accounts=[1-9]'; then ok "the old one alone can be looked at, without a maia.conf"; else fail "--source-only (status $status):"; cat "$work/said"; fi
 
 note "what cannot be done changes nothing"
 new mysql

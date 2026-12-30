@@ -477,7 +477,9 @@ echo "  $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
-if [ "$(delivery)" = local ]; then
+# (a host that took over an earlier Maia has its administrators)
+if import_admins "$web_scheme://$host/maia/"; then :
+elif [ "$(delivery)" = local ]; then
 echo "Then register the web interface's first administrator by logging in at"
 echo "  $web_scheme://$host/maia/login.php?super=register"
 echo "with a mailbox's address and password: an account on this host."
