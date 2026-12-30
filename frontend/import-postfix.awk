@@ -1,6 +1,7 @@
 # import-postfix.awk: what the Postfix of an old mail server of Maia's was set
 # up to do, for ./install --import. It reads what maia-export packed:
-# postconf-n, master.cf, and the maps under files/, with their old paths.
+# postconf-n, master.cf, and the maps under files/, with their old paths. Beside
+# one that asks a database there is PATH.list, what it says of each domain.
 #
 #   awk -f frontend/import-postfix.awk -v base=EXPORT/postfix -v out=DIR
 #       -v host=NAME </dev/null
@@ -19,6 +20,7 @@
 BEGIN {
     read_settings()
     if (!count) exit
+    read_manifest()
     if (!("myhostname" in set)) set["myhostname"] = host
     if (!("mydomain" in set)) { d = expand("$myhostname"); sub(/^[^.]*\./, "", d); set["mydomain"] = d; implied["mydomain"] = 1 }
     if (!("mydestination" in set)) { set["mydestination"] = "$myhostname, localhost.$mydomain, localhost"; implied["mydestination"] = 1 }
@@ -46,6 +48,25 @@ function read_settings(    line, at, name) {
         set[name] = trim(substr(line, at + 1))
     }
     close(base "/postconf-n")
+}
+# What maia-export could not pack, and why
+function read_manifest(    line, f) {
+    while ((getline line < (base "/../manifest")) > 0) if (split(line, f, "\t") >= 3 && f[1] == "left") {
+        why_left[f[2]] = f[3]
+        if (f[3] ~ /: (only its table is there|it is not there)/) missing[++n_missing] = f[2] " (" f[3] ")"
+    }
+    close(base "/../manifest")
+}
+# there FILE: 1 when it is there; an empty one is, too
+function there(file,    line, got) { got = (getline line < file); close(file); return got >= 0 }
+# not_read SETTING MAP: said at the end, with the reason.
+function not_read(name, word,    path, why) {
+    path = word; sub(/^[^\/]*/, "", path)
+    why = (path in why_left) ? why_left[path] : ""
+    sub(/^[a-z_]+: /, "", why)
+    if (word ~ /^(proxy:)?(mysql|pgsql|ldap|sqlite):/)
+        unread[++n_unread] = name " asks a database (" word "): " (why != "" ? why : "its domains are not in the export") ". Look them up there, and add those that Maia lacks, each with where its mail goes (Administration, Domains)."
+    else unread[++n_unread] = name " = " word ": not taken" (why != "" ? "; " why : there(base "/files" path) ? ", as it is no list of domains" : ", as it is not in the export")
 }
 # $name, ${name} and $(name), put in place
 function expand(s,    guard, name, before, after) {
@@ -90,18 +111,21 @@ function service(entry,    f, n, i, name) {
 
 # --- maps -----------------------------------------------------------------------------
 # read_map WORD: reads TYPE:/PATH into keys[], vals[] (n_keys of them). 1 when
-# it did, 0 when it is of a kind that has no list of keys, or not packed.
+# it did, 0 when it is of a kind that has no list of keys, or not packed. One
+# that asks a database is read from the list that maia-export made of it.
 function read_map(word,    at, type, path, line, file, key, val, ok) {
     n_keys = 0
     at = index(word, ":")
     type = at ? substr(word, 1, at - 1) : ""
     path = at ? substr(word, at + 1) : word
     if (type == "proxy") return read_map(path)
-    if (type != "" && type !~ /^(hash|btree|dbm|cdb|lmdb|sdbm|texthash)$/) return 0
     file = base "/files" path
-    ok = 0
+    if (type ~ /^(mysql|pgsql)$/) {
+        file = file ".list"
+        if (there(file) && !((type, path) in from_sql)) { from_sql[type, path] = 1; sql_maps = sql_maps (sql_maps == "" ? "" : ", ") type ":" path }
+    } else if (type != "" && type !~ /^(hash|btree|dbm|cdb|lmdb|sdbm|texthash)$/) return 0
+    ok = there(file)
     while ((getline line < file) > 0) {
-        ok = 1
         if (line ~ /^[ \t]*(#|$)/) continue
         if (line ~ /^[ \t]/ && n_keys) { vals[n_keys] = vals[n_keys] " " trim(line); continue }
         line = trim(line)
@@ -132,7 +156,7 @@ function domain_list(name, class,    w, n, i, k, v) {
         if (v == "" || v ~ /^!/) continue
         if (v ~ /[:\/]/) {
             if (read_map(v)) { for (k = 1; k <= n_keys; k++) add_domain(keys[k], class) }
-            else if (v !~ /^static:/) unread[++n_unread] = name " = " v
+            else if (v !~ /^static:/) not_read(name, v)
         } else add_domain(v, class)
     }
 }
@@ -147,7 +171,7 @@ function domains(    i, k, n, w, d, p, t) {
     n = split(value("transport_maps"), w, /[ \t,]+/)
     for (i = 1; i <= n; i++) {
         if (w[i] == "") continue
-        if (!read_map(w[i])) { unread[++n_unread] = "transport_maps = " w[i]; continue }
+        if (!read_map(w[i])) { not_read("transport_maps", w[i]); continue }
         for (k = 1; k <= n_keys; k++) {
             if (keys[k] in route) continue
             route[keys[k]] = vals[k]
@@ -233,6 +257,7 @@ function folded(start, s, rest,    f, n, i, line, all, empty) {
 }
 function item(s) { print folded("  - ", s, "    ") > (out "/text"); said++ }
 function text(    i, n, w, nets, name, more) {
+    if (sql_maps != "" && n_domains) item("its lists of domains were in a database that it asked (" sql_maps "): this host's Postfix asks Maia's own, and needs that one no more")
     if (dotted_list != "") item("whole branches of names (" dotted_list "): Maia takes the exact names in its list of domains only. Add the ones in use there.")
     if (per_address != "") item("routes for single addresses (" per_address "): Maia has one for a domain only")
     if (lists != "") item("blocklists that were asked about each sending server: " lists)
@@ -244,13 +269,14 @@ function text(    i, n, w, nets, name, more) {
     if (value("smtpd_tls_cert_file") != "") item("a TLS certificate, " value("smtpd_tls_cert_file") ", which is not in the export")
     if (listeners != "") item("more ports that took mail: " listeners)
     if (pipes != "") item("services of its own in master.cf: " pipes)
-    for (i = 1; i <= n_unread; i++) item("not read, as it is in no text file that was packed: " unread[i])
+    for (i = 1; i <= n_unread; i++) item(unread[i])
     for (i = 1; i <= count; i++) {
         name = order[i]
         if (known(name)) continue
         more = more (more == "" ? "" : ", ") name
     }
     if (more != "") item("other settings of its own: " more)
+    for (i = 1; i <= n_missing; i++) item("not among its maps: " missing[i])
 }
 # Settings said above, or that the installer has a value of its own for, or that
 # are about where this host kept things
