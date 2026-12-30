@@ -10,6 +10,8 @@
 #                        a check of what is installed, the maintenance
 #                        jobs, and --rescue, which starts over instead of
 #                        upgrading what is installed here
+#   ./install --import FOLDER   a new host takes over an earlier Maia, from the
+#                        files that maia-export wrote on the old hosts
 #   ./install --sa-add-channel=kam   more rules for SpamAssassin: on a host
 #                        that has Maia, it adds them and stops
 #   ./install -n         only says which installer that is
@@ -23,6 +25,9 @@
 # install (--unattended or MAIA_INSTALL_UNATTENDED=1, with installer.tmpl)
 # goes through it the same way.
 
+# (where it was called from: a path given to --import is meant from there)
+MAIA_INSTALL_FROM=$PWD
+export MAIA_INSTALL_FROM
 cd "$(dirname "$0")" || exit 1
 
 . ./frontend/options.sh

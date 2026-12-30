@@ -132,6 +132,11 @@ How
                right. Without the line the upgrade only says so. See
                bayes-txrep-sql.txt.
 
+   IMPORT      an earlier Maia's settings, for a new host: the folder with the
+               files that maia-export wrote on the old hosts, or such a file.
+   IMPORT_FIRST  HOST: the old host that counts, where two of them have the
+               same part of Maia, set up differently. See import.txt.
+
    With DELIVERY=local or server, Postfix reads the domains it takes mail
    for, and where each one's mail goes, from Maia's database, and the
    installer adds MAILDOMAIN there with its transport: local:, or

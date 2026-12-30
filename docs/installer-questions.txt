@@ -46,8 +46,10 @@ answers that were given (upgrade.txt).
 On a host that has no Maia Mailguard
 ------------------------------------
 
-1. How this host begins: a new Maia Mailguard, or one more host for a Maia
-   Mailguard that works already, whose database is on another host.
+1. How this host begins: a new Maia Mailguard; or one more host for a Maia
+   Mailguard that works already, whose database is on another host; or one
+   that takes over an earlier Maia Mailguard, from the files that maia-export
+   wrote on its old hosts (./install --import does the same, import.txt).
 
 2. What runs on this host.
 

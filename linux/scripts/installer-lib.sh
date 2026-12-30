@@ -501,6 +501,12 @@ tmpl_check() {
     fail "($(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//')) nor a channel file that is there, by its full path"
     _bad=1
   done
+  # IMPORT: an earlier Maia's settings (frontend/import.sh, docs/import.txt)
+  _l=$(tmpl IMPORT)
+  if [ -n "$_l" ] && [ ! -e "$_l" ]; then
+    fail "installer.tmpl: IMPORT=$_l is not there"
+    _bad=1
+  fi
   # (docs/README-openbsd.txt)
   if [ "$(uname -s)" = OpenBSD ] && [ "$_t" = pgsql ] && has_part mx && ! postfix_pgsql_ok; then
     warn "OpenBSD's Postfix package, up to 3.11.8v0, crashes when it logs in to a PostgreSQL server"
@@ -2426,6 +2432,13 @@ upgrade_if_installed() {
   fi
   echo "Looking at what is on this host already: a moment..."
   if sh ./upgrade/maia-upgrade.sh --installed; then
+    if [ -n "${MAIA_INSTALL_IMPORT:-}" ] && [ ! -f "$install_record" ]; then
+      fail "There is a Maia Mailguard on this host already, and --import is for a new one:"
+      fail "it sets a host up with an old one's settings. Nothing was changed."
+      echo "To upgrade what is here: ./install. To start over with the old one's settings,"
+      echo "what is here moved aside: ./install --rescue --import ..."
+      exit 1
+    fi
     release_check upgrade
     _left=0
     if install_left; then
