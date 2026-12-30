@@ -1,6 +1,21 @@
 Taking over an earlier Maia Mailguard
 =====================================
 
+A new host can take over what an old Maia Mailguard was set up with, on
+whatever system that ran. The old hosts stay as they are, and can work on
+until the new one takes their place.
+
+In short:
+
+ 1. On each old host, run maia-export (below). It writes one file.
+ 2. Put the files of all of them into one folder on the new host.
+ 3. There, in the source tree of this version:
+
+        ./install --import /root/exports
+
+This is for a new host. A Maia Mailguard is upgraded where it is with
+./install alone, see upgrade.txt.
+
 maia-export: what the old hosts are set up with
 -----------------------------------------------
 
@@ -24,6 +39,58 @@ them once the new host is set up.
 
 Not in the file: mailboxes, TLS certificates and keys, and passwords for
 other mail servers. It names what it left out.
+
+./install --import: the new host
+--------------------------------
+
+    ./install --import FOLDER
+
+FOLDER has the files that maia-export wrote; one or more such files can be
+named as well. "Take over an earlier Maia Mailguard", in the installer's
+first question, does the same. The installer asks its questions as on any new
+host (installer-questions.txt), with the old hosts' answers filled in:
+
+- what runs on this host: the parts of the old host by this host's name, or
+  else of all old hosts together;
+- the names: this host's own, and the web interface's old one, where that had
+  a name of its own;
+- the mail domain, and where its filtered mail went;
+- the database server, its kind and port, the database, its account and
+  password.
+
+Each of them can be answered otherwise. Nothing is changed before the summary
+is answered with yes.
+
+A site with several old hosts: each part's settings come from the host that
+had it, the web interface's from one, say, and the scanner's from another.
+Where two hosts have the same part, set up differently, the installer asks
+which one counts, and takes from the others what that one does not have. The
+domains of all the mail servers are read.
+
+A site with several new hosts: use the same folder on each of them. The
+first one is "the first new host", and the others join it.
+
+What the installer says, where it is so:
+
+- The mail server and the scanner go together on a host here. Where the old
+  mail server handed its mail to a scanner on another host, or to several,
+  this one has a scanner of its own. You are free to set that up again once
+  the install is done.
+- Mailboxes are not in what was exported, and nor is Dovecot's setup. Copy
+  the mail over yourself.
+- Postfix is set up as on any new host. The old one's own settings,
+  blocklists for instance, are listed in /var/backups/maia-import/text, with
+  their maps under HOST/postfix/files there: take over what you still need.
+
+What was exported is kept in /var/backups/maia-import, for root alone. It
+holds passwords: delete it, and the files of maia-export, once the new host
+does all it should.
+
+An unattended install (linux-unattended-install.txt,
+freebsd-unattended-install.txt) takes its answers from installer.tmpl as
+always. A line IMPORT= with the folder or the file there, or the option
+--import, adds the old hosts' settings. Where two hosts differ, it stops,
+unless a line IMPORT_FIRST=HOST names the one that counts.
 
 maia-db-import.pl: one database's contents into another
 -------------------------------------------------------
