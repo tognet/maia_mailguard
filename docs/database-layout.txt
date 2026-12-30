@@ -66,6 +66,10 @@ Only what is missing or different is done; the check lists it.
   maia_mail.subject made text again where the old upgrader left it bytea.
 - schema_info set to version 15.
 
+The table txrep, SpamAssassin's record of senders, is not one of the schema
+files': the installers make it (bayes-txrep-sql.txt), and nothing here looks
+at it.
+
 Left as they are: columns of a wider type than the schema file has (bigint
 for integer, say), defaults that differ, and tables, indexes or triggers
 the schema file does not have. Settings are left as they are too: a 1.0.2a
