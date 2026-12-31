@@ -86,7 +86,9 @@ not answer stops no other. An update is installed only when the channel's own
 key has signed it, and SpamAssassin can read it; otherwise the rules stay as
 they are, and cron mails root what went wrong. It can be run by hand at any
 time. maiad reads new rules when it is restarted, which the crontab's line
-does where there are any.
+does where there are any. ./install --sa-add-channel and --sa-remove-channel
+restart a maiad that runs as well, wait until it answers again, and say how to
+start it where it does not.
 
 Where root's crontab has no line for the rules, adding a channel asks whether
 to add one, with yes as the answer offered; unattended, it is added. First it
