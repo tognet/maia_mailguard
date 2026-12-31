@@ -311,7 +311,7 @@ grep -q 'maiad was restarted for the new rules, and answers' "$t/restarted" && g
     && ok "one that runs is restarted, and said to answer once it does" || { fail "with maiad:"; cat "$t/restarted"; }
 : >"$t/maiad.breaks"
 restarted
-grep -q 'does not answer at 127.0.0.1:[0-9]' "$t/restarted" && grep -q 'Start it: .*start.*maiad' "$t/restarted" && grep -q '^status 1 down 1$' "$t/restarted" \
+grep -q 'does not answer at 127.0.0.1:[0-9]' "$t/restarted" && grep -q -E 'Start it: (service maiad start|(rcctl|systemctl) start maiad)$' "$t/restarted" && grep -q '^status 1 down 1$' "$t/restarted" \
     && ! grep -q 'and answers' "$t/restarted" && ok "one that does not come back is said to be down, with the command that starts it" || { fail "a maiad that does not come back:"; cat "$t/restarted"; }
 
 # ------------------------------------------------- KAM's own, on this host
