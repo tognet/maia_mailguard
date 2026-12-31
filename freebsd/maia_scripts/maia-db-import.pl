@@ -38,9 +38,10 @@
 # (bayes_sql_override_username).
 #
 # --keep-routes: a domain that has a transport of its own in the new database
-# keeps it; and domains that only the new one had are named, as they go.
+# keeps it. Domains that only the new one had go, and are named.
 #
-# All of it happens in one transaction: it is done completely, or not at all.
+# All of it happens in one transaction: it is done completely, or not at all. A
+# new database with tables that have none (MyISAM) is refused therefore.
 # Nothing else may use the new database meanwhile: stop maiad, the web
 # interface and the jobs of cron.
 #
@@ -609,7 +610,22 @@ sub look {
     report('target_mails',    $mails);
     report('target_accounts', $accounts);
     report('target_domains',  target_count('maia_domains', "domain <> '\@.'"));
+    if (my @fixed = fixed_tables()) {
+        stop(1, 'target-unfit', "the new database has tables whose rows could not be brought back if the copy stopped half-way ($fixed[0][1]): "
+             . join(', ', map { $_->[0] } @fixed) . '. In that database, this changes them: '
+             . join(' ', map { "ALTER TABLE $_->[0] ENGINE=InnoDB;" } @fixed));
+    }
     return ($mails, $accounts);
+}
+# fixed_tables: those of Maia's tables in the new database, with their kind, that
+# no transaction covers: what is deleted there stays deleted
+sub fixed_tables {
+    return () unless $mysql;
+    my %maia = map { $_ => 1 } @maia_tables, 'txrep';
+    my $rows = $dbh->selectall_arrayref('SELECT t.table_name, t.engine FROM information_schema.tables t '
+        . 'JOIN information_schema.engines e ON e.engine = t.engine '
+        . "WHERE t.table_schema = DATABASE() AND COALESCE(e.transactions, 'NO') <> 'YES' ORDER BY t.table_name");
+    return grep { $maia{ $_->[0] } } @$rows;
 }
 
 # --- copying ------------------------------------------------------------------------------------------
@@ -635,7 +651,7 @@ sub copy_all {
     my %theme  = map { $_->[1] => $_->[0] } @{ $dbh->selectall_arrayref('SELECT id, path FROM maia_themes') };
     my ($plain_theme) = sort { $a <=> $b } values %theme;
     my (%old_theme, %old_config);
-    my $routes = $opt{'keep-routes'} ? $dbh->selectall_arrayref("SELECT domain, transport FROM maia_domains WHERE domain <> '\@.'") : [];
+    my $routes = $dbh->selectall_arrayref("SELECT domain, transport FROM maia_domains WHERE domain <> '\@.'");
 
     $dbh->begin_work;
     $dbh->do("DELETE FROM $_") for @tables;
@@ -712,12 +728,12 @@ sub copy_all {
             else { $add->execute(++$next, $r->{rule_name}, 0, map { $r->{$_} } @now); }
         }
     }
-    # The new one's routes
+    # The new one's routes, and its domains that are not there any more
     for my $r (@$routes) {
         my ($domain, $route) = @$r;
         my ($there_too) = $dbh->selectrow_array('SELECT COUNT(*) FROM maia_domains WHERE domain = ?', undef, $domain);
         if (!$there_too) { push @only_new, $r; next; }
-        next if !defined $route || $route eq '' || $route eq ':';
+        next if !$opt{'keep-routes'} || !defined $route || $route eq '' || $route eq ':';
         $dbh->do('UPDATE maia_domains SET transport = ? WHERE domain = ?', undef, $route, $domain);
     }
     # SpamAssassin's data, under the name that is looked for here
