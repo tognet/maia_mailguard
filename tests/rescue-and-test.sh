@@ -629,5 +629,15 @@ rm -f "$clam_db/rescue-test.marker"
 # (a mail from cron may have come in while Maia's login did not work, above:
 # maiad put it off, and the check at the end quotes that from the log)
 sed '/lookup failed: SQL server(s) not reachable/d' /tmp/rescue-erase.log >/tmp/rescue-erase-read.log
+# (and that mail waits in Postfix's queue for its next try. It goes through now,
+# or the check at the end says so)
+if ! postqueue -p 2>/dev/null | grep -i 'queue is empty' >/dev/null; then
+    echo "mail that waited in Postfix's queue:"
+    postqueue -p
+    postqueue -f
+    n=0
+    until postqueue -p 2>/dev/null | grep -i 'queue is empty' >/dev/null || [ "$n" -ge 90 ]; do sleep 1; n=$((n + 1)); done
+    echo "(after $n seconds: $(postqueue -p | tail -n 1))"
+fi
 installed_check /tmp/rescue-erase-read.log
 finish
