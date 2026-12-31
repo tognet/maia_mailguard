@@ -14,6 +14,9 @@
 #   db MAIA_CONF ROLE_CRON             what Maia's database says of the
 #                                      maintenance jobs, and whether it has an
 #                                      administrator
+#   templates MAIA_CONF                the mail templates that Maia's settings
+#                                      name: "reminder FILE", and, where Maia
+#                                      has logins of its own, "newuser FILE"
 #   mail-out MAIA_CONF                 where the web interface and the jobs
 #                                      send their mail (smtp HOST PORT), and
 #                                      the web interface's address, as the
@@ -41,10 +44,10 @@
 #   days                               the days until the date that openssl
 #                                      gives on standard input (notAfter=...)
 #
-# But for greet, settings, mail-out, filters and days, each prints lines of a word and a
-# text, for check.sh to show: ok, warn, bad, note, and do (what helps with the
-# line before). conf-db also prints where, and the database in short; web
-# prints url, and the folder the web interface is at.
+# But for greet, settings, templates, mail-out, filters and days, each prints
+# lines of a word and a text, for check.sh to show: ok, warn, bad, note, and do
+# (what helps with the line before). conf-db also prints where, and the database
+# in short; web prints url, and the folder the web interface is at.
 use strict;
 use warnings;
 
@@ -285,6 +288,19 @@ sub db {
         line('warn', "Maia has no administrator yet");
         line('do', "log in to the web interface at login.php?super=register, once, as the one who is to be");
     }
+    $dbh->disconnect;
+    return 0;
+}
+
+# templates FILE: the mail templates that the settings in the database name
+sub templates {
+    my ($file) = @_;
+    my ($dsn, $user, $password) = maia_conf($file);
+    my ($dbh) = dbh($dsn, $user, $password);
+    return 1 if !$dbh;
+    my ($reminder, $newuser, $own) = $dbh->selectrow_array("SELECT reminder_template_file, newuser_template_file, internal_auth FROM maia_config WHERE id = 0");
+    line('reminder', $reminder);
+    line('newuser', $newuser) if defined $own && $own eq 'Y';
     $dbh->disconnect;
     return 0;
 }
@@ -918,7 +934,7 @@ sub when {
 my $what = shift(@ARGV) || '';
 my %do = (
     greet => \&greet, settings => \&settings, 'conf-db' => \&conf_db, db => \&db,
-    'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, mail => \&mail, filters => \&filters, days => \&days,
+    templates => \&templates, 'mail-out' => \&mail_out, clamd => \&clamd, dns => \&dns, web => \&web, log => \&maiad_log, mail => \&mail, filters => \&filters, days => \&days,
 );
 $do{$what} or die "check.pl: $what is not something it checks\n";
 exit($do{$what}->(@ARGV) || 0);

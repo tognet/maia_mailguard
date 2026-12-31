@@ -493,6 +493,41 @@ if [ "$db_works" = 1 ]; then
     fi
     ck_pl "What the maintenance jobs left in the database" db "$db_conf" "$ck_cron"
     ck_lines "$tmp/ck"
+    # the mail templates that the database names, where this host uses them: for
+    # the reminders, and for new users' passwords, where Maia has its own logins
+    _rj=0
+    if [ "$ck_cron" = 1 ]; then
+        while IFS='|' read -r _where _f; do
+            if sed 's/^#held: //' "$_f" 2>/dev/null | grep -v '^[[:space:]]*#' | grep -F send-quarantine-reminders.pl >/dev/null; then _rj=1; fi
+        done <<X
+$(job_files)
+X
+    fi
+    perl upgrade/check.pl templates "$db_conf" >"$tmp/ck-tpl" 2>/dev/null || : >"$tmp/ck-tpl"
+    _tn=0
+    while read -r _k _f; do
+        case "$_k" in
+        reminder) [ "$_rj" = 1 ] || continue; _w="the reminders of the quarantine cannot be sent" _t="E-mail reminder template file" ;;
+        newuser) [ $((ck_scan + ck_web)) -gt 0 ] || continue; _w="new users are not mailed their password" _t="Template file for e-mail sent to new users" ;;
+        *) continue ;;
+        esac
+        case "$_f" in
+        '') _y="names no template for them" ;;
+        /*)
+            if [ ! -f "$_f" ]; then _y="names $_f for them, which is not there"
+            else
+                # (Maia's account reads it for all but the web interface)
+                _y=
+                case "$_f" in *[!A-Za-z0-9._/-]*) ;; *)
+                    if [ $((ck_scan + ck_cron)) -gt 0 ] && ! ck_as "test -r '$_f'" >/dev/null 2>&1; then _y="names $_f for them, which $daemon_user may not read"; fi ;;
+                esac
+            fi ;;
+        *) _y="names $_f for them, without the folder it is in" ;;
+        esac
+        if [ -n "$_y" ]; then ck_warn "$_w: Maia's configuration $_y" "in the web interface's System Configuration, \"$_t\" is to have the whole path, such as $templates_dir/$_k.tpl"
+        else _tn=$((_tn + 1)); fi
+    done <"$tmp/ck-tpl"
+    [ "$_tn" = 0 ] || ck_ok "the mail templates that its settings name are there"
 elif [ "$has_scripts" != 1 ]; then
     ck_note "its layout, and what the maintenance jobs do in it, are checked on a host that has Maia's scripts"
 fi

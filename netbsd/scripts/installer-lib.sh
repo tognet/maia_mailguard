@@ -595,7 +595,7 @@ db_maia_tables() {
 # db_load_tables CONF SCHEMA: Maia's tables, from SCHEMA, loaded into the
 # database in CONF (a maia.conf), with the account Maia uses. PostgreSQL's
 # are loaded in one transaction, so that a failure leaves nothing; its file
-# names the e-mail templates without their folder, so they get the one
+# names the e-mail templates in Linux's folder, so they get the one that
 # maia.conf has ($template_dir). MySQL's are loaded a statement at a time.
 # The files are UTF-8: their bytes are sent as they are, and the server is
 # told so, whatever the driver's or the client library's own default.

@@ -137,6 +137,16 @@ boots() {
     *) if [ "$2" = on ]; then systemctl enable "$1"; else systemctl disable "$1"; fi ;;
     esac >/dev/null 2>&1
 }
+# mail_templates REMINDER NEWUSER INTERNAL_AUTH: sets these three in the database,
+# and prints what they were
+mail_templates() {
+    perl -MDBI -e '
+        our ($dsn, $username, $password);
+        do(shift(@ARGV)) or die $@ || $!;
+        my $dbh = DBI->connect($dsn, $username, $password, { RaiseError => 1, PrintError => 0 });
+        print join(" ", $dbh->selectrow_array("SELECT reminder_template_file, newuser_template_file, internal_auth FROM maia_config WHERE id = 0")), "\n";
+        $dbh->do("UPDATE maia_config SET reminder_template_file = ?, newuser_template_file = ?, internal_auth = ? WHERE id = 0", undef, @ARGV);' "$conf/maia.conf" "$@"
+}
 # older_mail DAYS: the oldest mail of the quarantine, that much older (or, with
 # a number below 0, as it was again)
 older_mail() {
@@ -189,6 +199,11 @@ broken)
     cp "$conf/maia.conf" "$conf/maia.conf.pkgnew"
     { grep -v process-quarantine "$work/crontab"; grep '^[^#]*stats-snapshot' "$work/crontab"; } | crontab -u "$account" -
     older_mail 90 && aged=1 || aged=0
+    # the mail templates that the database names: as a database made from the
+    # files alone had them, and one that is gone
+    kept_tpl=$(mail_templates reminder.tpl /nowhere/newuser.tpl Y)
+    crontab -u "$account" -l | sed 's/^#\([0-9].*send-quarantine-reminders\)/\1/' >"$work/crontab.reminders"
+    crontab -u "$account" "$work/crontab.reminders"
     # (what Debian 13's installer added until December 2026)
     sury=/etc/apt/sources.list.d/php.list
     if grep -q '^VERSION_CODENAME=trixie' /etc/os-release 2>/dev/null && [ ! -e "$sury" ]; then
@@ -223,6 +238,8 @@ broken)
     reports /tmp/check-broken1.log warning "nothing runs process-quarantine.pl here" "a job that is not there"
     reports /tmp/check-broken1.log warning "stats-snapshot.pl is run by more than one job" "a job that is there twice"
     [ "$aged" = 0 ] || reports /tmp/check-broken1.log warning "is kept for 30: Maia's maintenance jobs do not run as they should (expire-quarantine-cache.pl)" "mail that is kept past its days"
+    reports /tmp/check-broken1.log warning "the reminders of the quarantine cannot be sent: Maia's configuration names reminder.tpl for them, without the folder it is in" "a mail template without its folder"
+    reports /tmp/check-broken1.log warning "new users are not mailed their password: Maia's configuration names /nowhere/newuser.tpl for them, which is not there" "a mail template that is not there"
     reports /tmp/check-broken1.log warning "maiad was started before these were last changed, and reads them only then: $sa/local.cf" "settings that maiad has not read"
     reports /tmp/check-broken1.log warning "SpamAssassin was installed or updated after maiad was started" "a SpamAssassin that maiad does not run yet"
     reports /tmp/check-broken1.log warning "its DMARC plugin is loaded and checks nothing: Perl does not find Mail::DMARC::PurePerl" "a plugin of SpamAssassin's without its module"
@@ -231,6 +248,8 @@ broken)
     # put back
     [ -z "$sury" ] || rm -f "$sury"
     [ "$aged" = 0 ] || older_mail -90
+    # shellcheck disable=SC2086
+    mail_templates $kept_tpl >/dev/null
     crontab -u "$account" "$work/crontab"
     rm -f "$web/zz-stray.php" "$conf/maia.conf.pkgnew" ${old:+"$web/$old"}
     mv "$work/send-quarantine-reminders.pl" "$scripts/"

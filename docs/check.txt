@@ -87,10 +87,11 @@ The programs and Perl modules: what configtest.pl says.
 
 The database: the login of each of the three files, tried; that they name
 the same one; that its layout is this version's; that logins find the accounts
-by what they are named (account-names.txt); and what the maintenance
-jobs should have done in it: mail that is past its days, statistics, and
-SpamAssassin's rules. This tells of the jobs also where another host runs
-them, or none does.
+by what they are named (account-names.txt); that the mail templates that its
+settings name are there, for reminders and for new users' passwords, where this
+host sends them; and what the maintenance jobs should have done in it: mail that
+is past its days, statistics, and SpamAssassin's rules. This tells of the jobs
+also where another host runs them, or none does.
 
 SpamAssassin: which one it is (docs/spamassassin-source.txt), and whether it
 is installed twice; its own check of its settings and rules (--lint); that
