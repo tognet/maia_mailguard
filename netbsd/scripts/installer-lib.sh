@@ -1286,6 +1286,12 @@ cron_install() {
   cron_state=elsewhere
   if has_part cron; then
     cron_jobs_setup
+    # (a host that takes over an earlier Maia: the mail that people get from
+    # the jobs is as it was there, and waits until the old hosts are stopped)
+    if [ -n "$(tmpl IMPORT)" ]; then
+      . ./frontend/import.sh
+      import_cron
+    fi
   else
     ok "no maintenance jobs are set up here: one host only runs them, and it is not this one"
   fi
@@ -1474,11 +1480,26 @@ cron_rules_setup() {
 cron_summary() {
   case "${cron_state:-none}" in
   added)
-    echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
-    echo "date, and send users the digest of their quarantine. This host runs them: the"
-    echo "installer put them in the crontab of $cron_account (crontab -u $cron_account -l)."
-    echo "The weekly reminder mail is there too, commented out. No other host of this"
-    echo "Maia Mailguard may run them as well. See docs/cronjob.txt."
+    if cron_lines "$cron_account" | grep '^#held: ' >/dev/null; then
+      echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+      echo "date. This host runs them: the installer put them in the crontab of"
+      echo "$cron_account (crontab -u $cron_account -l). What they mail to users waits there until this"
+      echo "host takes the old ones' place. No other host of this Maia Mailguard may run"
+      echo "them as well. See docs/cronjob.txt."
+    elif cron_lines "$cron_account" | grep '^#.*send-quarantine-digests\.pl' >/dev/null; then
+      # (an earlier Maia that this host took over sent none)
+      echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+      echo "date. This host runs them: the installer put them in the crontab of"
+      echo "$cron_account (crontab -u $cron_account -l). The digest of a user's quarantine is there"
+      echo "too, commented out, as the old hosts sent none. No other host of this Maia"
+      echo "Mailguard may run them as well. See docs/cronjob.txt."
+    else
+      echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
+      echo "date, and send users the digest of their quarantine. This host runs them: the"
+      echo "installer put them in the crontab of $cron_account (crontab -u $cron_account -l)."
+      echo "The weekly reminder mail is there too, commented out. No other host of this"
+      echo "Maia Mailguard may run them as well. See docs/cronjob.txt."
+    fi
     ;;
   kept)
     echo "The maintenance jobs keep the quarantine, the rules and the statistics up to"
