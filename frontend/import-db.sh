@@ -12,7 +12,9 @@
 #                        from the server
 #
 # How the old one is reached is in import_home/old-database, as maia-export
-# writes it.
+# writes it. Where its server does not let this host in, it is read through ssh to
+# an old host that it lets in, if one is reached that way (frontend/
+# import-ssh.sh).
 import_old=$import_home/old-database
 # where a dump goes before a layout is brought up to date
 db_dump_dir=${MAIA_DUMP_DIR:-/var/backups}
@@ -26,6 +28,7 @@ import_old_is() {
     _ov() { sed -n "s/^$1$import_tab//p" "$import_old" | head -n 1; }
     _ot=PostgreSQL
     [ "$(_ov type)" = pgsql ] || _ot="MySQL or MariaDB"
+    if [ -n "$(_ov through)" ]; then _ot="$_ot; $(import_through_words)"; fi
     echo "$(_ov name) on $(_ov host) ($_ot)"
 }
 # import_dump: the dump in what was exported, as a file in import_home. Status 1,
@@ -62,9 +65,73 @@ import_db_tool() {
         import_dump || { echo "report status=no-source"; echo "report error=$problem"; return 1; }
         set -- "$@" --dump "$import_home/database.sql.gz"
     fi
-    perl maia_scripts/maia-db-import.pl --config "$_ic" "$@" <"$import_old"
+    # (through ssh, its server is at a port of this host)
+    {
+        cat "$import_old"
+        if [ -n "${import_port:-}" ]; then printf 'host\t127.0.0.1\nport\t%s\n' "$import_port"; fi
+    } | perl maia_scripts/maia-db-import.pl --config "$_ic" "$@"
 }
 import_found() { sed -n "s/^report $1=//p" "$import_home/.look" | head -n 1; }
+# import_db_report LABEL CONF ARGS: what import_db_tool says of the old database,
+# in import_home/.look (import_found). Where its server does not let this host
+# in, it is gone through ssh for, if that can be.
+import_db_report() {
+    _rl=$1
+    shift
+    import_port=
+    if [ "${import_from:-server}" != dump ] && [ -n "$(import_old_value through)" ]; then
+        import_through || { import_through_failed; return; }
+    fi
+    behind "$_rl" import_db_tool "$@" >"$import_home/.look" 2>&1
+    [ "$(import_found status)" = unreachable ] || return 0
+    if [ -n "$import_port" ]; then
+        import_through_named
+        ! import_through_shut || import_through_failed
+        return 0
+    fi
+    _rh=$(import_ssh_for_db) || return 0
+    _rw=$(import_found error)
+    import_through_on "$_rh"
+    warn "it cannot be read straight from $(import_old_value host): $_rw"
+    echo "It is tried $(import_through_words)."
+    if import_through; then
+        behind "$_rl" import_db_tool "$@" >"$import_home/.look" 2>&1
+        import_through_named
+        [ "$(import_found status)" = unreachable ] || return 0
+        # (it was reached, and it is the server that says no)
+        if ! import_through_shut; then import_through_off; return 0; fi
+    fi
+    # (the next time, the straight way is tried first again)
+    problem="$_rw. And through ssh: $problem"
+    import_through_off
+    import_through_failed
+}
+# import_through_named: what was said of this end of the way is said of the server
+import_through_named() {
+    sed -e "s/127\\.0\\.0\\.1:$import_port/$_tt:$_tp/g" -e "s/\"127\\.0\\.0\\.1\", port $import_port/\"$_tt\", port $_tp/g" "$import_home/.look" >"$import_home/.look.new"
+    mv -f "$import_home/.look.new" "$import_home/.look"
+}
+import_through_failed() { printf 'report status=unreachable\nreport error=%s\n' "$(printf '%s' "$problem" | tr '\n' ' ')" >"$import_home/.look"; }
+# import_db_have_dump: can a dump be used where the server cannot? One that was
+# exported, or one that is made now, on an old host that is reached over ssh.
+# In words, for a question.
+import_db_have_dump() {
+    if ls "$import_home"/*/archive >/dev/null 2>&1; then echo "use the dump that was exported (d)"
+    elif import_ssh_for_db >/dev/null; then echo "have a dump made on $(import_ssh_for_db), and copy that (d)"
+    fi
+}
+import_db_use_dump() {
+    if ! ls "$import_home"/*/archive >/dev/null 2>&1; then
+        _uh=$(import_ssh_for_db) || return 1
+        _ui=$import_in
+        import_in=$import_home
+        import_ssh_dump "$_uh"
+        _us=$?
+        import_in=$_ui
+        [ "$_us" = 0 ] || { fail "$problem"; return 1; }
+    fi
+    import_from=dump
+}
 # import_how_in: what lets this host in, as maia-export wrote it on the old
 # database's host
 import_how_in() {
@@ -85,8 +152,9 @@ import_db_look() {
     import_from=$(tmpl IMPORT_DB_FROM)
     stage "Looking at the old Maia Mailguard's database: $(import_old_is)"
     while :; do
-        behind "Reading what it holds" import_db_tool none --report --source-only >"$import_home/.look" 2>&1
+        import_db_report "Reading what it holds" none --report --source-only
         if [ "$(import_found status)" = ok ]; then
+            [ -z "$import_port" ] || ok "it is read $(import_through_words)"
             ok "it can be read: $(import_found source_version), with $(import_found source_accounts) accounts, $(import_found source_mails) messages and $(import_found source_mb) MB"
             rm -f "$import_home/.look"
             return 0
@@ -94,26 +162,30 @@ import_db_look() {
         _why=$(import_found error)
         [ -n "$_why" ] || _why=$(tail -n 3 "$import_home/.look")
         fail "it cannot be copied: $_why"
-        [ "$(import_found status)" != unreachable ] || import_how_in
+        if [ "$(import_found status)" = unreachable ] && [ -z "$(import_old_value through)" ]; then import_how_in; fi
         rm -f "$import_home/.look"
         if [ "$UNATTENDED" = 1 ]; then
+            import_ssh_close
             fail "unattended install: nothing of Maia's configuration is installed yet. Put it"
             fail "right, or leave IMPORT_DB out of installer.tmpl, and copy later (--import-db)"
             exit 1
         fi
         echo
         _dm=
-        if [ "$import_from" != dump ] && ls "$import_home"/*/archive >/dev/null 2>&1; then _dm=" use the dump that was exported (d),"; fi
+        if [ "$import_from" != dump ]; then _dm=$(import_db_have_dump); fi
+        [ -z "$_dm" ] || _dm=" $_dm,"
         ask "Try again (t),$_dm go on and copy it later, with ./install --import-db (l), or stop (s)? [t]"
         read -r _a || _a=s
         case "$_a" in
-        d | D) if [ -n "$_dm" ]; then import_from=dump; tmpl_set IMPORT_DB_FROM dump; fi ;;
+        d | D) if [ -n "$_dm" ] && import_db_use_dump; then tmpl_set IMPORT_DB_FROM dump; fi ;;
         l | L)
             tmpl_set IMPORT_DB later
+            import_ssh_close
             warn "going on without it: this Maia Mailguard starts with an empty database"
             return 0
             ;;
         s | S)
+            import_ssh_close
             fail "stopped: nothing of Maia's configuration is installed yet"
             exit 1
             ;;
@@ -149,8 +221,16 @@ import_db_install() {
     import_from=$(tmpl IMPORT_DB_FROM)
     stage "Copying the old Maia Mailguard's database: $(import_old_is)"
     echo "It is only read from. The old hosts can work on."
-    import_db_copy maia.conf
-    case $? in
+    import_port=
+    if [ "$import_from" != dump ] && ! import_through; then
+        printf '%s\n' "$problem" >"$import_home/database-copy.txt"
+        ( exit 1 )
+    else
+        import_db_copy maia.conf
+    fi
+    _cs=$?
+    import_ssh_close
+    case "$_cs" in
     0) ok "copied: $(import_db_copied)" ;;
     2)
         ok "copied: $(import_db_copied)"

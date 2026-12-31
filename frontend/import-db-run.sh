@@ -30,6 +30,7 @@ export PATH
 import_from=server
 if [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
     trap import_done EXIT
+    trap 'exit 130' INT TERM HUP
     import_open "$MAIA_INSTALL_IMPORT" || { fail "$problem"; exit 1; }
     import_use "${import_hosts%% *}"
     import_old_facts "" || { fail "none of the exported hosts said which database it used"; exit 1; }
@@ -37,17 +38,43 @@ if [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
     mkdir -p "$import_home" && chmod 700 "$import_home" || exit 1
     for _h in $import_hosts; do rm -rf "${import_home:?}/$_h"; cp -R "$import_in/$_h" "$import_home/$_h"; done
     cp "$import_in/old-database" "$import_old"
+    # (the connections to old hosts stay, for the database)
+    if [ -s "$import_in/ssh-logins" ]; then
+        import_kept=1
+        cp "$import_in/ssh-logins" "$import_home/ssh-logins"
+        cp "$import_in/used" "$import_home/used.new"
+        { grep "^database$import_tab" "$import_home/used.new"; grep -v "^database$import_tab" "$import_home/used" 2>/dev/null; } >"$import_home/used.both"
+        mv -f "$import_home/used.both" "$import_home/used"
+        rm -f "$import_home/used.new"
+    fi
     [ -s "$import_home/domains" ] || [ ! -s "$import_in/domains" ] || cp "$import_in/domains" "$import_home/domains"
     chmod -R go-rwx "$import_home"
     rm -f "$import_home/database.sql.gz"
     import_done
     import_in=$import_home
-    trap - EXIT
 fi
+import_in=$import_home
+# (what is done however this ends, more of it further on)
+start_again() { :; }
+asked=0
+at_end() {
+    ui_screen_off
+    start_again
+    # (answers that nothing came of are not kept)
+    [ "$asked" = 0 ] || rm -f "$import_old"
+    import_ssh_close
+}
+at_end_too() {
+    trap at_end EXIT
+    trap 'exit 130' INT TERM HUP
+}
+at_end_too
+# (ui_screen_on has traps of its own)
+screen_on() { ui_screen_on; at_end_too; }
 # ask_old: how it is reached, asked, with what is known filled in
 ask_old() {
     _was() { sed -n "s/^$1$import_tab//p" "$import_old" 2>/dev/null | head -n 1; }
-    ui_screen_on
+    screen_on
     _s=$(ask_checked ok_host "The old database's server" "The name or address by which this host reaches it." "$(_was host)") || return 1
     _t=$(ui_menu "Its kind" "What kind of server is $_s?" "$([ "$(_was type)" = pgsql ] && echo pgsql || echo mysql)" mysql "MySQL or MariaDB" pgsql "PostgreSQL") || return 1
     _p=
@@ -58,40 +85,52 @@ ask_old() {
     _n=$(ask_checked ok_word "The old database's name" "The name of the old Maia Mailguard's database." "${_n:-maia}") || return 1
     _u=$(ask_checked ok_word "Its account" "An account that may read it: the old Maia Mailguard's own does." "${_u:-maia}") || return 1
     _w=$(ui_input "The account's password" "The password of $_u on $_s. It is shown as stars as you type." "" secret) || return 1
+    _x=$(import_ssh_field "$(_was through)" 2)
+    _y=$(ui_menu "The way there" "$_s has to let this host in. Where it does not, the database can be read through ssh to a host that it lets in, such as the old mail server, or the server itself." "$(if [ -n "$_x" ]; then echo ssh; else echo straight; fi)" \
+        straight "Straight from $_s" ssh "Through ssh, with a login of yours") || return 1
+    while [ "$_y" = ssh ]; do
+        _x=$(ui_input "Through ssh" "Your login on that host, such as you@mx1.example.com:" "$_x") || return 1
+        if import_ssh_login "$_x"; then break; fi
+        ui_note "That cannot be used" "$problem"
+    done
     ui_screen_off
     mkdir -p "$import_home" && chmod 700 "$import_home"
     import_old_write "$_t" "$_s" "$_p" "$_n" "$_u" "$_w" "$import_old"
+    [ "$_y" = ssh ] || return 0
+    case "$_s" in localhost | 127.* | ::1) _s=127.0.0.1 ;; esac
+    printf 'there\t%s\n' "$_s" >>"$import_old"
+    ssh_how= ssh_dir=
+    import_ssh_note "${_x##*@}" "$_x"
+    import_through_on "${_x##*@}"
 }
-# (answers that nothing came of are not kept)
-asked=0
 if [ ! -s "$import_old" ]; then
     if [ "$UNATTENDED" = 1 ]; then
         fail "how the old database is reached is not known: name what maia-export wrote, --import PATH"
         exit 1
     fi
     asked=1
-    trap '[ "$asked" = 0 ] || rm -f "$import_old"' EXIT
     ask_old || leave
 fi
 
 # --- both, looked at
 stage "Copying the old Maia Mailguard's database: $(import_old_is)"
 while :; do
-    behind "Reading what both databases hold" import_db_tool "$db_conf" --report >"$import_home/.look" 2>&1
+    import_db_report "Reading what both databases hold" "$db_conf" --report
     [ "$(import_found status)" != ok ] || break
     _why=$(import_found error)
     [ -n "$_why" ] || _why=$(tail -n 3 "$import_home/.look")
     fail "it cannot be copied: $_why"
-    [ "$(import_found status)" != unreachable ] || import_how_in
+    if [ "$(import_found status)" = unreachable ] && [ -z "$(import_old_value through)" ]; then import_how_in; fi
     if [ "$UNATTENDED" = 1 ]; then rm -f "$import_home/.look"; fail "nothing was changed"; exit 1; fi
     _dm=
-    if [ "$(import_found status)" = unreachable ] && [ "$import_from" != dump ] && ls "$import_home"/*/archive >/dev/null 2>&1; then _dm=" copy the dump that was exported (d),"; fi
+    if [ "$(import_found status)" = unreachable ] && [ "$import_from" != dump ]; then _dm=$(import_db_have_dump); fi
+    [ -z "$_dm" ] || _dm=" $_dm,"
     ask "Try again (t), say otherwise how it is reached (o),$_dm or stop (s)? [s]"
     read -r _a || _a=s
     case "$_a" in
     t | T) ;;
     o | O) ask_old && import_from=server ;;
-    d | D) [ -z "$_dm" ] || import_from=dump ;;
+    d | D) [ -z "$_dm" ] || import_db_use_dump ;;
     *) rm -f "$import_home/.look"; fail "stopped: nothing was changed"; exit 1 ;;
     esac
 done
@@ -111,7 +150,7 @@ if [ "$UNATTENDED" = 1 ]; then
         exit 1
     fi
 else
-    ui_screen_on
+    screen_on
     _text="The old database: $(import_old_is), $_ov: $_oa accounts, $_om messages, $_omb MB. It is only read from.
 
 The new one: $_na accounts, $_nm messages."
@@ -175,8 +214,6 @@ start_again() {
     [ -z "$halted" ] || ok "running again:$halted"
     halted=
 }
-trap start_again EXIT
-trap 'exit 130' INT TERM HUP
 # (the web server has two names on some, one of them the other's)
 for _s in maiad apache2 apache24 httpd apache cron crond cronie; do
     service_runs "$_s" || continue

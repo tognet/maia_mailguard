@@ -14,6 +14,8 @@
 #                    amavisd.conf, maia.conf, config.php, postfix/,
 #                    spamassassin/, templates/, cron, database
 #   HOST/archive     the export file's path, where it has a dump of the database
+#   ssh-logins       the old hosts that were reached over ssh, and how
+#                    (frontend/import-ssh.sh)
 #   used             which host's each part is: "filter HOST", a tab between;
 #                    filter, maia, web, postfix, spamassassin, templates, cron,
 #                    database
@@ -22,6 +24,7 @@
 import_home=${MAIA_IMPORT_HOME:-/var/backups/maia-import}
 import_tab=$(printf '\t')
 import_in=
+. ./frontend/import-ssh.sh
 
 # import_wanted: this install takes over an earlier Maia (installer.tmpl)
 import_wanted() { [ -n "$(tmpl IMPORT)" ] && [ -f "$import_home/used" ]; }
@@ -69,8 +72,9 @@ import_parts_words() {
     printf '%s' "$_iw"
 }
 
-# import_done: the temporary folder goes
+# import_done: the temporary folder goes, and the connections to old hosts
 import_done() {
+    [ "${import_kept:-0}" = 1 ] || import_ssh_close
     if [ -n "$import_in" ] && [ "$import_in" != "$import_home" ] && [ -d "$import_in" ]; then rm -rf "${import_in:?}"; fi
 }
 
@@ -158,8 +162,42 @@ import_take() {
     mv "$1" "$import_in/$2" || { problem="$import_in cannot be written to."; return 1; }
 }
 
-# import_open PATHS: the exports in these (a file of maia-export's, or a folder
-# with such files, a line each), unpacked into a folder of their own.
+# import_sources TEXT: what somebody typed, or a line of installer.tmpl, as
+# import_open takes it, in sources: a path, or logins on the old hosts and paths,
+# with spaces between. Status 1 with $problem.
+import_sources() {
+    sources= problem=
+    case "$1" in
+    *@* | ssh://*) [ ! -e "$1" ] || set -- "$1" "" ;;
+    *) set -- "$1" "" ;;
+    esac
+    # shellcheck disable=SC2086
+    if [ "$#" = 1 ]; then
+        set -f
+        set -- $1
+        set +f
+    fi
+    for _sw in "$@"; do
+        [ -n "$_sw" ] || continue
+        case "$_sw" in
+        ssh://*) ;;
+        /*) ;;
+        *@*) if [ -e "${MAIA_INSTALL_FROM:-$PWD}/$_sw" ]; then _sw=${MAIA_INSTALL_FROM:-$PWD}/$_sw; else _sw=ssh://$_sw; fi ;;
+        *) _sw=${MAIA_INSTALL_FROM:-$PWD}/$_sw ;;
+        esac
+        case "$_sw" in
+        ssh://*) import_ssh_login "$_sw" || return 1 ;;
+        *) [ -e "$_sw" ] || { problem="There is no $_sw."; return 1; } ;;
+        esac
+        sources="$sources${sources:+
+}$_sw"
+    done
+    [ -n "$sources" ]
+}
+
+# import_open SOURCES: the exports in these, a line each: a file of maia-export's,
+# a folder with such files, or ssh://USER@HOST, an old host that it is run on
+# (frontend/import-ssh.sh). They are unpacked into a folder of their own.
 # import_hosts are the hosts then. Status 1 with $problem.
 import_open() {
     import_hosts= import_twice=
@@ -167,6 +205,11 @@ import_open() {
     printf '%s\n' "$1" >"$import_in/.paths"
     while IFS= read -r _path <&3; do
         [ -n "$_path" ] || continue
+        case "$_path" in ssh://*)
+            import_ssh_fetch "$_path" || return 1
+            continue
+            ;;
+        esac
         if [ -f "$_path" ]; then
             import_unpack "$_path" || return 1
             continue
@@ -188,6 +231,8 @@ import_open() {
             mkdir "$import_in/.unpack" && cp -R "$_f" "$import_in/.unpack/it" || { problem="$_f could not be read."; return 1; }
             import_take "$import_in/.unpack/it" "$_h" "$_f" || return 1
         done
+        # (and how their hosts were reached)
+        [ ! -s "$_path/ssh-logins" ] || cp "$_path/ssh-logins" "$import_in/ssh-logins"
         if [ "$_some" = 0 ]; then
             problem="There is no file of maia-export's in $_path (maia-export-HOST-DATE.tar.gz). Run maia-export on each of the old hosts, and put what it writes there."
             return 1
@@ -360,6 +405,10 @@ import_unattended() {
     if [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
         _src=$MAIA_INSTALL_IMPORT
         tmpl_set IMPORT "$import_home"
+    elif [ -n "$_src" ] && [ ! -e "$_src" ] && import_sources "$_src"; then
+        # (logins on the old hosts)
+        _src=$sources
+        tmpl_set IMPORT "$import_home"
     fi
     [ -n "$_src" ] || return 0
     # (an install that is started again: they are there)
@@ -388,7 +437,8 @@ import_unattended() {
     esac
     import_use "$_first"
     import_old_facts "" || true
-    import_keep || { fail "$import_home cannot be written"; return 1; }
+    if [ "$(tmpl IMPORT_DB)" = copy ] && [ "$(tmpl IMPORT_DB_FROM)" != dump ]; then _stay=$(import_ssh_for_db); else _stay=; fi
+    import_keep "$_stay" || { fail "$import_home cannot be written"; return 1; }
     trap - EXIT
     ok "read what was exported on $(echo "$import_hosts" | sed 's/ /, /g')"
 }
@@ -402,10 +452,13 @@ import_old_facts() {
     # (on the old host itself: by that host's name. One that was typed is meant)
     _os=${1:-$(import_db "$_h" host)}
     [ -n "${1:-}" ] || case "$_os" in "" | localhost | 127.* | ::1 | /*) _os=$_h ;; esac
+    # (and as that host itself reaches it, for the way through ssh)
+    _ot=$(import_db "$_h" host)
+    case "$_ot" in "" | localhost | 127.* | ::1 | /*) _ot=127.0.0.1 ;; esac
     (
         umask 077
-        for _n in type host port name user password; do
-            if [ "$_n" = host ]; then _ov=$_os; else _ov=$(import_db "$_h" "$_n"); fi
+        for _n in type host port name user password there; do
+            case "$_n" in host) _ov=$_os ;; there) _ov=$_ot ;; *) _ov=$(import_db "$_h" "$_n") ;; esac
             printf '%s\t%s\n' "$_n" "$_ov"
         done >"$import_in/old-database"
     )
@@ -446,6 +499,9 @@ import_keep() {
         umask 077
         mkdir -p "${import_home%/*}" && rm -rf "${import_home:?}" && cp -R "$import_in" "$import_home" && chmod -R go-rwx "$import_home"
     ) || return 1
+    # (one connection stays, where the old database is copied through it)
+    import_ssh_close "${1:-}"
+    import_kept=1
     import_done
     import_in=$import_home
 }
@@ -789,7 +845,7 @@ import_cron() {
     if [ "$_dg" = unknown ]; then _w="which of the two the old site sent, no export says"
     else
         if [ "$_dg" = off ]; then _w="it sent no digests, and none are sent"; else _w="digests are sent, as each account asks for them"; fi
-        if [ "$_rm" = off ]; then _w="$_w; nor reminders"; else _w="$_w; the reminder of what waits in the quarantine is sent when it was, $_rm"; fi
+        if [ "$_rm" = off ]; then _w="$_w; it sent no reminders, and none are sent"; else _w="$_w; the reminder of what waits in the quarantine is sent when it was, $_rm"; fi
         _w="as on $_h: $_w"
     fi
     if [ "$_hold" = 1 ] && [ "$_dg$_rm" != offoff ]; then
