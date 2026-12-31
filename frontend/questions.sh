@@ -12,8 +12,9 @@
 # is, and one host runs the maintenance jobs.
 #
 #   How this host begins     a new Maia Mailguard; one that takes over an
-#                            earlier one, from the files that maia-export
-#                            wrote on its hosts (frontend/import.sh); or one
+#                            earlier one, from its hosts, over ssh, or from
+#                            the files that maia-export wrote there
+#                            (frontend/import.sh, import-ssh.sh); or one
 #                            more host for a Maia Mailguard that already works
 #                            (its database is on another host)
 #   What runs on this host   new: everything; everything but the database,
@@ -109,8 +110,19 @@ $MAIA_INSTALL_NOTE}
 The questions that follow settle what goes on this host; then a summary is shown. Nothing${MAIA_INSTALL_MENUS_ADDED:+ more} is installed or changed until you answer yes to that summary. $_out leaves at any question." || leave
 # (the exports that are unpacked go, however this ends)
 kept_conf=
-trap 'ui_screen_off; import_done; rm -f "${kept_conf:-}"' EXIT
+at_end() { ui_screen_off; import_done; rm -f "${kept_conf:-}"; }
+trap at_end EXIT
 [ "$mode" = menus ] || trap 'exit 130' INT TERM HUP
+# off_screen COMMAND: one that asks and says things on the terminal itself, such
+# as ssh. Its status; the screen is there again after it.
+off_screen() {
+    ui_screen_off
+    "$@"
+    _off=$?
+    ui_screen_on
+    trap at_end EXIT
+    return "$_off"
+}
 
 # How this host begins
 if [ -n "$import_hosts" ]; then
@@ -123,9 +135,11 @@ Is this a new Maia Mailguard? Does it take over an earlier one, with its setting
         join "Join a Maia Mailguard that already works" \
         import "Take over an earlier Maia Mailguard, from its old hosts") || leave
     while [ "$begin" = import ]; do
-        _from=$(ui_input "The old hosts' settings" "On each old host, run maia-export, which is beside ./install here. It packs what that host's part of Maia is set up with into one file, and changes nothing there. Put the files of all of them into one folder on this host.
+        _from=$(ui_input "The old hosts" "This installer can read over ssh what each old host's part of Maia is set up with. Name them all, with your login on each and a space between: you@web1 you@mx1. It need not be root's: sudo, doas or su is used there. Nothing is changed on them.
 
-That folder, with its whole path (left empty: back to the question before):" "") || leave
+Or run maia-export, which is beside ./install here, on each old host yourself, put the files that it writes into one folder on this host, and name that folder.
+
+(Left empty: back to the question before.)" "$(if [ "$mode" = menus ]; then echo "${_from:-}"; fi)") || leave
         if [ -z "$_from" ]; then
             begin=$(ui_menu "How this host begins" "Without the old hosts' files, this is a new Maia Mailguard, or one more host for one that works already." new \
                 new "A new Maia Mailguard" \
@@ -133,12 +147,11 @@ That folder, with its whole path (left empty: back to the question before):" "")
                 import "Take over an earlier Maia Mailguard, from its old hosts") || leave
             continue
         fi
-        case "$_from" in
-        /*) ;;
-        *) _from=${MAIA_INSTALL_FROM:-$PWD}/$_from ;;
-        esac
-        if [ ! -e "$_from" ]; then problem="There is no $_from."
-        elif import_open "$_from"; then import_begin; break
+        if import_sources "$_from"; then
+            case "$sources" in
+            *ssh://*) off_screen import_open "$sources" ;;
+            *) import_open "$sources" ;;
+            esac && { import_begin; break; }
         fi
         import_done
         import_hosts=
@@ -181,7 +194,24 @@ fi
 # where rescue mode kept this host's own.)
 import_db=
 import_from=
+import_through=
 _server=
+# through_ssh LOGIN: the old database, through ssh to that old host
+through_ssh() {
+    import_ssh_login "$1" || return 1
+    echo "Logging in on $ssh_name with ssh."
+    import_ssh_open || return 1
+    import_ssh_note "$(import_of database)" "$ssh_name"
+}
+# db_through_ssh: can the old host read the old database for this one? With what
+# it says in $problem where not.
+db_through_ssh() {
+    import_old_facts "$_server" && import_through=$(import_ssh_for_db) || { import_through= problem=; return 1; }
+    import_through_on "$import_through"
+    if ! import_through_shut; then return 0; fi
+    import_through=
+    return 1
+}
 if [ "$importing" = 1 ] && [ "$begin" = new ] && [ -n "$imp_dbtype" ] && [ ! -f "${MAIA_RESCUE_RECORD:-/var/backups/maia-rescue-database}" ]; then
     case "$imp_dbtype" in pgsql) _kind=PostgreSQL ;; *) _kind="MySQL or MariaDB" ;; esac
     _where=
@@ -196,16 +226,42 @@ Or this Maia Mailguard goes on with it, on the server where it is. Where its lay
         no "Neither: begin with an empty one (it can be copied later)") || leave
     if [ "$import_db" = no ]; then import_db=later; fi
     if [ "$import_db" = copy ]; then
+        _letin="It has to let this host in: maia-export says how, when it runs on that server."
+        ! import_ssh_for_db >/dev/null || _letin="Where it does not let this host in, it is read through ssh to $(import_ssh_for_db)."
         while :; do
-            _server=$(ask_checked ok_host "The old database's server" "The name or address by which this host reaches the server that $imp_dbname is on. It has to let this host in: maia-export said how, when it ran on that server." "$imp_dbserver") || leave
+            _server=$(ask_checked ok_host "The old database's server" "The name or address by which this host reaches the server that $imp_dbname is on. $_letin" "$imp_dbserver") || leave
             import_from=server
             if import_port_closed "$_server" "${imp_dbport:-$([ "$imp_dbtype" = pgsql ] && echo 5432 || echo 3306)}"; then
+                # (an old host that is reached over ssh can be gone through)
+                if off_screen db_through_ssh; then break; fi
+                _whynot=
                 set -- again "Try again, or name it otherwise"
+                if import_ssh_for_db >/dev/null; then
+                    _whynot="
+
+Through ssh it was not reached either: $problem."
+                    [ -n "$imp_dump" ] || set -- "$@" make "Have a dump made on the old host now, and copy that"
+                else
+                    set -- "$@" ssh "Read it through ssh, with a login on the old host"
+                fi
                 [ -z "$imp_dump" ] || set -- "$@" dump "Copy the dump that was exported with $imp_dump"
                 set -- "$@" on "Go on: it is asked again before Maia is set up" later "Copy it later, with ./install --import-db"
-                _how=$(ui_menu "The old database's server does not answer" "Nothing on $_server takes this host's connection. MySQL and PostgreSQL often listen for their own host alone, or a firewall is in between.$(import_how_text)" again "$@") || leave
+                _how=$(ui_menu "The old database's server does not answer" "Nothing on $_server takes this host's connection. MySQL and PostgreSQL often listen for their own host alone, or a firewall is in between.$_whynot$(import_how_text)" again "$@") || leave
                 case "$_how" in
                 again) continue ;;
+                ssh)
+                    _login=$(ui_input "Through ssh" "Your login on $(import_of database), such as you@$(import_of database). It has to let ports be forwarded, which is so unless it was turned off:" "") || leave
+                    [ -n "$_login" ] || continue
+                    off_screen through_ssh "$_login" || ui_note "That cannot be used" "$problem"
+                    continue
+                    ;;
+                make)
+                    if off_screen import_ssh_dump "$(import_ssh_for_db)"; then imp_dump=$(import_ssh_for_db) import_from=dump
+                    else
+                        ui_note "There is no dump" "$problem"
+                        continue
+                    fi
+                    ;;
                 dump) import_from=dump ;;
                 later) import_db=later ;;
                 esac
@@ -218,6 +274,7 @@ Or this Maia Mailguard goes on with it, on the server where it is. Where its lay
         done
     fi
     [ "$import_db" = keep ] || import_old_facts "$_server"
+    [ -z "$import_through" ] || import_through_on "$import_through"
 fi
 
 # What runs on this host
@@ -611,6 +668,7 @@ case "$import_db" in
 keep) _dbline="the old Maia Mailguard's, $_dbline. Its layout is brought up to date if it is an old one, once you agree to that" ;;
 copy)
     if [ "$import_from" = dump ]; then _w="the dump of the old one, $imp_dbname, exported with $imp_dump"; else _w="the old one, $imp_dbname on $_server"; fi
+    if [ -n "$import_through" ]; then _w="$_w, $(import_through_words)"; fi
     _dbline="$_dbline. Copied into it: $_w"
     ;;
 later) _dbline="$_dbline. It begins empty: the old one can be copied later, with ./install --import-db" ;;
@@ -690,7 +748,12 @@ case $? in
 *) leave ;;
 esac
 ui_screen_off
-if [ "$importing" = 1 ]; then import_keep || { fail "$import_home could not be written"; exit 1; }; fi
+if [ "$importing" = 1 ]; then
+    # (the connection to an old host stays, where the old database may need it)
+    _stay=
+    if [ "$import_db:$import_from" = copy:server ]; then _stay=$(import_ssh_for_db); fi
+    import_keep "$_stay" || { fail "$import_home could not be written"; exit 1; }
+fi
 
 # installer.tmpl, which the installer reads; it holds the password
 (

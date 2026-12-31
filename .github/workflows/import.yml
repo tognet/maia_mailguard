@@ -6,11 +6,13 @@ name: import
 # their MySQL and PostgreSQL servers. maia-db-import.pl copies old databases
 # into new ones: with MariaDB, MySQL 8.4 and PostgreSQL servers of today, and
 # from those of the old hosts. And ./install --import, up to its summary, and
-# what it does with an old database (tests/import/database-steps.sh).
+# what it does with an old database (tests/import/database-steps.sh). And the
+# old hosts reached over ssh (tests/import/ssh.sh): on Linux, on each BSD, and
+# with the ssh servers of Debian 5, 6 and 7.
 #
 # Then new hosts, installed for real (tests/import/new-host.sh): a Debian 13
-# that copies an old host's database from its server, and once more with
-# ./install --import-db; one that goes on with the old database, whose layout
+# that reads an old host over ssh and copies its database the same way, and once
+# more with ./install --import-db; one that goes on with the old database, whose layout
 # it brings up to date; and, in a run started by hand, each BSD with an old
 # host's dump.
 #
@@ -65,6 +67,11 @@ jobs:
         run: |
           sudo apt-get install -y -q --no-install-recommends spamassassin php-cli >/dev/null
           sudo sh tests/import/settings.sh
+      # (sudo and doas both, and root's password for su: the runner is thrown away)
+      - name: Test the old hosts over ssh
+        run: |
+          sudo apt-get install -y -q --no-install-recommends openssh-server opendoas tcsh >/dev/null
+          sudo env MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
 
   database:
     name: maia-db-import.pl
@@ -78,12 +85,12 @@ jobs:
         run: |
           sudo systemctl stop mysql postgresql 2>/dev/null || true
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mariadb-server mariadb-client postgresql libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/tmp/apt.log 2>&1 || { tail -n 30 /tmp/apt.log; exit 1; }
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mariadb-server mariadb-client postgresql openssh-server opendoas tcsh libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/tmp/apt.log 2>&1 || { tail -n 30 /tmp/apt.log; exit 1; }
           sudo systemctl stop mariadb postgresql 2>/dev/null || true
       - name: Copy old databases into new ones
         run: sudo sh tests/import/database.sh
       - name: What an install does with an old database
-        run: sudo sh tests/import/database-steps.sh
+        run: sudo env MAIA_TEST_THROWAWAY=1 sh tests/import/database-steps.sh
 
   new-host:
     name: a new host (${{ matrix.database }} the old database)
@@ -200,11 +207,12 @@ jobs:
           release: '15'
           copyback: false
           prepare: |
-            pkg install -y perl5
+            pkg install -y perl5 python3 doas
           run: |
             sh tests/import/export.sh || exit 1
             sh tests/import/questions.sh || exit 1
-            sh tests/import/settings.sh
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
 
       - name: Test maia-export on OpenBSD
         if: ${{ matrix.system == 'OpenBSD' }}
@@ -212,10 +220,13 @@ jobs:
         with:
           release: '8.0'
           copyback: false
+          prepare: |
+            pkg_add -I python%3
           run: |
             sh tests/import/export.sh || exit 1
             sh tests/import/questions.sh || exit 1
-            sh tests/import/settings.sh
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
 
       - name: Test maia-export on NetBSD
         if: ${{ matrix.system == 'NetBSD' }}
@@ -225,12 +236,13 @@ jobs:
           copyback: false
           prepare: |
             for mirror in https://cdn.NetBSD.org https://ftp.NetBSD.org; do
-              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add perl && break
+              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add perl python313 sudo && break
             done
           run: |
             sh tests/import/export.sh || exit 1
             sh tests/import/questions.sh || exit 1
-            sh tests/import/settings.sh
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
 
   old:
     name: on Debian ${{ matrix.release }}
@@ -248,6 +260,6 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: debs
-          key: old-debs-${{ matrix.release }}-v1
+          key: old-debs-${{ matrix.release }}-v2
       - name: Test maia-export on an old host, and copy its databases
         run: sh tests/import/old-hosts.sh "${{ matrix.release }}" "$PWD/debs"

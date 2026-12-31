@@ -2,8 +2,10 @@
 # tests/import/new-host.sh: a new host takes an old one's place, installed for
 # real, with ./install --import.
 #
-#   sh tests/import/new-host.sh copy    a Debian 13 that copies the old host's
-#       database, on MySQL 5.6, into its own; and once more with --import-db
+#   sh tests/import/new-host.sh copy    a Debian 13 that fetches the old host's
+#       settings over ssh (--import admin@old-host), and copies its database, on
+#       a MySQL 5.6 that lets that host alone in, into its own through ssh too;
+#       and once more with --import-db
 #   sh tests/import/new-host.sh keep    a Debian 13 that goes on with the old
 #       database, on PostgreSQL 13: its layout is an old one
 #   sh tests/import/new-host.sh export  what maia-export wrote on an old host,
@@ -12,8 +14,8 @@
 #   sh tests/import/new-host.sh --inside dump
 #
 # From the top of the source tree, on a host with Docker that is thrown away
-# afterwards. The old hosts are folders (old-host.sh), and their database
-# servers containers.
+# afterwards. The old hosts are folders (old-host.sh), or a container for the
+# one that is reached over ssh, and their database servers containers.
 set -u
 failures=0
 ok()   { echo "ok   - $*"; }
@@ -43,8 +45,6 @@ export_of() {
     rm -rf exports old-host-files
     mkdir exports
     sh tests/import/old-host.sh "$PWD/old-host-files" "$1" || { fail "the old host's files"; done_with; }
-    # (for "copy": it sent digests)
-    [ "$mode" != copy ] || printf '7 6 * * * maia /usr/local/maia/scripts/send-quarantine-digests.pl\n' >>old-host-files/etc/crontab
     mkdir old-host-stubs
     printf '#!/bin/sh\nmain=$(ls "$MAIA_EXPORT_ROOT"/usr/local/etc/postfix/main.cf "$MAIA_EXPORT_ROOT"/etc/postfix/main.cf 2>/dev/null | head -n 1)\ncase "$1 ${2:-}" in\n"-h config_directory") printf "%%s\\n" "${main#"$MAIA_EXPORT_ROOT"}" | sed "s,/main.cf$,," ;;\n"-h "*) sed -n "s/^$2 = //p" "$main" ;;\n"-n ") cat "$main" ;;\nesac\n' >old-host-stubs/postconf
     chmod 755 old-host-stubs/postconf
@@ -53,12 +53,42 @@ export_of() {
     rm -rf old-host-stubs old-host-files
     ok "maia-export packed $(cd exports && ls)"
 }
-# mysql_old: the old database of $1 on MySQL 5.6, for an account that only reads
+# host_old: the old host "copy" takes the place of, with an ssh server, beside its
+# database's server: they have one address, and one 127.0.0.1. It sent digests.
+host_old() {
+    docker run -d --name maia-old-host --network container:maia-old -v "$PWD:/repo:ro" debian:13 sleep 7200 >/dev/null || { fail "the old host"; done_with; }
+    docker exec -i maia-old-host sh -s >old-host.said 2>&1 <<'X' || { fail "the old host:"; tail -n 20 old-host.said; done_with; }
+set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q --no-install-recommends openssh-server sudo tcsh procps
+mkdir -p /etc/postfix
+printf 'myhostname = mail.example.org\nmydestination = localhost\nrelay_domains = example.org\ntransport_maps = hash:/etc/postfix/transport\n' >/etc/postfix/main.cf
+sh /repo/tests/import/old-host.sh / debian-all
+printf '7 6 * * * maia /usr/local/maia/scripts/send-quarantine-digests.pl\n' >>/etc/crontab
+printf '#!/bin/sh\ncase "$1 ${2:-}" in\n"-h config_directory") echo /etc/postfix ;;\n"-h "*) sed -n "s/^$2 = //p" /etc/postfix/main.cf ;;\n"-n ") cat /etc/postfix/main.cf ;;\nesac\n' >/usr/local/sbin/postconf
+chmod 755 /usr/local/sbin/postconf
+useradd -m -s /bin/tcsh admin
+echo 'admin ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/admin
+ssh-keygen -q -t ed25519 -N '' -f /root/key
+mkdir -p /home/admin/.ssh /run/sshd
+cp /root/key.pub /home/admin/.ssh/authorized_keys
+chown -R admin /home/admin/.ssh
+/usr/sbin/sshd
+bash -c 'exec -a "amavisd (master)" sleep 7200' >/dev/null 2>&1 &
+bash -c 'exec -a "/usr/sbin/apache2 -k start" sleep 7200' >/dev/null 2>&1 &
+sleep 1
+find / -xdev -type f -not -path '/proc/*' -not -path '/sys/*' -not -path '/var/log/*' -not -path '/tmp/*' -not -path '/run/*' -not -name .sudo_as_admin_successful | sort | xargs -d '\n' cksum >/tmp/before
+X
+    ok "the old host, Debian $(docker exec maia-old-host cat /etc/debian_version), has an ssh server"
+}
+# mysql_old: the old database of $1 on MySQL 5.6, for an account that only reads,
+# from the addresses $2
 mysql_old() {
-    docker run -d --name maia-old --network maia-old --network-alias mail.example.org -e MYSQL_ROOT_PASSWORD=root mysql:5.6 --max-allowed-packet=64M >/dev/null || { fail "MySQL 5.6"; done_with; }
+    docker run -d --name maia-old --hostname mail.example.org --network maia-old --network-alias mail.example.org -e MYSQL_ROOT_PASSWORD=root mysql:5.6 --max-allowed-packet=64M >/dev/null || { fail "MySQL 5.6"; done_with; }
     # (the image starts it once without the network, to set it up)
     wait_until 120 docker exec -e MYSQL_PWD=root maia-old mysql -uroot -h 127.0.0.1 -e 'SELECT 1' || { fail "MySQL 5.6 did not start"; docker logs maia-old | tail; done_with; }
-    old_mysql -e "SET GLOBAL sql_mode = ''; CREATE DATABASE maia CHARACTER SET latin1; GRANT SELECT ON maia.* TO 'amavis'@'%' IDENTIFIED BY 'it''s \"old\"'"
+    old_mysql -e "SET GLOBAL sql_mode = ''; CREATE DATABASE maia CHARACTER SET latin1; GRANT SELECT ON maia.* TO 'amavis'@'${1:-%}' IDENTIFIED BY 'it''s \"old\"'"
     perl tests/import/old-database.pl mysql 1.0.2a | old_mysql --default-character-set=latin1 --max-allowed-packet=64M maia || { fail "the old database"; done_with; }
     ok "the old database is on MySQL $(old_mysql -N -e 'SELECT VERSION()')"
 }
@@ -68,7 +98,7 @@ inside() { docker exec -w /root/maia maia-test sh tests/import/new-host.sh --ins
 mode=${1:-}
 case "$mode" in
 copy | keep | export)
-    trap 'docker rm -f maia-old >/dev/null 2>&1; docker network rm maia-old >/dev/null 2>&1' 0
+    trap 'docker rm -f maia-old-host maia-old >/dev/null 2>&1; docker network rm maia-old >/dev/null 2>&1' 0
     docker network create maia-old >/dev/null || { fail "a network"; done_with; }
     note "the old host, and its database's server"
     ;;
@@ -86,14 +116,18 @@ export)
     done_with
     ;;
 copy)
-    export_of debian-all mail.example.org
-    mysql_old
+    mysql_old 127.0.0.1
+    host_old
     before=$(old_sum)
     bash tests/linux/start-system.sh debian:13 || exit 1
     docker network connect maia-old maia-test
+    docker exec maia-old-host cat /root/key | docker exec -i maia-test sh -c 'umask 077; mkdir -p /root/.ssh; cat >/root/.ssh/id_ed25519; echo "StrictHostKeyChecking accept-new" >/root/.ssh/config'
     inside copy
-    note "the old database, after the copy"
-    if [ "$(old_sum)" = "$before" ]; then ok "it is as it was"; else fail "it was changed"; fi
+    note "the old host, after the copy"
+    if [ "$(old_sum)" = "$before" ]; then ok "its database is as it was"; else fail "its database was changed"; fi
+    docker exec maia-old-host sh -c "find / -xdev -type f -not -path '/proc/*' -not -path '/sys/*' -not -path '/var/log/*' -not -path '/tmp/*' -not -path '/run/*' -not -name .sudo_as_admin_successful | sort | xargs -d '\\n' cksum" >after.sum
+    docker exec maia-old-host cat /tmp/before >before.sum
+    if cmp -s before.sum after.sum; then ok "and so are its files"; else fail "its files were changed:"; diff before.sum after.sum | head -n 10; fi
     # what comes in there until the switch: one more message, for alice
     old_mysql maia -e "INSERT INTO maia_mail (id, received_date, size, sender_email, envelope_to, subject, contents, score) VALUES (13, NOW(), 5, 'late@example.com', 'alice@example.org', 'late', 'late\n', 1);
         INSERT INTO maia_mail_recipients (mail_id, recipient_id, type, token) VALUES (13, 3, 'S', 'late-token')" || fail "one more message in the old database"
@@ -194,9 +228,19 @@ DB_INSTALL
 IMPORT_DOMAINS=yes
 IMPORT_DB=copy
 X
-    [ "$what" = copy ] || echo "IMPORT_DB_FROM=dump" >>installer.tmpl
-    run_install --import exports
+    if [ "$what" = copy ]; then
+        # (as somebody would who has not logged in from here before)
+        command -v ssh >/dev/null 2>&1 || { apt-get update -q; apt-get install -y -q --no-install-recommends openssh-client; } >apt.said 2>&1 || { fail "openssh-client"; tail apt.said; }
+        run_install --import admin@mail.example.org
+    else
+        echo "IMPORT_DB_FROM=dump" >>installer.tmpl
+        run_install --import exports
+    fi
     installed
+    if [ "$what" = copy ]; then
+        if said "fetched what mail.example.org is set up with. Nothing was changed there" && said "it cannot be read straight from mail.example.org" && said "it is read through ssh to admin@mail.example.org"; then ok "the old host was read over ssh, and its database through it"; else fail "over ssh:"; sed -n '1,60p' install.said; fi
+        if ls -d /tmp/maia-ssh.* /tmp/maia-import.* >/dev/null 2>&1 || pgrep -x ssh >/dev/null; then fail "a connection is left:"; ls -d /tmp/maia-*; pgrep -a ssh; else ok "the connection is closed"; fi
+    fi
     if said "it can be read: MySQL 5.6" || { [ "$what" = dump ] && said "it can be read: MySQL"; }; then ok "the old database was looked at first"; else fail "the look at the old database: $(grep 'it can' install.said)"; fi
     if said "copied: " && said "3 messages" && [ -s "$home/db-copied" ]; then ok "and copied"; else fail "the copy:"; cat "$home/database-copy.txt"; fi
     report
@@ -246,6 +290,7 @@ again)
     for s in maiad apache2 cron mariadb postfix; do if systemctl -q is-active "$s"; then ok "$s runs again"; else fail "$s does not run"; fi; done
     got=$(sql "SELECT domain, transport FROM maia_domains WHERE domain IN ('@only-new.example', '@example.org', '@example.net') ORDER BY domain")
     if [ "$got" = "@example.net|smtp:[127.0.0.1]:2525 @example.org|smtp:[10.0.0.56] @only-new.example|smtp:[10.0.0.55] " ]; then ok "where mail goes is as it was on the new host, and its own domain is there"; else fail "the domains: $got"; fi
+    if said "it is read through ssh" || said "through ssh to admin@mail.example.org"; then ok "it came through ssh"; else fail "how it came"; fi
     data_ok
     gtube "Maia import GTUBE again"
     ;;

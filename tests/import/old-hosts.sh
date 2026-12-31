@@ -5,8 +5,9 @@
 # or wheezy (2013), from Debian's own images of its retired releases, with the
 # shell, tools, Perl, Postfix, MySQL and PostgreSQL of that time. Then
 # maia-db-import.pl, in a Debian of today, from its two database servers, with
-# the grants that maia-export says, and from the dumps. FOLDER keeps the
-# release's packages between runs. Needs Docker and the network; the packages
+# the grants that maia-export says, and from the dumps. And what ./install
+# --import USER@HOST does with the ssh server of that time (frontend/
+# import-ssh.sh). FOLDER keeps the release's packages between runs. Needs Docker and the network; the packages
 # come from archive.debian.org.
 #
 # lenny has no Docker image that a kernel of today cannot run: these need the
@@ -23,7 +24,7 @@ case "${1:-}" in
     # the name old-host.
     release=$2
     export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-    { apt-get update && apt-get install -y --no-install-recommends perl libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl mariadb-server gzip; } >/tmp/apt.log 2>&1 \
+    { apt-get update && apt-get install -y --no-install-recommends perl libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl mariadb-server gzip openssh-client; } >/tmp/apt.log 2>&1 \
         || { tail -n 20 /tmp/apt.log; fail "today's packages"; exit 1; }
     service mariadb start >/dev/null 2>&1
     n=0; until mariadb-admin ping >/dev/null 2>&1 || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
@@ -74,6 +75,45 @@ case "${1:-}" in
         *) fail "[$release, $db] --check-layout, status $st:"; cat /tmp/layout ;;
         esac
     done
+    # Over ssh: the login's shell is csh, sudo wants no password, and the key is
+    # an RSA one. The last of the old host's configurations has PostgreSQL's
+    # database, on "localhost", which is another host here: so through ssh.
+    mkdir -p /root/.ssh
+    cp /files/ssh-key /root/.ssh/id_rsa
+    chmod -R go-rwx /root/.ssh
+    printf 'StrictHostKeyChecking accept-new\n' >/root/.ssh/config
+    cat >/tmp/over-ssh.sh <<'X'
+cd /repo || exit 1
+. ./linux/scripts/installer-lib.sh
+. ./frontend/import.sh
+. ./frontend/import-db.sh
+trap import_done EXIT
+if ! import_open ssh://admin@old-host; then echo "PROBLEM: $problem"; exit 1; fi
+import_use "$import_hosts"
+import_old_facts nowhere.invalid
+import_keep "$(import_ssh_for_db)"
+import_db_report "looking" none --report --source-only
+sed 's/^report /server: /' "$import_home/.look"
+import_old_value through
+if import_ssh_dump "$import_hosts"; then
+    import_from=dump
+    import_db_report "looking" none --report --source-only
+    sed 's/^report /dump: /' "$import_home/.look"
+else echo "PROBLEM: $problem"; fi
+import_ssh_close
+X
+    export MAIA_INSTALL_UNATTENDED=1 MAIA_IMPORT_HOME=/tmp/imported/maia-import
+    if [ "$release" != wheezy ]; then
+        sh /tmp/over-ssh.sh >/tmp/said 2>&1 </dev/null
+        if grep 'MAIA_IMPORT_OLD_SSH=1 allows such old methods' /tmp/said >/dev/null; then ok "[$release] its ssh server is too old to be talked to without a word"; else fail "[$release] an old ssh server:"; cat /tmp/said; fi
+        export MAIA_IMPORT_OLD_SSH=1
+    fi
+    sh /tmp/over-ssh.sh >/tmp/said 2>&1 </dev/null
+    echo "--- over ssh"; cat /tmp/said; echo "---"
+    if grep 'fetched what mail.example.org is set up with' /tmp/said >/dev/null && grep "Debian" /tmp/imported/maia-import/mail.example.org/manifest >/dev/null; then ok "[$release] maia-export is run there over ssh"; else fail "[$release] over ssh"; fi
+    if grep 'server: status=ok' /tmp/said >/dev/null && grep 'server: source_mails=3' /tmp/said >/dev/null && grep -x mail.example.org /tmp/said >/dev/null; then ok "[$release] and its database read through it"; else fail "[$release] the database through ssh"; fi
+    if grep 'dump: status=ok' /tmp/said >/dev/null && grep 'dump: source_mails=3' /tmp/said >/dev/null && ls /tmp/imported/maia-export-mail.example.org-*.tar.gz >/dev/null; then ok "[$release] and a dump made and fetched"; else fail "[$release] a dump through ssh"; fi
+    if ssh -o PubkeyAcceptedKeyTypes=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group-exchange-sha1 admin@old-host 'ls /tmp /var/tmp' 2>/dev/null | grep maia-export; then fail "[$release] something is left there"; else ok "[$release] nothing is left there"; fi
     [ "$failures" = 0 ]
     exit
     ;;
@@ -123,12 +163,20 @@ echo "Debian $(cat /etc/debian_version), $(perl -e 'printf "Perl %vd", $^V'), /b
 cp /debs/*.deb /var/cache/apt/archives/ 2>/dev/null
 n=0
 until apt-get -o Acquire::Check-Valid-Until=false update >/tmp/apt.log 2>&1 \
-        && apt-get install -y --force-yes --no-install-recommends "$my" "$pg" postfix cron net-tools >>/tmp/apt.log 2>&1; do
+        && apt-get install -y --force-yes --no-install-recommends "$my" "$pg" postfix cron net-tools openssh-server sudo csh >>/tmp/apt.log 2>&1; do
     n=$((n + 1))
     [ "$n" -lt 4 ] || { tail -n 20 /tmp/apt.log; fail "the packages"; exit 1; }
     sleep $((n * 10))
 done
 cp /var/cache/apt/archives/*.deb /debs/ 2>/dev/null
+# (for ./install --import admin@old-host)
+useradd -m -s /bin/csh admin
+echo 'admin ALL=(ALL) NOPASSWD: ALL' >>/etc/sudoers
+ssh-keygen -q -t rsa -b 2048 -N '' -f /files/ssh-key
+mkdir -p /home/admin/.ssh /var/run/sshd
+cp /files/ssh-key.pub /home/admin/.ssh/authorized_keys
+chown -R admin /home/admin/.ssh
+chmod 700 /home/admin/.ssh
 
 # --- the databases: one of Maia 1.0.2a's in each, with bytes that are no text
 /etc/init.d/mysql restart >/tmp/mysql.log 2>&1 || /etc/init.d/mysql start >>/tmp/mysql.log 2>&1
@@ -246,4 +294,5 @@ cat /tmp/hba >>"$conf/pg_hba.conf"
 echo "listen_addresses = '*'" >>"$conf/postgresql.conf"
 { /etc/init.d/postgresql restart || /etc/init.d/postgresql-"$pgv" restart; } >/dev/null 2>&1
 n=0; until su postgres -c "psql -c 'SELECT 1'" >/dev/null 2>&1 || [ $n -ge 60 ]; do sleep 1; n=$((n + 1)); done
+/usr/sbin/sshd || fail "sshd"
 [ "$failures" = 0 ]

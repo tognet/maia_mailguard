@@ -7,28 +7,90 @@ until the new one takes their place.
 
 In short:
 
- 1. On each old host, run maia-export (below). It writes one file.
- 2. Put the files of all of them into one folder on the new host.
- 3. There, in the source tree of this version:
+ 1. On the new host, in the source tree of this version, name each old host
+    with your login there:
 
-        ./install --import /root/exports
+        ./install --import you@web1 you@mx1
 
- 4. When the new host is to take over: stop Maia and Postfix on the old
+    It reads over ssh what they are set up with, and then asks its questions
+    with the old hosts' answers filled in.
+
+ 2. When the new host is to take over: stop Maia and Postfix on the old
     ones, and where the database was copied, bring over what has come in
     since:
 
         ./install --import-db
 
+Where the new host cannot log in on the old ones, run maia-export on each of
+them (below), put the files that it writes into one folder on the new host,
+and name that instead: ./install --import /root/exports
+
 This is for a new host. A Maia Mailguard is upgraded where it is with
 ./install alone, see upgrade.txt.
+
+./install --import you@old-host: over ssh
+-----------------------------------------
+
+    ./install --import you@web1 you@mx1
+
+Name every old host or jail that has a part of Maia, with an account that you
+log in with there. ssh://you@web1:2222 has a port, and ssh://web1 is a name
+from your ~/.ssh/config. Files and folders of maia-export can be among them.
+"Take over an earlier Maia Mailguard", in the installer's first question,
+takes the same.
+
+On each of them:
+
+ 1. ssh logs in, once. It asks for a password, or whether the host's key is
+    right, as it always does.
+ 2. maia-export (below) is put into a folder of that account's own in
+    /var/tmp, and run as root. Where the account is not root's, sudo or doas
+    is used, or su, whichever works there. They ask for the password
+    themselves, on your terminal: the installer never sees it, and keeps none.
+ 3. maia-export says what the host seems to do for Maia, and asks whether that
+    is right.
+ 4. What it packed comes back over the same connection, and the folder is
+    removed. Nothing is changed on the old host, and nothing of it is left
+    there.
+
+Many systems let nobody log in as root over ssh, so name your own account.
+
+Where you started the installer with sudo or doas, ssh runs as you: with your
+keys, your agent if sudo lets SSH_AUTH_SOCK through, and your ~/.ssh/config.
+Otherwise it runs as root, with root's.
+
+An old host's ssh server may know only methods that ssh does not use by itself
+any more, as they are weak: those of Debian 5 and 6 do, for one. The installer
+says so, and asks whether to allow them for this connection alone. Some
+systems allow them for nobody, such as Rocky Linux 9 and later as they come:
+use files then (below).
+
+The old database, too. The installer asks its server itself first. Where that
+does not let the new host in, as many listen for their own host alone, it is
+read through ssh to the old host, over the connection that is open already.
+The old host reaches the database as it always did, so nothing has to be
+changed on the database's server. The account there needs no root for that,
+but the ssh server has to forward ports, which it does unless
+AllowTcpForwarding is off in its sshd_config. Where that does not work either,
+the installer offers to have a dump made on the old host, and fetches it to
+/var/backups. ./install --import-db goes the same ways later. It logs in
+again, as the connection is closed once the database has been copied.
+
+This is for copying the database. A new host that goes on with the old one,
+where it is, needs its server's leave (below).
+
+An unattended install takes logins too, in its line IMPORT= or with the option
+--import, where nothing has to be asked: with a key, a host key that is known,
+and root there with no password (root's own login, or sudo or doas without
+one). MAIA_IMPORT_OLD_SSH=1 in the environment allows the old methods.
 
 maia-export: what the old hosts are set up with
 -----------------------------------------------
 
 maia-export, in the top folder of the source tree, packs what a host's part
 of Maia is configured with into one file. It is one shell script with
-nothing beside it, for systems from about 2008 on, of any kind. From the
-folder it is in:
+nothing beside it, for systems from about 2008 on, of any kind. The installer
+runs it over ssh by itself (above). By hand, from the folder it is in:
 
     scp maia-export root@old-host:
     ssh -t root@old-host sh maia-export
@@ -38,6 +100,9 @@ It says what the host seems to do for Maia (scanner, mail server, web
 interface, maintenance jobs, database), and asks whether that is right.
 Nothing on the host is changed. With --show it only says what it finds; with
 --help it says what else it can do.
+
+For a pipe of your own, --stdout sends the file to standard output, and what
+it says to standard error.
 
 Run it on every old host or jail that has a part of Maia, and put the files
 into one folder. They hold passwords: keep them for root only, and delete
@@ -55,11 +120,11 @@ other mail servers or for Postfix's databases. It names what it left out.
 ./install --import: the new host
 --------------------------------
 
+    ./install --import you@web1 you@mx1
     ./install --import FOLDER
 
 FOLDER has the files that maia-export wrote; one or more such files can be
-named as well. "Take over an earlier Maia Mailguard", in the installer's
-first question, does the same. The installer asks its questions as on any new
+named as well. The installer asks its questions as on any new
 host (installer-questions.txt), with the old hosts' answers filled in:
 
 - what runs on this host: the parts of the old host by this host's name, or
@@ -83,8 +148,8 @@ Where two hosts have the same part, set up differently, the installer asks
 which one counts, and takes from the others what that one does not have. The
 domains of all the mail servers are read.
 
-A site with several new hosts: use the same folder on each of them. The
-first one is "the first new host", and the others join it.
+A site with several new hosts: name the same old hosts, or the same folder, on
+each of them. The first one is "the first new host", and the others join it.
 
 What the installer says, where it is so:
 
@@ -129,13 +194,13 @@ does all it should.
 
 An unattended install (linux-unattended-install.txt,
 freebsd-unattended-install.txt) takes its answers from installer.tmpl as
-always. A line IMPORT= with the folder or the file there, or the option
---import, adds the old hosts' settings. Where two hosts differ, it stops,
-unless a line IMPORT_FIRST=HOST names the one that counts. With a line
-IMPORT_DOMAINS=yes, the old mail servers' domains are added. IMPORT_DB=copy
-copies the old database into the one that installer.tmpl names; it stops
-before anything of Maia's is set up where the old one cannot be read.
-IMPORT_DB=keep says that installer.tmpl names the old one itself.
+always. A line IMPORT= with the folder or the file there, or with logins on
+the old hosts, or the option --import, adds the old hosts' settings. Where two
+hosts differ, it stops, unless a line IMPORT_FIRST=HOST names the one that
+counts. With a line IMPORT_DOMAINS=yes, the old mail servers' domains are
+added. IMPORT_DB=copy copies the old database into the one that installer.tmpl
+names; it stops before anything of Maia's is set up where the old one cannot
+be read. IMPORT_DB=keep says that installer.tmpl names the old one itself.
 
 The old database
 ----------------
@@ -143,13 +208,14 @@ The old database
 The first new host asks what becomes of it.
 
 Copy it into a new database (the answer that is offered). The new one is made
-on this host, or is an empty one on a database server that you have, of
-either kind. The old one is only read from, and is not changed: the old hosts
-work on as long as you like, and are the way back. The old database's server
-has to let the new host in. maia-export says how, when it ran there; the
-installer shows that again where it cannot get in. Before anything of Maia's
-is set up, the installer looks whether the old database can be read, and
-says how much is in it. With a large quarantine the copy takes a while.
+on this host, or is an empty one on a database server that you have, of either
+kind. The old one is only read from, and is not changed: the old hosts work on
+as long as you like, and are the way back. The old database's server has to
+let the new host in, or an old host that is reached over ssh (above).
+maia-export says how, when it ran there; the installer shows that again where
+it cannot get in. Before anything of Maia's is set up, the installer looks
+whether the old database can be read, and says how much is in it. With a large
+quarantine the copy takes a while.
 
 Where the server lets no other host in, let maia-export make a dump, on the
 old database's host:
@@ -167,8 +233,8 @@ quarantine makes that take long, and gigabytes; it says how large the database
 is, and what room there is. At the end it says the command that puts the dump
 back. Where no dump can be made from the new host, one can be made on the
 database's server while the installer waits, or it goes on without one, once
-you have typed that you want it so. A server older than MySQL 5.5.3 or PostgreSQL
-9.4 cannot be gone on with; copy the database.
+you have typed that you want it so. A server older than MySQL 5.5.3 or
+PostgreSQL 9.4 cannot be gone on with; copy the database.
 
 Begin with an empty one. It can be copied later, with ./install --import-db.
 
@@ -219,7 +285,8 @@ lines with "#held: " in front. Where that is another host than the one that
 copies, take that off there yourself: it says how.
 
 It knows from the install how the old database is reached. Without that, it
-reads what maia-export wrote (./install --import-db --import FOLDER), or asks.
+reads it from the old host (./install --import-db --import you@old-host, or a
+folder of files), or asks, also for a host to go through with ssh.
 With no one to answer, --unattended needs MAIA_IMPORT_REPLACE=1 in the
 environment where the new database has accounts or mail already, and
 MAIA_IMPORT_SWITCH=1 says that the new hosts take over: without it, digests

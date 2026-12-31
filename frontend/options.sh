@@ -20,9 +20,10 @@
 #   --mail=ADDRESS  MAIA_CHECK_MAIL=ADDRESS (for --check)
 #   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
 #                   space between), on a host that has no Maia yet
-#   --import PATH...  MAIA_INSTALL_IMPORT=PATH, a line each: whole paths. A
-#                   PATH that is not one is looked for from MAIA_INSTALL_FROM,
-#                   the folder ./install was called from
+#   --import FROM...  MAIA_INSTALL_IMPORT=FROM, a line each: whole paths, and
+#                   ssh://USER@HOST for an old host. A path that is not a
+#                   whole one is looked for from MAIA_INSTALL_FROM, the folder
+#                   ./install was called from
 #
 # An option that is something to do instead of installing is in opt_do:
 # help, which (-n), show-roles, check, cron, import-db or sa-channels; else
@@ -64,9 +65,10 @@ answered with yes.
                   is wrong and what helps, and change nothing (below)
   --cron          set Maia's maintenance jobs up on this host, and do
                   no more (below)
-  --import PATH...  a new host that takes over an earlier Maia Mailguard:
-                  PATH is a folder with the files that maia-export wrote on
-                  the old hosts, or such a file (below)
+  --import FROM...  a new host that takes over an earlier Maia Mailguard:
+                  FROM is a login on an old host, you@old-host, or a folder
+                  with the files that maia-export wrote on the old hosts, or
+                  such a file (below)
   --import-db     copy the old Maia Mailguard's database into this one's,
                   now or once more (below)
   --rescue        rescue mode, for a host whose Maia Mailguard is past
@@ -110,16 +112,23 @@ On a host that has Maia it does that and stops. On a new one, Maia is
 installed with the rules. --sa-remove-channel=NAME takes them out again.
 See docs/sa-channels.txt.
 
---import PATH... is for a new host that replaces an old one, or several. On
-each old host, run maia-export, which is beside ./install: it packs what the
-host's part of Maia is set up with into one file, and changes nothing there.
-Put the files of all of them into one folder on the new host:
+--import FROM... is for a new host that replaces an old one, or several. Name
+each old host, with an account that you log in with over ssh:
+
+    ./install --import you@web1 you@mx1
+
+On each of them, maia-export says what the host's part of Maia is, asks
+whether that is right, and packs what it is set up with. It changes nothing
+there, and leaves nothing. It has to be root for that: where you do not log
+in as root, it uses sudo, doas or su. Where the new host cannot log in there,
+run maia-export, which is beside ./install, on each old host yourself, put
+the files that it writes into one folder on the new host, and name that:
 
     ./install --import /root/exports
 
 The installer asks its questions as on any new host, with the old hosts'
-answers filled in. The same folder serves every new host of a site: each
-takes what is for its parts. See docs/import.txt.
+answers filled in. Every new host of a site takes what is for its parts. See
+docs/import.txt.
 
 --import-db copies what the old Maia Mailguard's database holds into the one
 that this host uses. An install with --import does it too; what comes in on
@@ -262,7 +271,8 @@ options_read() {
         esac
     done
     if [ "$_imports" = 1 ]; then
-        echo "--import takes the folder with the files of maia-export, or such files" >&2
+        echo "--import takes the old hosts, as you@old-host, or the files that maia-export" >&2
+        echo "wrote there, or the folder with them" >&2
         options_usage
         return 2
     fi
@@ -283,14 +293,21 @@ options_read() {
     return 0
 }
 
-# options_import PATH: one more to import, as a whole path
+# options_import FROM: one more to import: a whole path, or ssh://USER@HOST
 options_import() {
     case "$1" in
-    /*) _ip=$1 ;;
+    /* | ssh://?*) _ip=$1 ;;
     *) _ip=${MAIA_INSTALL_FROM:-$PWD}/$1 ;;
     esac
-    if [ ! -f "$_ip" ] && [ ! -d "$_ip" ]; then
-        echo "--import takes the folder with the files of maia-export, or such files: there is no '$1'" >&2
+    # (a login on an old host: frontend/import-ssh.sh)
+    case "$1" in ssh://?*) ;; ?*@?*) [ -e "$_ip" ] || _ip=ssh://$1 ;; esac
+    case "$_ip" in
+    ssh://*) _is=1 ;;
+    *) if [ -f "$_ip" ] || [ -d "$_ip" ]; then _is=1; else _is=0; fi ;;
+    esac
+    if [ "$_is" = 0 ]; then
+        echo "--import takes the old hosts, as you@old-host, or the files that maia-export" >&2
+        echo "wrote there, or the folder with them: there is no '$1' here" >&2
         options_usage
         return 2
     fi

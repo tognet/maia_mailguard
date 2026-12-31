@@ -126,15 +126,19 @@ How
                channel file by its full path (sa-channels.txt)
 
    IMPORT      an earlier Maia's settings, for a new host: the folder with the
-               files that maia-export wrote on the old hosts, or such a file.
+               files that maia-export wrote on the old hosts, or such a file;
+               or logins on the old hosts, with a space between, where ssh
+               and sudo ask for nothing: you@web1 you@mx1.
    IMPORT_FIRST  HOST: the old host that counts, where two of them have the
                same part of Maia, set up differently.
    IMPORT_DOMAINS  yes: the domains that the old mail servers took mail for,
                and that Maia's database does not have, are added to it, each
                with where its mail went. See import.txt.
    IMPORT_DB   copy: what the old Maia's database holds is copied into the
-               one that the lines above name. keep: they name the old one
-               itself. later: neither, ./install --import-db copies it.
+               one that the lines above name; through ssh to an old host
+               that IMPORT names, where its server does not let this one in.
+               keep: they name the old one itself. later: neither, ./install
+               --import-db copies it.
    IMPORT_DB_FROM  dump: copied from the dump that maia-export --dump wrote,
                and not from the old database's server.
    UPGRADE_DB  for a database that has an older Maia's layout already: it is
