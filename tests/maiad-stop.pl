@@ -14,7 +14,9 @@
 # Net::Server has noted it. Nothing is sent anywhere, and it needs no root. It
 # exits with the number of failed checks.
 use strict; use warnings;
-use FindBin; use IO::Socket::INET; use POSIX ();
+use FindBin; use IO::Socket::INET; use POSIX (); use Time::HiRes ();
+# (the clock of a virtual machine can be set back or forward meanwhile)
+sub now { return int(Time::HiRes::clock_gettime(Time::HiRes::CLOCK_MONOTONIC())) }
 # the signal to stop, as soon as the main process has made its $stop_at'th
 # child; and the children, in a file
 our ($stop_at, $made) = (0, "/tmp/maiad-stop.$$");
@@ -62,9 +64,9 @@ sub process_request {
         return;
     }
     POSIX::sigprocmask(POSIX::SIG_BLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()));
-    my $end = time + $busy;
+    my $end = main::now() + $busy;
     print "busy $$\r\n";
-    select(undef, undef, undef, 0.2) while time < $end;
+    select(undef, undef, undef, 0.2) while main::now() < $end;
     POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), POSIX::SigSet->new(POSIX::SIGTERM()));
 }
 eval "$hooks 1" or die "$maiad: $@";
@@ -97,15 +99,15 @@ sub call {
 }
 
 for (['busy for 3 more seconds', 3, 0, 2, 10], ['that misses the signal', 60, 1, 1, 10],
-     # (30 seconds; one of the test's virtual machines took 52 for it)
+     # (30 seconds, and more where the machine is slow)
      ['that does not stop', 100, 0, 29, 80]) {
     my ($what, $busy, $misses, $least, $most) = @$_;
     my $main = start($busy, $misses);
     my ($s, $child) = call();
     if (!$child) { fail("the test's server does not answer on port $port"); kill('KILL', $main); waitpid($main, 0); next }
-    my $began = time;
+    my $began = now();
     kill('TERM', $main); waitpid($main, 0);
-    my $took = time - $began;
+    my $took = now() - $began;
     if (kill(0, $child)) { fail("with a child $what, the main process ended after $took seconds, before it"); kill('KILL', $child); sleep 1 }
     elsif ($took < $least || $took > $most) { fail("with a child $what, the main process ended after $took seconds") }
     else { ok("with a child $what, the main process ended after it, in $took seconds") }
