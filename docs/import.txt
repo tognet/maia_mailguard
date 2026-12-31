@@ -114,7 +114,10 @@ What it takes over by itself:
   cannot read, and where the old host kept its data. A local.cf that was here
   is kept as local.cf.before-import.
 - Whether digests and reminders of the quarantine go out, and when the
-  reminders do. The other jobs run at this version's times.
+  reminders do. The other jobs run at this version's times. With a database
+  of its own beside the old one, a new host does not send them yet, as people
+  would get them from the old hosts too: ./install --import-db turns them on
+  when the new hosts take over (below).
 - The key of mail that is stored encrypted ($key_file).
 
 The end of the install says what was taken over. What was left out, and why,
@@ -177,6 +180,10 @@ that maiad scans at the 1 MB of older versions, it is this version's 25 MB, as
 Postfix here takes. The administrators are those of the old site: none is to
 register.
 
+Old and new hosts that work on the same database both send people their
+digests and reminders: stop Maia on the old ones, its maintenance jobs above
+all.
+
 The same question about the layout comes on any new host that is to use a
 database that is there already, also without --import.
 
@@ -203,10 +210,20 @@ a domain that only the new hosts had is added again. maiad, the web server and
 cron on this host stand still meanwhile, and start again. When the copy does
 not come to its end, the new database is as it was.
 
+It also asks whether the new hosts take over now. With a yes, digests and
+reminders of the quarantine are sent from here on, those that the old site
+sent. Where no old host's export says which, it asks. With a no, they go on
+waiting: so the switch can be tried before, as often as you like. They wait
+in the crontab of Maia's account, on the host with the maintenance jobs, as
+lines with "#held: " in front. Where that is another host than the one that
+copies, take that off there yourself: it says how.
+
 It knows from the install how the old database is reached. Without that, it
 reads what maia-export wrote (./install --import-db --import FOLDER), or asks.
 With no one to answer, --unattended needs MAIA_IMPORT_REPLACE=1 in the
-environment where the new database has accounts or mail already.
+environment where the new database has accounts or mail already, and
+MAIA_IMPORT_SWITCH=1 says that the new hosts take over: without it, digests
+and reminders go on waiting.
 
 What was copied is listed in /var/backups/maia-import/database-copy.txt.
 

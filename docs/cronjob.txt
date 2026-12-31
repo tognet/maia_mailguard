@@ -98,6 +98,10 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
   send-quarantine-reminders.pl   the weekly reminder of what waits there:
                                  commented out; without the #, it is sent
 
+On a host that takes an old one's place (./install --import), the lines of the
+last two have "#held: " in front until ./install --import-db says that it does
+(import.txt).
+
 The scripts are in /usr/local/share/maia-mailguard/scripts on FreeBSD. The
 PATH is the system's: /usr/pkg/sbin and /usr/pkg/bin first on NetBSD, and
 /usr/bin/site_perl and /usr/bin/vendor_perl as well on Arch. It holds for
