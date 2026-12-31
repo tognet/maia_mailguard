@@ -137,7 +137,7 @@ if [ "$status" = 0 ] && has 'IMPORT=.*maia-import' && has 'NEXTHOP=mail.example.
 else fail "chosen in the menu (status $status):"; tell; fi
 # (the first host; its database, copied, from a server that does not answer, so
 # later; everything on this one, with its own database)
-answers '\n1\n127.0.0.1\n3\n\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/one"
+answers '\n1\n127.0.0.1\n4\n\n\n\n\npw1\npw1\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/one"
 if [ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && has 'IMPORT_DB=later' && has DB_INSTALL && has 'DBNAME=maia' && has 'MAILDOMAIN=example.org' && has 'NEXTHOP=10.0.0.9'; then
     ok "one old host with everything: everything on the new one, too"
 else fail "one host with everything (status $status):"; tell; fi
@@ -150,20 +150,20 @@ else fail "joining with the old settings (status $status):"; tell; fi
 note "the old database"
 # (copied: the server is asked for, and one that does not answer can be gone on
 # with; the new one's server, kind, port, name, account and password)
-answers '1\n1\n127.0.0.1\n2\n2\n\nnewdb.example.org\n2\n\n\n\npw3\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
+answers '1\n1\n127.0.0.1\n3\n2\n\nnewdb.example.org\n2\n\n\n\npw3\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" = 0 ] && has 'IMPORT_DB=copy' && ! has 'IMPORT_DB_FROM=.*' && has 'DBSERVER=newdb.example.org' && has 'DBTYPE=pgsql' && has 'MAIAPASS=pw3' && has 'DB_LOAD_TABLES=yes' \
     && shown "Nothing on 127.0.0.1 takes this host's connection" && shown "Copied into it: the old one, maia on 127.0.0.1" \
-    && [ "$(sed "s/^password$tab.*/password/" "$MAIA_IMPORT_HOME/old-database" | tr '\t\n' '= ')" = "type=mysql host=127.0.0.1 port=3306 name=maia user=maia password " ]; then
+    && [ "$(sed "s/^password$tab.*/password/" "$MAIA_IMPORT_HOME/old-database" | tr '\t\n' '= ')" = "type=mysql host=127.0.0.1 port=3306 name=maia user=maia password there=10.9.8.7 " ]; then
     ok "it is copied into one of the other kind, on another server"
 else fail "a copy (status $status):"; cat "$MAIA_IMPORT_HOME/old-database"; tell; fi
 if grep -F -e "$_pw" out err installer.tmpl >/dev/null; then fail "the old password is shown, or in installer.tmpl"; else ok "the old one's password is only in the file that the copy reads"; fi
 # (the same name on the same server is refused)
-answers '1\n1\n127.0.0.1\n2\n2\n\n127.0.0.1\n1\n\nmaia\nmaia_new\n\npw3\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
+answers '1\n1\n127.0.0.1\n3\n2\n\n127.0.0.1\n1\n\nmaia\nmaia_new\n\npw3\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" = 0 ] && has 'DBNAME=maia_new' && has 'IMPORT_DB=copy' && shown "is the old Maia Mailguard's database itself"; then ok "the old one is not taken for the new one"; else fail "the old one as the new one (status $status):"; tell; fi
 answers '1\n3\n2\n\nnewdb.example.org\n\n\n\n\npw3\nmx.example.org\n\n\n\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" = 0 ] && has 'IMPORT_DB=later' && [ -s "$MAIA_IMPORT_HOME/old-database" ] && shown "It begins empty: the old one can be copied later, with ./install --import-db"; then ok "or left for later, with how to reach it kept"; else fail "an empty one (status $status):"; ls "$MAIA_IMPORT_HOME"; tell; fi
 # (a web interface alone, as the first host, has not got the scripts for it)
-answers '1\n1\n127.0.0.1\n2\n4\nno\nnewdb.example.org\n\n\n\n\npw3\nweb.example.org\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
+answers '1\n1\n127.0.0.1\n3\n4\nno\nnewdb.example.org\n\n\n\n\npw3\nweb.example.org\n\n\nyes\n' "MAIA_INSTALL_IMPORT=$work/site"
 if [ "$status" = 0 ] && has 'PARTS=web' && ! has 'IMPORT_DB=.*' && shown "The old one is copied into it by the first host with the mail server or the maintenance jobs"; then ok "a host without Maia's scripts leaves it to the next one"; else fail "a web interface alone (status $status):"; tell; fi
 # (where the server answers, nothing is said of it; and a dump can be chosen)
 cat >listen.pl <<'X'

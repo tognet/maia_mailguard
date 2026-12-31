@@ -13,6 +13,13 @@ separated by "|", is typed as it is ("\r" for Enter, as a keyboard sends it,
 "\t", "\e" for Esc and "\xNN" for other keys), once the terminal has shown
 something since the part before and has then been still for a moment.
 
+on-terminal.py "when:TEXT=ANSWER|TEXT=ANSWER" COMMAND types each ANSWER, and
+Enter, when the terminal shows its TEXT, after what was answered before: for
+passwords, which other programs ask for in their own words. With a "*" in
+front of TEXT, everything asked before it gets Enter alone. TEXT>TEXT is one
+text after another: what is asked, and the prompt itself, where something is
+typed too early that comes before it. One that never comes is said at the end.
+
 For tests/front-end.sh: what the installers' front end does on a terminal
 cannot be seen with the answers on standard input, which it takes as plain
 text without a word about menus."""
@@ -27,7 +34,11 @@ import termios
 import time
 
 keys = None
-if sys.argv[1].startswith("keys:"):
+wanted = []
+if sys.argv[1].startswith("when:"):
+    wanted = [w.split("=", 1) for w in sys.argv[1][5:].split("|")]
+    answers = []
+elif sys.argv[1].startswith("keys:"):
     keys = [codecs.decode(k.replace("\\e", "\\x1b").encode(), "unicode_escape").encode("latin-1")
             for k in sys.argv[1][5:].split("|")]
     answers = []
@@ -55,6 +66,20 @@ while time.time() < deadline:
         shown += data
         pending += data
         last = time.time()
+    if wanted:
+        left = pending
+        found = True
+        for text in wanted[0][0].lstrip("*").encode().split(b">"):
+            found = found and text in left
+            left = left.split(text, 1)[-1]
+        if found:
+            # (a password: only once the terminal does not show it any more)
+            time.sleep(0.3)
+            pending = left
+            os.write(fd, (wanted.pop(0)[1] + "\r").encode())
+        elif wanted[0][0][0] == "*" and pending.endswith(b": ") and time.time() - last > 0.5:
+            os.write(fd, b"\r")
+            pending = b""
     if pending.endswith(b"]: ") and answers:
         os.write(fd, (answers.pop(0) + "\n").encode())
         pending = b""
@@ -73,4 +98,6 @@ else:
         time.sleep(1)
 _, status = os.waitpid(pid, 0)
 sys.stdout.write(shown.decode("utf-8", "replace").replace("\r\n", "\n"))
+for text, _ in wanted:
+    print("on-terminal.py: this never came: " + text)
 sys.exit(os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else status >> 8)

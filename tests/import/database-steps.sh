@@ -16,7 +16,7 @@ work=$(mktemp -d /tmp/maia-steps-test.XXXXXX) || exit 1
 chmod 755 "$work"
 . "$top/tests/import/servers.sh"
 mkdir "$work/in"
-for d in frontend linux upgrade files php maia_scripts maia_templates; do ln -s "$top/$d" "$work/in/$d"; done
+for d in frontend linux upgrade files php maia_scripts maia_templates maia-export; do ln -s "$top/$d" "$work/in/$d"; done
 cd "$work/in" || exit 1
 MAIA_IMPORT_HOME=$work/import MAIA_DUMP_DIR=$work/dumps
 export MAIA_IMPORT_HOME MAIA_DUMP_DIR
@@ -166,5 +166,65 @@ imported wrong
 run '' import_db_install "IMPORT=$MAIA_IMPORT_HOME\nIMPORT_DB=copy\n"
 if [ "$status" = 0 ] && said "it was not copied, and the new database is empty" && said "./install --import-db" && [ "$(mails mysql)" = 0 ] && [ -s "$MAIA_IMPORT_HOME/db-failed" ]; then ok "a copy that fails is said, and the install goes on"; else fail "a copy that fails (status $status):"; cat said; fi
 
+if [ "${MAIA_TEST_THROWAWAY:-0}" = 1 ]; then
+    note "an old database whose server does not let this host in: through ssh"
+    # (its host is another address of this one, where nothing listens; it reaches
+    # the server itself at 127.0.0.1)
+    ip addr add 192.0.2.77/32 dev lo 2>/dev/null
+    os=linux
+    . "$top/tests/import/ssh-server.sh"
+    trap 'stop_sshd; stop_all' 0
+    grep mail.example.org /etc/hosts >/dev/null || echo '192.0.2.77 mail.example.org' >>/etc/hosts
+    sed -i -e "s/DBI:mysql:maia:localhost/DBI:Pg:dbname=old;host=localhost;port=$pgport/" -e "s/'amavis', *'it.*\"old\"'/'old', 'oldpw'/" -e "s/^\$username *=.*/\$username = 'old';/" -e "s/^\$password *=.*/\$password = 'oldpw';/" "$work/all/etc/maia.conf" "$work/all/etc/amavisd.conf"
+    export SUDO_USER=new-admin
+    # new_db: the new one, empty, and what installer.tmpl says
+    new_db() {
+        db mysql
+        mariadb --no-defaults -h 127.0.0.1 -P "$myport" -umaia -ppw --default-character-set=utf8mb4 maia <files/maia-mysql-linux.sql
+        rm -rf "${MAIA_IMPORT_HOME:?}"
+    }
+    old() { sed -n "s/^$1$tab//p" "$MAIA_IMPORT_HOME/old-database"; }
+    for how in shut refused; do
+        new_db
+        if [ "$how" = refused ]; then
+            # (it listens there too, and lets 127.0.0.1 in alone)
+            as_nobody "$pgbin/pg_ctl" -D "$work/pg" -l "$work/run/pg.log" -m fast -w -o "-p $pgport -k $work/run -c listen_addresses=127.0.0.1,192.0.2.77" restart >/dev/null 2>&1
+        fi
+        unattended=1
+        run '' import_unattended "IMPORT=old-key@127.0.0.1:$sshport\nIMPORT_DB=copy\n"
+        if [ "$status" = 0 ] && [ "$(old host) $(old there) $(old port) $(old name)" = "mail.example.org 127.0.0.1 $pgport old" ] && [ "$(sed -n 's/^IMPORT=//p' installer.tmpl)" = "$MAIA_IMPORT_HOME" ]; then
+            ok "$how: IMPORT= takes a login on the old host"
+        else fail "$how: IMPORT= with a login (status $status):"; cat said installer.tmpl "$MAIA_IMPORT_HOME/old-database"; fi
+        run '' import_db_look
+        if [ "$status" = 0 ] && said "it cannot be read straight from mail.example.org" && said "it is read through ssh to old-key@127.0.0.1:$sshport" && said "2 accounts, 3 messages" && [ "$(old through)" = mail.example.org ] && ! said oldpw; then
+            ok "$how: it is read through the old host's ssh"
+        else fail "$how: through ssh (status $status):"; cat said; fi
+        # (one connection for all of it)
+        logins=$(grep -c 'Accepted publickey for old-key' "$work/sshd.log")
+        run '' import_db_install
+        if [ "$status" = 0 ] && said "copied: " && [ "$(mails mysql)" = 3 ] && [ "$(grep -c 'Accepted publickey for old-key' "$work/sshd.log")" = "$logins" ] && ! ls -d /tmp/maia-ssh.?????? >/dev/null 2>&1; then
+            ok "$how: and copied, over the same connection, which is closed then"
+        else fail "$how: the copy through ssh (status $status):"; cat said; ls -d /tmp/maia-ssh.*; fi
+    done
+    new_db
+    run '' import_unattended "IMPORT=old-key@127.0.0.1:$sshport\nIMPORT_DB=copy\n"
+    sed -i "s/old-key@/old-su@/; s,$tab/tmp/maia-ssh.*,$tab," "$MAIA_IMPORT_HOME/ssh-logins"
+    rm -rf /tmp/maia-ssh.??????
+    run '' import_db_look
+    if [ "$status" = 1 ] && said "does not forward ports (AllowTcpForwarding" && said "no pg_hba.conf entry" && [ -z "$(old through)" ]; then ok "a server that forwards no ports: it says so, and why the straight way did not work"; else fail "no ports forwarded (status $status):"; cat said; fi
+    [ -z "${MAIA_TEST_SHOW:-}" ] || cat said
+    sed -i "s/old-su@/old-key@/; s,$tab/tmp/maia-ssh.*,$tab," "$MAIA_IMPORT_HOME/ssh-logins"
+    sed -i "s/^port$tab.*/port${tab}1/" "$MAIA_IMPORT_HOME/old-database"
+    run '' import_db_look
+    if [ "$status" = 1 ] && said "nothing answers on 127.0.0.1:1 either (Connection refused)"; then ok "nor one where nothing answers there either"; else fail "nothing there (status $status):"; cat said; fi
+    sed -i -e "s/^port$tab.*/port$tab$pgport/" -e "s/^password$tab.*/password${tab}wrong/" "$MAIA_IMPORT_HOME/old-database"
+    run '' import_db_look
+    if [ "$status" = 1 ] && said "old@127.0.0.1:$pgport/old does not answer" && said "password authentication failed" && [ -z "$(old through)" ]; then ok "a wrong password is said as what it is"; else fail "a wrong password through ssh (status $status):"; cat said; fi
+    unattended=0
+    if [ -n "${MAIA_TEST_SHOW:-}" ]; then cat said; fi
+else
+    note "an old database through ssh: only on a host that is thrown away (MAIA_TEST_THROWAWAY=1)"
+fi
+
 echo
-if [ "$failures" = 0 ]; then echo "all checks passed"; else echo "$failures checks failed"; exit 1; fi
+if [ "$failures" = 0 ]; then echo "all checks passed"; else echo "$failures checks failed"; [ ! -f "$work/sshd.log" ] || tail -n 40 "$work/sshd.log"; exit 1; fi
