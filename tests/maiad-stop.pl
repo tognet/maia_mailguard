@@ -9,10 +9,25 @@
 # Net::Server: three children, of which one is busy when the main process is
 # told to stop, and goes on for 3 seconds; then one that misses the signal, as
 # a child that is about to wait for a connection can; and then one that does
-# not stop by itself at all, and is killed after 30. Nothing is sent anywhere,
-# and it needs no root. It exits with the number of failed checks.
+# not stop by itself at all, and is killed after 30. And the signal comes while
+# the children are being started: right after fork() has made one, before
+# Net::Server has noted it. Nothing is sent anywhere, and it needs no root. It
+# exits with the number of failed checks.
 use strict; use warnings;
 use FindBin; use IO::Socket::INET; use POSIX ();
+# the signal to stop, as soon as the main process has made its $stop_at'th
+# child; and the children, in a file
+our ($stop_at, $made) = (0, "/tmp/maiad-stop.$$");
+BEGIN {
+    *CORE::GLOBAL::fork = sub {
+        my $pid = CORE::fork();
+        if ($stop_at && defined $pid) {
+            if (!$pid) { open(my $m, '>>', $made); print $m "$$\n"; close $m }
+            elsif (!--$stop_at) { kill('TERM', $$) }
+        }
+        return $pid;
+    };
+}
 use Net::Server;
 
 my $maiad = $ARGV[0] || "$FindBin::Bin/../files/maiad";
@@ -24,14 +39,17 @@ $| = 1;
 open(my $f, '<', $maiad) or die "$maiad: $!\n";
 my $code = do { local $/; <$f> };
 close $f;
-my ($hooks) = $code =~ /\n(sub pre_server_close_hook \{.*?\n\}\n+sub post_child_cleanup_hook \{.*?\n\}\n)/s;
-defined $hooks or die "$maiad: the hooks are not where they were\n";
+my @hooks = $code =~ /\n(sub (?:run_n_children|maia_signals_on|pre_server_close_hook|post_child_cleanup_hook) \{.*?\n\}\n)/sg;
+my ($init) = $code =~ /\n(sub child_init_hook \{.*?\n\}\n)/s;
+@hooks == 4 && defined $init && $init =~ /^  \$self->maia_signals_on;/m or die "$maiad: the hooks are not where they were\n";
+my $hooks = join("\n", @hooks);
 
 package MaiaStop;
 use Net::Server::PreForkSimple;
 our @ISA = qw(Net::Server::PreForkSimple);
 our ($busy, $misses);
 sub do_log { my ($level, $text) = @_; print STDERR "$text\n" }
+sub child_init_hook { $_[0]->maia_signals_on }
 sub write_to_log_hook { my ($self, $level, $text) = @_; chomp $text; print STDERR "$text\n" if $text =~ /connect to TCP/ }
 # (as a child in the middle of something is: the signal waits, from before
 # the test hears that it is busy)
@@ -58,8 +76,10 @@ my $port = $free->sockport; close $free;
 
 sub start {
     ($MaiaStop::busy, $MaiaStop::misses) = @_;
+    my $at = $_[2];
     my $pid = fork(); defined $pid or die "fork: $!\n";
     if (!$pid) {
+        $stop_at = $at || 0;
         MaiaStop->run(port => ["$port/tcp"], host => '127.0.0.1', max_servers => 3, max_requests => 10,
             no_close_by_child => 1, no_client_stdout => 0, log_level => 2);
         POSIX::_exit(1);
@@ -97,4 +117,21 @@ for (['busy for 3 more seconds', 3, 0, 2, 10], ['that misses the signal', 60, 1,
     else { fail("the next one does not answer on port $port") }
     kill('TERM', $next); waitpid($next, 0);
 }
+# told to stop while it starts its three children
+for my $at (1 .. 3) {
+    unlink $made;
+    my $main = start(0, 0, $at);
+    waitpid($main, 0);
+    my @children = do { open(my $m, '<', $made) or die "$made: $!\n"; map { chomp; $_ } <$m> };
+    my @left = grep { kill(0, $_) } @children;
+    if (!@children) { fail("told to stop after child $at: the test's server made none") }
+    elsif (@left) { fail("told to stop as soon as child $at was made, the main process ended before " . (@left == 1 ? 'one of them' : scalar(@left) . ' of them')); kill('KILL', @left) }
+    else { ok("told to stop as soon as child $at was made, the main process ended after all of them") }
+    my $next = start(0, 0);
+    my (undef, $answers) = call();
+    if ($answers) { ok('and the next one has the port at once') }
+    else { fail("the next one does not answer on port $port") }
+    kill('TERM', $next); waitpid($next, 0);
+}
+unlink $made;
 exit $failures;
