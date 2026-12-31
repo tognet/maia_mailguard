@@ -22,6 +22,7 @@
 
 sa_channels_updater=/usr/local/sbin/maia-sa-update
 . ./frontend/sa-nightly.sh
+. ./frontend/maiad-answers.sh
 
 # sa_channels_known: the names of those in this source tree, on one line
 sa_channels_known() {
@@ -68,9 +69,38 @@ sa_channels_cron() {
   return 0
 }
 
-# sa_channels_restart: a maiad that runs reads the new rules
+# sa_channels_restart: a maiad that runs is restarted, which reads the new rules,
+# and has to answer again. sa_maiad_down: whether it does not.
+sa_maiad_down=0
 sa_channels_restart() {
-  sh -c "$cron_restart" && ok "maiad reads the new rules: it was restarted, where it runs"
+  # (cron_restart is "it runs && restart it", or systemctl's try-restart)
+  case "$cron_restart" in
+  *" try-restart maiad") _run="${cron_restart% try-restart maiad} -q is-active maiad" ;;
+  *) _run=${cron_restart%% && *} ;;
+  esac
+  _addr=$(maiad_address "$(maia_conf_dir)/maiad.conf")
+  if ! sh -c "$_run" >/dev/null 2>&1; then
+    if maiad_answers "${_addr#* }" "${_addr% *}" 1; then
+      warn "maiad reads the new rules when it is started again: what starts it here is not known"
+    else
+      ok "maiad does not run on this host now: it reads the new rules when it starts"
+    fi
+    return 0
+  fi
+  if sh -c "$cron_restart" && behind "maiad reads the new rules" maiad_answers "${_addr#* }" "${_addr% *}"; then
+    ok "maiad was restarted for the new rules, and answers"
+    return 0
+  fi
+  sa_maiad_down=1
+  case "$(uname -s)" in
+  FreeBSD | NetBSD) _run="service maiad start" _why="/var/log/maillog" ;;
+  OpenBSD) _run="rcctl start maiad" _why="/var/log/maillog" ;;
+  *) _run="systemctl start maiad" _why="journalctl -u maiad" ;;
+  esac
+  fail "maiad was restarted for the new rules, and does not answer at $(echo "$_addr" | tr ' ' ':')"
+  warn "Mail is put off until it does, and not lost. Start it: $_run"
+  warn "$_why has what it said when it stopped."
+  return 1
 }
 
 # sa_channels_update [later]: the rules, now, with what maia-sa-update says;
@@ -337,6 +367,7 @@ case "$0" in
     sa_channels_update || _status=1
     sa_channels_gone
   fi
+  [ "$sa_maiad_down" = 0 ] || _status=1
   exit "$_status"
   ;;
 esac

@@ -385,21 +385,7 @@ port_free() {
         }
         exit 1;' "$1"
 }
-# maiad_answers PORT: maiad greets on its port within 90 seconds.
-maiad_answers() {
-    perl -MIO::Socket::INET -e '
-        my ($port) = @ARGV;
-        for (1 .. 90) {
-            my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $port, Timeout => 5);
-            if ($s) {
-                my $greeting = <$s>;
-                print $s "QUIT\r\n";
-                exit 0 if defined $greeting && $greeting =~ /^220/;
-            }
-            sleep 1;
-        }
-        exit 1;' "$1"
-}
+. ./frontend/maiad-answers.sh
 
 # Everything an upgrade changes is recorded in the backup folder, made when
 # the first change is: the files replaced (copied under files/), the files
