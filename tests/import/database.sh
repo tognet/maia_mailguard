@@ -185,6 +185,12 @@ for to in mysql pgsql; do
         case "$to" in mysql) my maia -e "UPDATE maia_domains SET transport = ':' WHERE domain = '@example.org'" ;; pgsql) pg maia -c "UPDATE maia_domains SET transport = ':' WHERE domain = '@example.org'" >/dev/null ;; esac
         arrived mysql 1.0.2a "the second copy into $to"
     else fail "--copy --replace --keep-routes into $to:"; cat "$work/said"; fi
+    # (and by hand, without --keep-routes: the domain goes all the same)
+    sql="UPDATE maia_domains SET transport = 'smtp:[10.0.0.77]' WHERE domain = '@example.org'; INSERT INTO maia_domains (domain, routing_domain, transport) VALUES ('@only.example', 'only.example', ':')"
+    case "$to" in mysql) my maia -e "$sql" ;; pgsql) pg maia -c "$sql" >/dev/null ;; esac
+    if source_of mysql | import --copy --replace >"$work/said" 2>&1 && said '^Only the new database had the domain only.example (transport :).$'; then
+        arrived mysql 1.0.2a "into $to without --keep-routes: a domain that is lost is named too, and"
+    else fail "--copy --replace into $to:"; cat "$work/said"; fi
 done
 status=0; source_of mysql | perl "$tool" --config "$work/none.conf" --report --source-only >"$work/said" 2>&1 || status=$?
 if [ "$status" = 0 ] && said '^report status=ok' && said '^report source_mails=3$' && ! said '^report target_accounts=[1-9]'; then ok "the old one alone can be looked at, without a maia.conf"; else fail "--source-only (status $status):"; cat "$work/said"; fi
@@ -206,6 +212,17 @@ status=0; source_of mysql | import --copy --replace >"$work/said" 2>&1 || status
 if [ "$status" = 1 ] && said 'the copy stopped, and nothing was changed: the old database has no accounts' && [ "$(sums)" = "$before" ]; then
     ok "a copy that stops at its end leaves the new database as it was"
 else fail "a copy that stops: status $status"; cat "$work/said"; fi
+my maia -e 'SET foreign_key_checks = 0; ALTER TABLE maia_domains ENGINE=MyISAM; ALTER TABLE maia_viruses ENGINE=MyISAM'
+before=$(sums)
+status=0; source_of mysql | import --copy --replace >"$work/said" 2>&1 || status=$?
+if [ "$status" = 1 ] && said 'could not be brought back if the copy stopped half-way (MyISAM): maia_domains, maia_viruses\. .* ALTER TABLE maia_domains ENGINE=InnoDB; ALTER TABLE maia_viruses ENGINE=InnoDB;$' && [ "$(sums)" = "$before" ]; then
+    ok "a new database with tables that have no transactions is refused, with what changes them"
+else fail "MyISAM: status $status"; cat "$work/said"; fi
+source_of mysql | import --report >"$work/said" 2>&1
+if said '^report status=target-unfit$' && said '^report error=.*MyISAM'; then ok "and --report says so"; else fail "--report with MyISAM:"; cat "$work/said"; fi
+my maia -e "$(sed -n 's/.*this changes them: //p' "$work/said")"
+status=0; source_of mysql | import --copy --replace >"$work/said" 2>&1 || status=$?
+if [ "$status" = 1 ] && said 'the old database has no accounts'; then ok "which does it"; else fail "after ALTER TABLE: status $status"; cat "$work/said"; fi
 my old -e 'DROP TABLE maia_mail_recipients'
 source_of mysql | import --report >"$work/said" 2>&1
 if said '^report status=source-unfit$' && said 'maia_mail_recipients'; then ok "a database without Maia's tables is told apart"; else fail "tables missing:"; cat "$work/said"; fi
