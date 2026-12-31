@@ -121,7 +121,7 @@ The new one: $_na accounts, $_nm messages."
     _text="$_text
 
 Before you say yes:
-- When the new hosts take over now, stop Maia and Postfix on the old ones. What comes in there after the copy has begun is not in it.
+- When the new hosts take over now, stop Maia, its maintenance jobs and Postfix on the old ones. What comes in there after the copy has begun is not in it.
 - Stop maiad and the web interface on every other new host. On this one, maiad, the web server and cron stand still while it is copied.
 
 With a large quarantine this takes a while. It is done completely, or not at all.
@@ -129,8 +129,34 @@ With a large quarantine this takes a while. It is done completely, or not at all
 Copy the old database now?"
     ui_yesno "Copy the old database?" "$_text" "$([ "$import_replace" = 1 ] && echo none || echo yes)"
     case $? in 0) ;; *) leave ;; esac
-    ui_screen_off
 fi
+
+# --- whether the new hosts take over now: what people get from the maintenance
+# jobs, digests and reminders, waits until then (import_cron)
+jobs=elsewhere switch=0 mail_digests=yes mail_reminders=yes mail_unknown=0
+if cron_lines "$cron_account" | grep "^[^#].*$cron_scripts/process-quarantine\.pl" >/dev/null; then jobs=here; fi
+if import_mail_held; then
+    jobs=held
+    if import_mail_held unknown; then mail_unknown=1 mail_reminders=no; fi
+fi
+if [ "$UNATTENDED" = 1 ]; then
+    [ "${MAIA_IMPORT_SWITCH:-0}" != 1 ] || switch=1
+elif [ "$jobs" != here ]; then
+    ui_yesno "Do the new hosts take over now?" "Digests and reminders of the quarantine are not sent by the new hosts yet, as people would get them from the old ones too.
+
+Yes: the old hosts are stopped, or will be before this goes on, and the new ones take their place. Digests and reminders are sent from here on.
+
+No: this is a rehearsal. The old hosts go on, and send them. Run ./install --import-db once more when you switch." none
+    case $? in 0) switch=1 ;; 1) ;; *) leave ;; esac
+    if [ "$switch$mail_unknown" = 11 ]; then
+        _m=$(ui_menu "What the new hosts send" "No export of an old host says what mail people got about their quarantine. A digest goes to those who asked for it in their settings, twice a day at most. The reminder goes once a week to everyone with mail that waits in the quarantine, unless they turned it off." digests \
+            digests "Digests" \
+            both "Digests, and the weekly reminder" \
+            none "Neither") || leave
+        case "$_m" in both) mail_reminders=yes ;; none) mail_digests=no ;; esac
+    fi
+fi
+[ "$UNATTENDED" = 1 ] || ui_screen_off
 
 # --- what stands still meanwhile, and starts again however this ends
 service_halt() {
@@ -191,6 +217,27 @@ grep '^Only the new database had the domain ' "$import_home/database-copy.txt" |
 # the old database)
 import_domains "$db_conf" known
 "$cron_scripts/load-sa-rules.pl" >/dev/null 2>&1 </dev/null
+case "$switch:$jobs" in
+1:held)
+    if import_mail_on "$mail_digests" "$mail_reminders"; then
+        _on=$(cron_lines "$cron_account" | sed -n -e 's/^[^#].*send-quarantine-\(digests\)\.pl.*/\1/p' -e 's/^[^#].*send-quarantine-\(reminders\)\.pl.*/\1/p' | tr '\n' ' ' | sed -e 's/ $//' -e 's/ / and /')
+        if [ -n "$_on" ]; then ok "sent from here from now on: $_on (crontab -u $cron_account -l)"; else ok "no digests and no reminders are sent from here (crontab -u $cron_account -l)"; fi
+    else
+        warn "the crontab of $cron_account could not be changed: take \"#held: \" off its lines yourself"
+    fi
+    ;;
+1:elsewhere)
+    echo
+    echo "The maintenance jobs run on another of the new hosts. Digests and reminders of"
+    echo "the quarantine wait there. To have them sent from now on, take \"#held: \" off the"
+    echo "front of the lines that have it, on that host, in"
+    echo "  crontab -u maia -e      (Linux; on FreeBSD vscan, on OpenBSD and NetBSD _maia)"
+    ;;
+0:held | 0:elsewhere)
+    ok "digests and reminders of the quarantine go on waiting until the new hosts take over"
+    [ "$UNATTENDED" != 1 ] || echo "(unattended, MAIA_IMPORT_SWITCH=1 says that they do)"
+    ;;
+esac
 echo
 echo "The list of what was copied is $import_home/database-copy.txt."
 if [ "$import_replace" = 1 ]; then echo "Start maiad and the web interface on the other new hosts again."; fi

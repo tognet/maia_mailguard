@@ -637,11 +637,35 @@ if [ $((ck_scan + ck_cron)) -gt 0 ]; then
                ck_warn "$_j is run by more than one job: in $(ck_names "$tmp/ck-by2")" "one is enough: take the others out" ;;
             esac
         done
+        # (a new host that has not taken the old ones' place yet: they wait,
+        # frontend/import.sh)
+        _held= _jn=five
+        while IFS='|' read -r _where _f; do
+            if grep '^#held: .*send-quarantine-' "$_f" >/dev/null 2>&1; then _held=$_where; fi
+        done <"$tmp/job-files"
+        if [ -n "$_held" ]; then
+            if grep -x 'send-quarantine-digests.pl' "$tmp/ck-none" >/dev/null; then
+                _jn=four
+                grep -v -x 'send-quarantine-digests.pl' "$tmp/ck-none" >"$tmp/ck-none2"; mv "$tmp/ck-none2" "$tmp/ck-none"
+            fi
+            ck_note "digests and reminders of the quarantine wait until this host takes the old ones' place: ./install --import-db turns them on"
+        elif grep -x 'send-quarantine-digests.pl' "$tmp/ck-none" >/dev/null; then
+            # (off on purpose, as after an old site that sent none)
+            _off=
+            while IFS='|' read -r _where _f; do
+                if grep '^#[0-9*].*send-quarantine-digests\.pl' "$_f" >/dev/null 2>&1; then _off=$_where; fi
+            done <"$tmp/job-files"
+            if [ -n "$_off" ]; then
+                _jn=four
+                grep -v -x 'send-quarantine-digests.pl' "$tmp/ck-none" >"$tmp/ck-none2"; mv "$tmp/ck-none2" "$tmp/ck-none"
+                ck_note "no digests of the quarantine are sent: their line is commented out, in $_off"
+            fi
+        fi
         sort -u "$tmp/ck-jobs" >"$tmp/ck-by2"
         if [ -s "$tmp/ck-none" ]; then
             ck_warn "nothing runs $(ck_names "$tmp/ck-none") here" "docs/cronjob.txt has each job's line"
         else
-            ck_ok "Maia's five maintenance jobs are here: in $(ck_names "$tmp/ck-by2")"
+            ck_ok "Maia's $_jn $([ "$_jn" = five ] || echo "other ")maintenance jobs are here: in $(ck_names "$tmp/ck-by2")"
         fi
         if [ -f "$cron_sa/10_maia_bayes.cf" ] || [ -f "$cron_sa/10_maia_txrep.cf" ]; then
             _n=0

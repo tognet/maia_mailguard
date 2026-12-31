@@ -136,10 +136,41 @@ jobs() { printf '%b' "$1" | awk -f "$top/frontend/import-cron.awk" | tr '\n' ' '
     mkdir -p home/maia-import/web1; printf 'on\t/c\t45 8 * * 1 /x/send-quarantine-reminders.pl\n' >home/maia-import/web1/cron
     printf 'cron\tweb1\n' >>home/maia-import/used
     import_in=$import_home; import_report=$import_home/report.txt
+    # (on the old one's own database: nothing has to wait)
+    cp installer.tmpl tmpl.cron; echo IMPORT_DB=keep >>installer.tmpl
     import_cron >said
     if grep "^45 8 \* \* 1$tab.*send-quarantine-reminders" tab >/dev/null && grep "^#5 11,17.*send-quarantine-digests" tab >/dev/null && grep "^3 \* \* \* \*$tab.*process-quarantine" tab >/dev/null \
         && [ "$(grep -c '^[0-9*]' tab)" = 5 ]; then good "the new crontab: reminders when they went out, no digests as there were none, and the upkeep as it is"
     else bad "the new crontab:"; cat tab said; fi
+    # with a database of its own, what mails people waits until the switch
+    tab_of() { cp tmpl.cron installer.tmpl; [ -z "$1" ] || echo "$1" >>installer.tmpl; cron_block >tab; import_cron >said; }
+    tab_of IMPORT_DB=copy
+    if grep "^#held: 45 8 \* \* 1$tab.*send-quarantine-reminders" tab >/dev/null && grep "^#5 11,17.*send-quarantine-digests" tab >/dev/null && [ "$(grep -c '^[0-9*]' tab)" = 4 ] \
+        && [ "$(grep -c '^# Held back until the new hosts take over' tab)" = 1 ] && import_mail_held && ! import_mail_held unknown && grep "they wait until the new hosts take over" said >/dev/null; then good "with a copy of the database, the reminders wait"
+    else bad "the crontab with a copy:"; cat tab said; fi
+    import_mail_on yes yes
+    if grep "^45 8 \* \* 1$tab.*send-quarantine-reminders" tab >/dev/null && grep "^#5 11,17.*send-quarantine-digests" tab >/dev/null && ! grep -i held tab >/dev/null && ! import_mail_held; then good "and are sent once the new hosts have taken over"
+    else bad "the crontab after the switch:"; cat tab; fi
+    printf 'on\t/c\t5 11 * * * /x/send-quarantine-digests.pl\n' >home/maia-import/web1/cron
+    tab_of ""
+    if grep "^#held: 5 11,17.*send-quarantine-digests" tab >/dev/null && grep "^#9 21 .*send-quarantine-reminders" tab >/dev/null; then good "digests too, on a host that joins with a new database"
+    else bad "the crontab of a host that joins:"; cat tab said; fi
+    printf 'cron\tweb1\n' >used.cron; grep -v '^cron' home/maia-import/used >used.none; cp used.none home/maia-import/used
+    tab_of IMPORT_DB=copy
+    if grep "^#held: 5 11,17.*digests" tab >/dev/null && grep "^#held: 9 21 .*reminders" tab >/dev/null && import_mail_held unknown && grep "no export says" said >/dev/null; then good "where no export tells of either, both wait"
+    else bad "the crontab without an export of it:"; cat tab said; fi
+    cp tab tab.held
+    import_mail_on yes no
+    cron_block >tab.plain
+    if cmp -s tab tab.plain; then good "with digests alone turned on, it is as on any new host"
+    else bad "digests alone:"; diff tab.plain tab; fi
+    cp tab.held tab; import_mail_on no no
+    if grep "^#5 11,17.*digests" tab >/dev/null && grep "^#9 21 .*reminders" tab >/dev/null && ! import_mail_held; then good "or neither"
+    else bad "neither:"; cat tab; fi
+    tab_of IMPORT_DB=keep
+    if cmp -s tab tab.plain; then good "on the old one's own database, it is as on any new host then"
+    else bad "the old one's own database, without an export of its jobs:"; cat tab; fi
+    cp tmpl.cron installer.tmpl
     [ "$failed" = 0 ]
 ) || failed=1
 

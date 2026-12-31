@@ -102,9 +102,11 @@ channel's newer rules from counting (docs/sa-channels.txt); and TxRep's
 records (docs/bayes-txrep-sql.txt).
 
 The jobs: that something runs each of the five maintenance jobs, and only
-one thing does; that something fetches SpamAssassin's rules, and restarts
-maiad then; and that cron runs. Cron's own files, the users' crontabs, the
-daily scripts and systemd's timers are read (docs/cronjob.txt).
+one thing does (on a new host that has not taken an old one's place yet, the
+digests wait: import.txt); that something fetches SpamAssassin's rules, and
+restarts maiad then; and that cron runs. Cron's own files, the users'
+crontabs, the daily scripts and systemd's timers are read
+(docs/cronjob.txt).
 
 What is to run after the next boot, too: whether Postfix, clamd, the web
 server, the database server, Dovecot and cron, where they run now, are set

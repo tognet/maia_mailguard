@@ -684,7 +684,6 @@ import_finish() {
     import_in=$import_home
     [ -n "${cron_account:-}" ] || cron_values
     if wants_scripts; then import_sa_files; fi
-    if has_part cron; then import_cron; fi
     if has_part mx && [ "$(tmpl IMPORT_DOMAINS)" = yes ]; then import_domains; fi
     import_key_web
     if [ -s "$import_home/text" ]; then
@@ -734,27 +733,97 @@ import_sa_run() {
     PATH=$cron_path:$PATH perl ./frontend/import-sa.pl --etc "$cron_sa" --out "$import_home/spamassassin.new" \
         --report "$import_home/.sa-report" "$1" >"$import_home/.sa-files" 2>"$import_home/.said"
 }
+# What is said in the crontab above the lines that wait (import_cron)
+import_held_words() {
+    cat <<'X'
+# Held back until the new hosts take over from the old ones, as people would
+# get them from both: ./install --import-db turns them on. By hand: without
+# "#held: " in front, they are sent.
+X
+    [ -z "${1:-}" ] || echo "$import_held_unknown"
+}
+import_held_unknown="# (No old host's export says whether they were sent.)"
+# import_same_database: this Maia goes on with the old one's own database
+import_same_database() {
+    case "$(tmpl IMPORT_DB)" in
+    keep) return 0 ;;
+    copy | later | done) return 1 ;;
+    esac
+    # (a host that joins: by the database that it was told)
+    _sd=$(import_of database)
+    [ -n "$_sd" ] && [ "$(tmpl DBNAME)" = "$(import_db "$_sd" name)" ] || return 1
+    _ss=$(import_db "$_sd" host)
+    case "$_ss" in "" | localhost | 127.* | ::1 | /*) _ss=$_sd ;; esac
+    [ "$(tmpl DBSERVER | tr '[:upper:]' '[:lower:]')" = "$(echo "$_ss" | tr '[:upper:]' '[:lower:]')" ]
+}
 # import_cron: digests and reminders go out if they did, and the reminders when
-# they did. The jobs that keep Maia in order run at this version's times.
+# they did. The jobs that keep Maia in order run at this version's times. With
+# a database of its own beside the old one's, both wait until the new hosts take
+# over: the old hosts send them until then. (cron_install runs it, at once after
+# the jobs are set up.)
 import_cron() {
+    import_wanted || return 0
+    [ "${cron_state:-}" = added ] || return 0
+    import_in=$import_home
     _h=$(import_of cron)
-    if [ "${cron_state:-}" != added ]; then return 0; fi
-    if [ -z "$_h" ]; then _cr=; else _cr=$(awk -f ./frontend/import-cron.awk "$import_home/$_h/cron"); fi
-    [ -n "$_cr" ] || return 0
-    _dg=$(echo "$_cr" | sed -n 's/^digests=//p')
-    _rm=$(echo "$_cr" | sed -n 's/^reminders=//p')
-    cron_lines "$cron_account" >"$import_home/.cron"
-    _dg=$_dg _rm=$_rm _hn=$_h perl -p -e '
-        if ($ENV{_dg} eq "off") { s/^(\d.*send-quarantine-digests\.pl)/# ($ENV{_hn} sent no digests: without the # in front, they are sent)\n#$1/ }
-        if ($ENV{_rm} ne "off") { s/^#\S+ \S+ \S+ \S+ \S+(\t.*send-quarantine-reminders\.pl)/$ENV{_rm}$1/ }' "$import_home/.cron" >"$import_home/.cron.new"
-    if [ "$_dg" = off ]; then _w="it sent no digests, and none are sent"; else _w="digests are sent, as each account asks for them"; fi
-    if [ "$_rm" = off ]; then _w="$_w; nor reminders"; else _w="$_w; the reminder of what waits in the quarantine is sent when it was, $_rm"; fi
-    if crontab -u "$cron_account" "$import_home/.cron.new"; then
-        ok "mail from the maintenance jobs, as on $_h: $_w"
-        import_note "The maintenance jobs, as on $_h: $_w."
-        import_note ""
+    _dg=unknown _rm=unknown _hold=1
+    if [ -n "$_h" ]; then
+        _cr=$(awk -f ./frontend/import-cron.awk "$import_home/$_h/cron")
+        _dg=$(echo "$_cr" | sed -n 's/^digests=//p')
+        _rm=$(echo "$_cr" | sed -n 's/^reminders=//p')
     fi
-    rm -f "$import_home/.cron" "$import_home/.cron.new"
+    if import_same_database; then _hold=0; fi
+    [ "$_hold$_dg" != 0unknown ] || return 0
+    cron_lines "$cron_account" >"$import_home/.cron"
+    if [ "$_dg" = unknown ]; then import_held_words unknown; else import_held_words; fi >"$import_home/.held"
+    _dg=$_dg _rm=$_rm _hn=$_h _hold=$_hold _words=$import_home/.held perl -p -e '
+        if ($ENV{_dg} eq "off") { s/^(\d.*send-quarantine-digests\.pl)/# ($ENV{_hn} sent no digests: without the # in front, they are sent)\n#$1/ }
+        if ($ENV{_rm} ne "off" && ($ENV{_rm} ne "unknown" || $ENV{_hold})) {
+            s/^#(\S+ \S+ \S+ \S+ \S+)(\t.*send-quarantine-reminders\.pl)/($ENV{_rm} eq "unknown" ? $1 : $ENV{_rm}) . $2/e;
+        }
+        if ($ENV{_hold} && /^[^#].*send-quarantine-(?:digests|reminders)\.pl/) {
+            my $w = "";
+            if (!$told++) { open(my $f, "<", $ENV{_words}) or die; local $/; $w = <$f> }
+            $_ = $w . "#held: " . $_;
+        }' "$import_home/.cron" >"$import_home/.cron.new"
+    if [ "$_dg" = unknown ]; then _w="which of the two the old site sent, no export says"
+    else
+        if [ "$_dg" = off ]; then _w="it sent no digests, and none are sent"; else _w="digests are sent, as each account asks for them"; fi
+        if [ "$_rm" = off ]; then _w="$_w; nor reminders"; else _w="$_w; the reminder of what waits in the quarantine is sent when it was, $_rm"; fi
+        _w="as on $_h: $_w"
+    fi
+    if [ "$_hold" = 1 ] && [ "$_dg$_rm" != offoff ]; then
+        _w="$_w. Not yet: they wait until the new hosts take over (./install --import-db)"
+    fi
+    if crontab -u "$cron_account" "$import_home/.cron.new"; then
+        ok "digests and reminders of the quarantine, $_w"
+        import_note "Digests and reminders of the quarantine, $_w."
+        import_note ""
+    else
+        warn "the crontab of $cron_account could not be changed. Digests of the quarantine are sent"
+        warn "from here too: take send-quarantine-digests.pl out until the new hosts take over"
+    fi
+    rm -f "$import_home/.cron" "$import_home/.cron.new" "$import_home/.held"
+}
+# import_mail_held [unknown]: digests or reminders wait in this host's crontab;
+# with "unknown", and no export says which of them the old site sent
+import_mail_held() {
+    if [ -n "${1:-}" ]; then cron_lines "$cron_account" | grep -x -F -e "$import_held_unknown" >/dev/null
+    else cron_lines "$cron_account" | grep '^#held: ' >/dev/null; fi
+}
+# import_mail_on DIGESTS REMINDERS: those that wait are sent from now on ("yes"),
+# or stay in the crontab with a # in front
+import_mail_on() {
+    _mt=$(mktemp /tmp/maia-crontab.XXXXXX) || return 1
+    cron_lines "$cron_account" >"$_mt"
+    import_held_words unknown >"$_mt.words"
+    grep -v -x -F -f "$_mt.words" "$_mt" | _dg=$1 _rm=$2 perl -p -e '
+        s/^#held: (?=.*send-quarantine-digests)/$ENV{_dg} eq "yes" ? "" : "#"/e;
+        s/^#held: (?=.*send-quarantine-reminders)/$ENV{_rm} eq "yes" ? "" : "#"/e;' >"$_mt.new"
+    crontab -u "$cron_account" "$_mt.new"
+    _ms=$?
+    rm -f "$_mt" "$_mt.new" "$_mt.words"
+    return "$_ms"
 }
 # import_domains [CONF [known]]: the domains of the old mail servers that Maia
 # does not have, each with where its mail went; and that for one it has without.
@@ -884,6 +953,19 @@ import_words() {
         echo "The old database is not copied yet: ./install --import-db does it."
     fi
     if [ -f "$import_home/db-back" ]; then echo; cat "$import_home/db-back"; fi
+    if has_part cron && import_mail_held; then
+        echo
+        echo "Digests and reminders of the quarantine are not sent from here until this host"
+        echo "takes the old ones' place, or people would get them from both. ./install"
+        echo "--import-db asks about it, and turns them on. If the old hosts are stopped"
+        echo "for good already: crontab -u $cron_account -e, and take \"#held: \" off those lines."
+        echo
+    elif import_same_database; then
+        echo
+        echo "The old hosts work on the same database as this one. Stop Maia on them, and its"
+        echo "maintenance jobs above all: or people get each digest and reminder twice."
+        echo
+    fi
     echo "What was left out, and why, is in $import_report: look it over."
     echo "$import_home holds passwords. Delete it, and the files of"
     echo "maia-export, once this host does all that it should."
