@@ -268,6 +268,52 @@ rm -f "$t/bin/systemctl"
 
 case " $* " in *" real "*) ;; *) exit "$failures" ;; esac
 
+# maiad is restarted for new rules, and has to answer again: with stand-ins for
+# maiad and for what restarts it
+cat >"$t/maiad.pl" <<'STUB'
+use strict; use warnings; use IO::Socket::INET;
+my ($file, $port) = @ARGV;
+my $l = IO::Socket::INET->new(Listen => 5, LocalAddr => '127.0.0.1', LocalPort => $port || 0, Proto => 'tcp', ReuseAddr => 1) or die "$!\n";
+open(my $f, '>', "$file.new") or die "$!\n"; print $f $l->sockport, " $$\n"; close $f; rename("$file.new", $file);
+while (my $s = $l->accept) { print $s "220 a stand-in for maiad\r\n"; close $s }
+STUB
+cat >"$t/bin/fake-maiad" <<STUB
+#!/bin/sh
+case "\$1" in
+status) [ -f "$t/maiad.runs" ] ;;
+start) perl "$t/maiad.pl" "$t/maiad.runs" "\$(sed 's/ .*//' "$t/maiad.was" 2>/dev/null)" >/dev/null 2>&1 </dev/null &
+    n=0; until [ -s "$t/maiad.runs" ] || [ "\$n" -ge 20 ]; do sleep 1; n=\$((n + 1)); done
+    sed 's/^\([0-9]*\) .*/\\\$inet_socket_port = \1;/' "$t/maiad.runs" >"$t/maiad.conf" ;;
+stop) kill "\$(sed 's/.* //' "$t/maiad.runs")"; mv "$t/maiad.runs" "$t/maiad.was" ;;
+restart) sh "$t/bin/fake-maiad" stop; echo restart >>"$t/maiad.restarts"; [ -f "$t/maiad.breaks" ] && { : >"$t/maiad.runs"; exit 0; }; sh "$t/bin/fake-maiad" start ;;
+esac
+STUB
+restarted() {
+    (
+        . "./$os/scripts/installer-lib.sh"
+        . ./frontend/sa-channels.sh
+        cron_restart="sh $t/bin/fake-maiad status > /dev/null 2>&1 && sh $t/bin/fake-maiad restart > /dev/null"
+        maia_conf_dir() { echo "$t"; }
+        MAIAD_WAIT=3
+        sa_channels_restart
+        echo "status $? down $sa_maiad_down"
+    ) >"$t/restarted" 2>&1
+}
+printf '$inet_socket_port = [1, 2];\n$inet_socket_bind = "0.0.0.0"; # all\n' >"$t/maiad.conf"
+[ "$(. ./frontend/maiad-answers.sh; maiad_address "$t/maiad.conf"; printf '# $inet_socket_port = 5;\n$inet_socket_bind = '"'10.0.0.7'"';\n' >"$t/maiad.conf"; maiad_address "$t/maiad.conf")" = "127.0.0.1 1
+10.0.0.7 10024" ] && ok "maiad's address is taken from maiad.conf" || fail "maiad's address"
+restarted
+grep -q 'maiad does not run on this host now' "$t/restarted" && grep -q '^status 0 down 0$' "$t/restarted" && [ ! -e "$t/maiad.restarts" ] \
+    && ok "a maiad that does not run is not started for new rules" || { fail "with no maiad:"; cat "$t/restarted"; }
+sh "$t/bin/fake-maiad" start
+restarted
+grep -q 'maiad was restarted for the new rules, and answers' "$t/restarted" && grep -q '^status 0 down 0$' "$t/restarted" && [ "$(grep -c . "$t/maiad.restarts")" = 1 ] \
+    && ok "one that runs is restarted, and said to answer once it does" || { fail "with maiad:"; cat "$t/restarted"; }
+: >"$t/maiad.breaks"
+restarted
+grep -q 'does not answer at 127.0.0.1:[0-9]' "$t/restarted" && grep -q 'Start it: .*start.*maiad' "$t/restarted" && grep -q '^status 1 down 1$' "$t/restarted" \
+    && ! grep -q 'and answers' "$t/restarted" && ok "one that does not come back is said to be down, with the command that starts it" || { fail "a maiad that does not come back:"; cat "$t/restarted"; }
+
 # ------------------------------------------------- KAM's own, on this host
 (
     . "./$os/scripts/installer-lib.sh"
@@ -315,6 +361,9 @@ if have_kam; then
     if spamassassin --lint >"$t/lint" 2>&1 && [ ! -s "$t/lint" ]; then ok "spamassassin --lint has nothing to say"
     else fail "spamassassin --lint:"; head -n 10 "$t/lint"; fi
     maiad_runs && ok "maiad runs with them" || fail "maiad does not answer"
+    case " $* " in *" present "*) ;; *)
+        grep -q 'maiad was restarted for the new rules, and answers' "$t/add.log" && ok "and it was waited for" || fail "nothing says that maiad answers with them" ;;
+    esac
 fi
 if have_kam; then
     # a host whose root's crontab has no line for the rules, and with a KAM.cf
@@ -362,8 +411,10 @@ if have_kam; then
     crontab -u root "$t/before"
     maiad_runs && ok "maiad runs" || fail "maiad does not answer"
 fi
+if have_kam; then had_kam=1; else had_kam=0; fi
 sh ./install --sa-remove-channel=kam </dev/null >"$t/remove.log" 2>&1
 status=$?
+cp "$t/remove.log" "$t/removed.log"
 sed 's/^/  /' "$t/remove.log"
 [ "$status" = 0 ] || no_answer "$t/remove.log" || fail "./install --sa-remove-channel=kam stopped with status $status"
 [ ! -e "$rules/$kam.cf" ] && [ ! -e "$sa_dir/maia-channels" ] && [ ! -e /usr/local/sbin/maia-sa-update ] \
@@ -373,6 +424,8 @@ sed 's/^/  /' "$t/remove.log"
     || { fail "something of KAM's channel is left:"; ls -l "$sa_dir" "$rules" /usr/local/sbin; crontab -u root -l; }
 sh ./install --sa-remove-channel=kam </dev/null >"$t/remove.log" 2>&1 && fail "a channel that is not here was removed" \
     || ok "a channel that is not here cannot be removed, and it says so"
+[ "$had_kam" = 0 ] || grep -q 'maiad was restarted for the new rules, and answers' "$t/removed.log" \
+    && ok "maiad was restarted without them, and answers" || fail "nothing says that maiad answers without them"
 maiad_runs || fail "maiad does not answer afterwards"
 
 exit "$failures"
