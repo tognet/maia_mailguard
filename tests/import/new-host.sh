@@ -43,6 +43,8 @@ export_of() {
     rm -rf exports old-host-files
     mkdir exports
     sh tests/import/old-host.sh "$PWD/old-host-files" "$1" || { fail "the old host's files"; done_with; }
+    # (for "copy": it sent digests)
+    [ "$mode" != copy ] || printf '7 6 * * * maia /usr/local/maia/scripts/send-quarantine-digests.pl\n' >>old-host-files/etc/crontab
     mkdir old-host-stubs
     printf '#!/bin/sh\nmain=$(ls "$MAIA_EXPORT_ROOT"/usr/local/etc/postfix/main.cf "$MAIA_EXPORT_ROOT"/etc/postfix/main.cf 2>/dev/null | head -n 1)\ncase "$1 ${2:-}" in\n"-h config_directory") printf "%%s\\n" "${main#"$MAIA_EXPORT_ROOT"}" | sed "s,/main.cf$,," ;;\n"-h "*) sed -n "s/^$2 = //p" "$main" ;;\n"-n ") cat "$main" ;;\nesac\n' >old-host-stubs/postconf
     chmod 755 old-host-stubs/postconf
@@ -205,12 +207,19 @@ X
     got=$(sql "SELECT transport FROM maia_domains WHERE domain = '@example.org'")$(sql "SELECT transport FROM maia_domains WHERE domain = '@example.net'")
     if [ "$got" = "smtp:[10.0.0.9] smtp:[127.0.0.1]:2525 " ]; then ok "example.org's mail goes where the old mail server sent it, example.net's where this install says"; else fail "the transports: $got"; fi
     jobs=$(crontab -u "$account" -l 2>/dev/null)
-    if echo "$jobs" | grep '^[0-9].*process-quarantine.pl' >/dev/null && ! echo "$jobs" | grep '^[0-9].*send-quarantine' >/dev/null; then ok "no digests and reminders go out, as on the old host"; else fail "the maintenance jobs:"; echo "$jobs"; fi
+    if echo "$jobs" | grep '^[0-9].*process-quarantine.pl' >/dev/null && ! echo "$jobs" | grep '^[0-9].*send-quarantine' >/dev/null; then ok "no digests and reminders go out from here"; else fail "the maintenance jobs:"; echo "$jobs"; fi
+    if [ "$what" = copy ]; then
+        if echo "$jobs" | grep '^#held: 5 11,17 .*send-quarantine-digests' >/dev/null && said "Digests and reminders of the quarantine are not sent from here until this host takes the old ones' place"; then ok "the digests that the old host sent wait for the switch, and it says so"; else fail "the digests:"; echo "$jobs"; fi
+    elif echo "$jobs" | grep '^#held' >/dev/null; then fail "something waits that the old host did not send:"; echo "$jobs"; else ok "and none wait, as the old host sent none"; fi
     note "mail for an account of the old one"
     gtube "Maia import GTUBE"
     note "./install --check"
     sh ./install --check >check.said 2>&1 </dev/null; echo "status $?"; cut -c1-200 check.said | tail -n 70
+    if [ "$what" = dump ]; then
+        if tr '\n' ' ' <check.said | tr -s ' ' | grep "no digests of the quarantine are sent: their line is commented out" >/dev/null && ! grep "nothing runs" check.said >/dev/null && said "commented out, as the old hosts sent none" && ! said "send users the digest"; then ok "it says that digests are off, and does not miss them"; else fail "what is said of digests that are off:"; grep -i digest check.said install.said; fi
+    fi
     if [ "$what" = copy ]; then
+        if tr '\n' ' ' <check.said | tr -s ' ' | grep "digests and reminders of the quarantine wait until this host takes the old ones' place" >/dev/null && ! grep "nothing runs" check.said >/dev/null; then ok "it says that the digests wait, and does not miss them"; else fail "what --check says of the digests"; fi
         note "the new host, tested as any new one is"
         # (the IMAP server that the old web interface asked is not there: its
         # container is the database's)
@@ -228,7 +237,11 @@ again)
     if [ "$status" = 1 ] && said "MAIA_IMPORT_REPLACE=1" && [ "$(sql "SELECT COUNT(*) FROM maia_mail")" = "$before" ]; then ok "unattended, it does not replace what is there unasked"; else fail "without MAIA_IMPORT_REPLACE (status $status):"; cat install.said; fi
     MAIA_IMPORT_REPLACE=1; export MAIA_IMPORT_REPLACE
     run_install --import-db
+    if [ "$status" = 0 ] && said "go on waiting until the new hosts take over" && crontab -u "$account" -l | grep '^#held: ' >/dev/null; then ok "a rehearsal leaves the digests waiting"; else fail "a rehearsal (status $status):"; cat install.said; crontab -u "$account" -l; fi
+    MAIA_IMPORT_SWITCH=1; export MAIA_IMPORT_SWITCH
+    run_install --import-db
     cat install.said
+    if said "sent from here from now on: digests (" && crontab -u "$account" -l | grep '^5 11,17 .*send-quarantine-digests' >/dev/null && ! crontab -u "$account" -l | grep -i held >/dev/null; then ok "the switch turns the digests on"; else fail "the digests after the switch:"; crontab -u "$account" -l; fi
     if [ "$status" = 0 ] && said "copied: " && said "4 messages" && [ "$(sql "SELECT COUNT(*) FROM maia_mail")" = "4 " ]; then ok "all of the old one is there again, with what came since"; else fail "--import-db (status $status)"; fi
     for s in maiad apache2 cron mariadb postfix; do if systemctl -q is-active "$s"; then ok "$s runs again"; else fail "$s does not run"; fi; done
     got=$(sql "SELECT domain, transport FROM maia_domains WHERE domain IN ('@only-new.example', '@example.org', '@example.net') ORDER BY domain")
@@ -276,6 +289,7 @@ X
     got=$(sql "SELECT domain, transport FROM maia_domains WHERE domain IN ('@example.net', '@example.com', '@example.org') ORDER BY domain")
     if [ "$got" = "@example.com|smtp:[10.0.0.20]:2525 @example.net|smtp:[127.0.0.1]:2525 @example.org|: " ]; then ok "the old mail server's domains, with where their mail goes"; else fail "the domains: $got"; fi
     for s in maiad apache2 cron postfix; do if systemctl -q is-active "$s"; then ok "$s runs"; else fail "$s does not run"; fi; done
+    if said "The old hosts work on the same database as this one. Stop Maia on them" && crontab -u "$account" -l | grep '^5 11,17 .*send-quarantine-digests' >/dev/null; then ok "digests go out from here, and it says to stop the old hosts' jobs"; else fail "the digests:"; crontab -u "$account" -l; fi
     if [ "$(sql "SELECT COUNT(*) FROM bayes_vars")" = "1 " ]; then ok "SpamAssassin's data are the old ones"; else fail "SpamAssassin's data: $(sql "SELECT username, token_count FROM bayes_vars")"; fi
     note "mail for an account of the old one"
     # (example.org has no transport in this one's old Postfix)
