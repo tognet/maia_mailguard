@@ -62,7 +62,7 @@ installer_options() {
     echo "-n is ./install's, which says which installer a system gets: this is $0" >&2
     exit 2
     ;;
-  show-roles | check | cron) options_do; exit $? ;;
+  show-roles | check | cron | import-save | import-db) options_do; exit $? ;;
   sa-channels)
     # (on a host that has no Maia yet: an install, with them)
     options_do

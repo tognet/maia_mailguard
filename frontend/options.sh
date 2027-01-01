@@ -21,13 +21,14 @@
 #   --sa-add-channel=NAME   MAIA_SA_CHANNELS=NAME (more than one: with a
 #                   space between), on a host that has no Maia yet
 #   --import FROM...  MAIA_INSTALL_IMPORT=FROM, a line each: whole paths, and
-#                   ssh://USER@HOST for an old host. A path that is not a
-#                   whole one is looked for from MAIA_INSTALL_FROM, the folder
-#                   ./install was called from
+#                   ssh://USER@HOST for an old host (/JAIL behind it for a
+#                   jail). A path that is not a whole one is looked for from
+#                   MAIA_INSTALL_FROM, the folder ./install was called from
 #
 # An option that is something to do instead of installing is in opt_do:
-# help, which (-n), show-roles, check, cron, import-db or sa-channels; else
-# opt_do is install.
+# help, which (-n), show-roles, check, cron, import-save, import-db or
+# sa-channels; else opt_do is install. --import-save FOLDER FROM... has the
+# folder in opt_save, and the old hosts in opt_save_from, a line each.
 # (sa-channels, on a host that has no Maia: options_do makes it install, with
 # the channels as a setting.)
 
@@ -69,6 +70,8 @@ answered with yes.
                   FROM is a login on an old host, you@old-host, or a folder
                   with the files that maia-export wrote on the old hosts, or
                   such a file (below)
+  --import-save FOLDER FROM...  only fetch from the old hosts what they are set
+                  up with, into FOLDER, for --import later (below)
   --import-db     copy the old Maia Mailguard's database into this one's,
                   now or once more (below)
   --rescue        rescue mode, for a host whose Maia Mailguard is past
@@ -126,9 +129,19 @@ the files that it writes into one folder on the new host, and name that:
 
     ./install --import /root/exports
 
+A FreeBSD jail that has no ssh server is named behind its host, with the name
+or number that jls has for it: you@host/JAIL.
+
 The installer asks its questions as on any new host, with the old hosts'
 answers filled in. Every new host of a site takes what is for its parts. See
 docs/import.txt.
+
+--import-save FOLDER FROM... fetches the same files, and does nothing with
+them: to look at them first, to fetch from several hosts or jails one after
+another, or for several new hosts. More can be added to it at any time.
+
+    ./install --import-save /root/exports you@host/mail you@host/web
+    ./install --import /root/exports
 
 --import-db copies what the old Maia Mailguard's database holds into the one
 that this host uses. An install with --import does it too; what comes in on
@@ -168,20 +181,26 @@ HELP
 # options_read ARGS: 0 when every option could be used; 2, having said
 # which could not, otherwise
 options_read() {
-    opt_do=install opt_channels_add= opt_channels_remove=
+    opt_do=install opt_channels_add= opt_channels_remove= opt_save= opt_save_from=
     _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0 _importdb=0
     # (./install has read them already, and the installer reads them again)
     case " $* " in *" --import "* | *" --import="*) MAIA_INSTALL_IMPORT= ;; esac
     for _o in "$@"; do
         # (what follows --import, up to the next option)
+        # (1: --import, 3: --import-save, which has its folder first; and 2 and
+        # 5 once they have one old host)
         case "$_imports:$_o" in
-        [12]:-*) ;;
+        [1-5]:-*) ;;
         [12]:*) options_import "$_o" || return 2; _imports=2; continue ;;
+        3:*) options_save_to "$_o" || return 2; _imports=4; continue ;;
+        [45]:*) options_save "$_o" || return 2; _imports=5; continue ;;
         esac
-        if [ "$_imports" = 1 ]; then break; fi
+        case "$_imports" in [134]) break ;; esac
         _imports=0
         case "$_o" in
         --import) _imports=1 ;;
+        --import-save) _imports=3 ;;
+        --import-save=*) options_save_to "${_o#--import-save=}" || return 2; _imports=4 ;;
         --import-db) _importdb=1 ;;
         --import=*) options_import "${_o#--import=}" || return 2 ;;
         -h | --help) _help=1 ;;
@@ -270,6 +289,17 @@ options_read() {
             ;;
         esac
     done
+    case "$_imports" in
+    [34])
+        options_save_usage
+        return 2
+        ;;
+    esac
+    if [ -n "$opt_save" ] && [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
+        echo "--import-save only fetches: run ./install --import $opt_save after it" >&2
+        options_usage
+        return 2
+    fi
     if [ "$_imports" = 1 ]; then
         echo "--import takes the old hosts, as you@old-host, or the files that maia-export" >&2
         echo "wrote there, or the folder with them" >&2
@@ -287,6 +317,7 @@ options_read() {
     elif [ "$_roles" = 1 ]; then opt_do=show-roles
     elif [ "$_check" = 1 ]; then opt_do=check
     elif [ "$_cron" = 1 ]; then opt_do=cron
+    elif [ -n "$opt_save" ]; then opt_do=import-save
     elif [ "$_importdb" = 1 ]; then opt_do=import-db
     elif [ -n "$opt_channels_add$opt_channels_remove" ]; then opt_do=sa-channels
     fi
@@ -316,8 +347,48 @@ options_import() {
     export MAIA_INSTALL_IMPORT
 }
 
-# options_do: for show-roles, check, cron, import-db and sa-channels, which need no installer:
-# done, and its status is theirs. (help and which are the caller's to do.)
+# options_save_usage: what --import-save takes
+options_save_usage() {
+    echo "--import-save takes a folder first, and then the old hosts, as you@old-host, or" >&2
+    echo "you@old-host/JAIL for a FreeBSD jail:" >&2
+    echo "  ./install --import-save /root/exports you@web1 you@mx1" >&2
+    options_usage
+}
+# options_save_to FOLDER: where --import-save puts what it fetches
+options_save_to() {
+    case "$1" in
+    "" | ssh://* | -*) options_save_usage; return 2 ;;
+    /*) opt_save=$1 ;;
+    *) opt_save=${MAIA_INSTALL_FROM:-$PWD}/$1 ;;
+    esac
+    if [ -d "$opt_save" ]; then return 0; fi
+    # (a login, and no folder before it)
+    case "$1" in *@*) options_save_usage; return 2 ;; esac
+    if [ -e "$opt_save" ]; then
+        echo "--import-save takes a folder first: $opt_save is none" >&2
+        options_usage
+        return 2
+    fi
+}
+# options_save LOGIN: one more old host to fetch from
+options_save() {
+    case "$1" in
+    ssh://?*) _ip=$1 ;;
+    /* | @*) _ip= ;;
+    *@?*) _ip=ssh://$1 ;;
+    *) _ip= ;;
+    esac
+    if [ -z "$_ip" ]; then
+        echo "'$1' is no login on an old host" >&2
+        options_save_usage
+        return 2
+    fi
+    opt_save_from="$opt_save_from${opt_save_from:+
+}$_ip"
+}
+
+# options_do: for show-roles, check, cron, import-save, import-db and
+# sa-channels, which need no installer: done, and its status is theirs. (help and which are the caller's to do.)
 # sa-channels on a host that has no Maia, or with --rescue, is an install
 # with the channels: opt_do is install then, and the caller goes on.
 options_do() {
@@ -340,6 +411,7 @@ options_do() {
         fi
         ;;
     cron) sh ./upgrade/maia-upgrade.sh --cron ;;
+    import-save) sh ./frontend/import-save.sh "$opt_save" "$opt_save_from" ;;
     import-db) sh ./frontend/import-db-run.sh ;;
     sa-channels)
         if [ "${MAIA_INSTALL_RESCUE:-0}" != 1 ] && sh ./upgrade/maia-upgrade.sh --installed; then

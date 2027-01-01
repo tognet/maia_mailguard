@@ -198,15 +198,18 @@ import_sources() {
 # import_open SOURCES: the exports in these, a line each: a file of maia-export's,
 # a folder with such files, or ssh://USER@HOST, an old host that it is run on
 # (frontend/import-ssh.sh). They are unpacked into a folder of their own.
-# import_hosts are the hosts then. Status 1 with $problem.
+# import_hosts are the hosts then. Where one over ssh does not work, somebody who
+# is there is asked again for that one alone. Status 1 with $problem.
 import_open() {
     import_hosts= import_twice=
     import_in=$(mktemp -d "${TMPDIR:-/tmp}/maia-import.XXXXXX") || { problem="No temporary folder could be made."; return 1; }
     printf '%s\n' "$1" >"$import_in/.paths"
+    _more=0
+    [ "$(grep -c . "$import_in/.paths")" -le 1 ] || _more=1
     while IFS= read -r _path <&3; do
         [ -n "$_path" ] || continue
         case "$_path" in ssh://*)
-            import_ssh_fetch "$_path" || return 1
+            import_ssh_each import_ssh_fetch "$_path" "$_more" || [ "$?" = 2 ] || return 1
             continue
             ;;
         esac
@@ -232,7 +235,8 @@ import_open() {
             import_take "$import_in/.unpack/it" "$_h" "$_f" || return 1
         done
         # (and how their hosts were reached)
-        [ ! -s "$_path/ssh-logins" ] || cp "$_path/ssh-logins" "$import_in/ssh-logins"
+        if [ "$_path" = "$import_home" ]; then import_ssh_known "$_path/ssh-logins" open
+        else import_ssh_known "$_path/ssh-logins"; fi
         if [ "$_some" = 0 ]; then
             problem="There is no file of maia-export's in $_path (maia-export-HOST-DATE.tar.gz). Run maia-export on each of the old hosts, and put what it writes there."
             return 1
