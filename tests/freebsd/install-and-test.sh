@@ -438,6 +438,12 @@ fi
 # A domain, and a policy that filters: upstream's default policy lets
 # everything through.
 note "a domain that is filtered"
+if [ "$delivery" != none ]; then
+    # (the install's own, medium without an answer)
+    grep -q "^ok: stopped in mail for $domain: viruses, and spam from a score of 7" /tmp/install.log && grep -q "^Stopped in mail for $domain, and kept in the quarantine:" /tmp/install.log \
+        && ok "the install has viruses and spam stopped in $domain's mail, and says so" \
+        || { fail "how $domain's mail is filtered is not said:"; grep -i -e 'stopped in' -e 'is filtered' /tmp/install.log; }
+fi
 if /usr/local/share/maia-mailguard/scripts/maiadbtool.pl --add-domain "$fqdn" >/tmp/add-domain.log 2>&1; then
     ok "maiadbtool.pl added the domain $fqdn"
 else

@@ -42,11 +42,11 @@ shown() { grep -q -F -e "$1" err; }
 
 # 1. A new Maia Mailguard, everything on this host: the defaults, a password
 #    typed twice, the host's name
-answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
 [ "$status" = 0 ] && has 'PARTS=database mx scan web cron' && has DB_INSTALL && has 'DBSERVER=localhost' \
     && has 'HOST=mx' && has 'FQDN=mx.example.com' && has 'DOMAIN=example.com' && has 'WEBSRV=mx.example.com' \
     && has 'DBNAME=maia' && has 'DBUSER=maia' && has 'MAIAPASS=s3cret' && has 'DBTYPE=mysql' \
-    && has 'MAILDOMAIN=example.com' && has 'DELIVERY=local' \
+    && has 'MAILDOMAIN=example.com' && has 'DELIVERY=local' && has 'FILTER_LEVEL=medium' && shown "Stopped in it: viruses, and spam" \
     && ok "everything on this host: installer.tmpl has all five parts, DB_INSTALL, and the answers" \
     || { fail "everything on this host: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
 case "$(ls -l installer.tmpl 2>/dev/null)" in
@@ -59,20 +59,20 @@ shown "Install Maia Mailguard on this host now?" && shown "the maintenance jobs"
 
 # 1b. The database server's own database and account are not Maia's: asked
 #     again, where the installer makes them
-answers '\n\nmysql\nmaia_mail\nroot\nmaia_app\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+answers '\n\nmysql\nmaia_mail\nroot\nmaia_app\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
 [ "$status" = 0 ] && has 'DBNAME=maia_mail' && has 'DBUSER=maia_app' && shown "is the database server's own" \
     && ok "the server's own names, mysql and root, are asked for again" \
     || { fail "a database named mysql, or the account root (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
 
 # 2. "no" at the summary: nothing is written
-answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nno\n'
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nno\n'
 [ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "nothing was installed, and nothing changed" \
     && ok "no at the summary: the installer is left, and installer.tmpl is not written" \
     || fail "no at the summary did not leave with nothing written (status $status)"
 
 # 3. Enter alone is not a yes there, nor is anything else: it asks again,
 #    and the end of the answers leaves
-answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nmaybe\n'
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\n\nmaybe\n'
 [ "$status" != 0 ] && [ ! -e installer.tmpl ] \
     && [ "$(grep -o 'yes or no:' err | wc -l)" -ge 3 ] \
     && ok "Enter, or another word, at the summary is not a yes: it asks again, and nothing is written" \
@@ -107,6 +107,7 @@ answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
 [ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_KEPT=yes' && ! has 'DB_LOAD_TABLES=yes' \
     && has 'DBPORT=3307' && has 'DBNAME=maia2' && has 'DBUSER=mu' && grep -q -x -F "MAIAPASS=o'k\\1" installer.tmpl && has 'DELIVERY=local' \
     && shown "database is still on this host, as rescue mode left" && shown "Database: the one on this host, kept as it is" && ! shown "with the database elsewhere" \
+    && ! grep -q FILTER_LEVEL installer.tmpl && ! shown "How mail is filtered" \
     && ok "the database that rescue mode kept is used, with the login it has, and nothing is asked of it" \
     || { fail "the database that rescue mode kept (status $status):"; grep -v MAIAPASS installer.tmpl 2>&1; tail -n 5 err; }
 # (what that database has for the mail domain is offered first. It is asked
@@ -151,7 +152,7 @@ printf 'DB_KEPT=yes\nDBSERVER=localhost\nDBTYPE=mysql\nDBPORT=3307\nDBNAME=maia2
   [ "$status" = 0 ] && has 'DB_KEPT=yes' && has 'DBNAME=maia2' ) \
     && ok "an install that stopped after that finds it in installer.tmpl" || fail "installer.tmpl's DB_KEPT is not taken up again"
 kept empty "o'k\\1"
-answers '\n\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+answers '\n\nmx.example.com\n\n\n\n\nyes\n' "$with_kept"
 [ "$status" = 0 ] && has 'DB_KEPT=yes' && has 'DB_LOAD_TABLES=yes' && ! has DB_INSTALL && shown "Rescue mode left an empty database" \
     && ok "one that it left empty gets Maia's tables" || { fail "an empty database of rescue mode's (status $status):"; tail -n 5 err; }
 kept kept another
@@ -162,7 +163,7 @@ if ! command -v perl >/dev/null 2>&1; then
     [ "$status" = 0 ] && has 'DB_KEPT=yes' && ! grep -q 'perl' err \
         && ok "without Perl, its login is not tried: the install finds out" || { fail "a kept database without Perl (status $status):"; tail -n 5 err; }
 else
-answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n' "$with_kept"
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n' "$with_kept"
 [ "$status" = 0 ] && has DB_INSTALL && has 'DBNAME=maia' && ! has 'DB_KEPT=yes' \
     && ok "one whose login does not work any more is not used: the questions are asked" || { fail "a kept database whose login fails (status $status):"; tail -n 5 err; }
 fi
@@ -184,11 +185,11 @@ _path=$PATH
 PATH=$work/pkgs:$PATH
 packages 3.11.7p0v0 3.11.8v0 3.5.29
 if [ "$os" = openbsd ]; then _on='2\n'; else _on=; fi
-answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\n${_on}example.org\\n2\\nmail.example.org:2525\\nyes\\n"
+answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\n${_on}example.org\\n2\\nmail.example.org:2525\\n4\\nyes\\n"
 [ "$status" = 0 ] && has 'PARTS=mx scan web cron' && ! has DB_INSTALL && has 'DB_LOAD_TABLES=yes' \
     && has 'DBSERVER=db.example.com' && has 'DBTYPE=pgsql' && has 'DBPORT=5433' && has 'DBNAME=maiadb' \
     && has 'DBUSER=maiauser' && has 'WEBSRV=www.example.com' && has 'MAILDOMAIN=example.org' \
-    && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.org:2525' \
+    && has 'DELIVERY=server' && has 'NEXTHOP=mail.example.org:2525' && has 'FILTER_LEVEL=high' \
     && ok "everything but the database: no DB_INSTALL, its tables loaded if empty, the server as answered" \
     || { fail "everything but the database: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
 if [ "$os" = openbsd ]; then
@@ -196,7 +197,7 @@ if [ "$os" = openbsd ]; then
     [ "$status" != 0 ] && [ ! -e installer.tmpl ] && shown "PostgreSQL does not work for a mail server on OpenBSD" \
         && ok "a mail server with PostgreSQL on OpenBSD: it is said, and Enter leaves" || { fail "a mail server with PostgreSQL on OpenBSD (status $status):"; tail -n 8 err; }
     packages 3.11.7p0v0 3.11.8p0v0 3.5.29
-    answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\nexample.org\\n2\\nmail.example.org:2525\\nyes\\n"
+    answers "1\\n2\\ndb.example.com\\n2\\n5433\\nmaiadb\\nmaiauser\\npw1\\nmx.example.com\\nwww.example.com\\nexample.org\\n2\\nmail.example.org:2525\\n4\\nyes\\n"
     [ "$status" = 0 ] && has 'DBTYPE=pgsql' && has 'MAILDOMAIN=example.org' && ! shown "PostgreSQL does not work" \
         && ok "with a Postfix package that is mended, nothing is said of it" || { fail "PostgreSQL on OpenBSD with a mended package (status $status):"; tail -n 8 err; }
 else
@@ -268,14 +269,14 @@ answers '1\n3\ny\ndb.example.com\n\n\n\n\npw1\nmx.example.com\nwww.example.com\n
 [ "$status" = 0 ] && has 'PARTS=mx scan cron' \
     && ok "a new mail server and scanner, answered yes: PARTS=mx scan cron" \
     || { fail "a new mail server with the jobs: installer.tmpl is not as answered (status $status):"; cat installer.tmpl 2>&1; tail -n 5 err; }
-answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
 [ "$status" = 0 ] && ! grep -q '^The maintenance jobs$' err && has 'PARTS=database mx scan web cron' \
     && ok "with everything on this host, the maintenance jobs are its own, unasked" \
     || fail "with everything on this host, the maintenance jobs are asked about, or not its own"
 
 # 7. Answers that cannot be used are asked again: two passwords that
 #    differ, a host's name with a space, one without a domain
-answers '\n\n\n\npw1\npw2\npw3\npw3\nbad name\nmx\nmx.example.com\n\n\n\nyes\n'
+answers '\n\n\n\npw1\npw2\npw3\npw3\nbad name\nmx\nmx.example.com\n\n\n\n\nyes\n'
 [ "$status" = 0 ] && has 'MAIAPASS=pw3' && has 'FQDN=mx.example.com' \
     && shown "The two passwords differ" && shown "is not a host's name or address" && shown "has no domain" \
     && ok "passwords that differ and names that cannot be used are said, and asked again" \
@@ -305,6 +306,8 @@ check 'PARTS=database mx scan web\n' && fail "PARTS with database and no DB_INST
     || ok "PARTS with database and no DB_INSTALL is refused"
 check 'PARTS=database mx scan\nDB_INSTALL\n' && fail "the database on a host without the web interface is taken" \
     || ok "the database on a host without every part is refused"
+check 'FILTER_LEVEL=low\n' && ! check 'FILTER_LEVEL=strict\n' && grep -q 'it can be off, low, medium or high' out && ok "FILTER_LEVEL is one of the four levels" \
+    || fail "FILTER_LEVEL: $(cat out)"
 check 'PARTS=mx scan web\nDB_INSTALL\n' && fail "DB_INSTALL with no database in PARTS is taken" \
     || ok "DB_INSTALL with no database in PARTS is refused"
 
@@ -516,7 +519,7 @@ ASK
         # the questions themselves, with these boxes: a new Maia Mailguard,
         # everything on this host, as in 1.
         ( cd "$work" && rm -f installer.tmpl && "$python" "$tree/tests/on-terminal.py" \
-            'keys:\r|\r|\r|\r|\r|\r|s3cret|\r|s3cret|\r|\x15|mx.example.com|\r|\r|\r|\r|\t|\r' \
+            'keys:\r|\r|\r|\r|\r|\r|s3cret|\r|s3cret|\r|\x15|mx.example.com|\r|\r|\r|\r|\r|\t|\r' \
             "MAIA_INSTALL_MENUS=cui MAIA_INSTALL_UNATTENDED=0 sh ./$os/scripts/get-info.sh" >out 2>&1 )
         ( cd "$work" && has 'PARTS=database mx scan web cron' && has DB_INSTALL && has 'FQDN=mx.example.com' \
             && has 'MAIAPASS=s3cret' && has 'MAILDOMAIN=example.com' && ! grep -q s3cret out ) \
@@ -1490,7 +1493,7 @@ if [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
 elif ( . ./frontend/sa-pin.sh; sa_source_here ); then
     echo "skip - the question about SpamAssassin: this host has a release from the installer already"
     # (it stays one, unasked)
-    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nyes\n'
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
     [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && ! shown "Install the patched SpamAssassin" \
         && shown "SpamAssassin: Maia's" && shown ", as now" \
         && ok "a host that has a release from the installer: not asked, and it stays one (SPAMASSASSIN=source)" \
@@ -1499,13 +1502,13 @@ elif ( . ./frontend/sa-pin.sh; sa_package_ahead "$(sa_package_version)" ); then
     fail "the system's package of SpamAssassin here is newer than the pin's release: the pin is to be moved on"
 else
     # (yes as it comes)
-    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nyes\n'
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\n\nyes\n'
     [ "$status" = 0 ] && has 'SPAMASSASSIN=source' && shown "Install the patched SpamAssassin $pinned-$_tag?" \
         && shown "SpamAssassin: $pinned-$_tag, patched ($fixes fixes); it replaces the" && shown "no longer cover SpamAssassin" \
         && shown "Maia recommends it" \
         && ok "the question is asked, and Enter is yes (SPAMASSASSIN=source)" \
         || { fail "the question about SpamAssassin, answered with Enter (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
-    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\nn\nyes\n'
+    answers '\n\n\n\ns3cret\ns3cret\nmx.example.com\n\n\n\n\nn\nyes\n'
     [ "$status" = 0 ] && has 'SPAMASSASSIN=package' && shown "SpamAssassin: the system's package" \
         && ok "answered with no: SPAMASSASSIN=package" \
         || { fail "the question about SpamAssassin, answered with no (status $status):"; cat installer.tmpl 2>&1; tail -n 8 err; }
