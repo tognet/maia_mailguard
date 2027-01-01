@@ -537,6 +537,15 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
     fi
     # PostgreSQL has no max_allowed_packet: a row takes a message whole
     if [ "$db_mode" != pgsql ]; then
+        # (Ubuntu 26.04's MariaDB has another folder than the others': the
+        # installer made a second, empty database in the one it expected)
+        db_dir=$(echo 'SELECT @@datadir;' | sql | tr -d '[:space:]'); db_dir=${db_dir%/}
+        db_dirs=$(ls -d /var/lib/mysql/mysql /var/lib/mariadb/mysql 2>/dev/null | tr '\n' ' ')
+        if [ "$db_dirs" = "$db_dir/mysql " ] && [ "$(sh linux/scripts/mariadb-datadir.sh)" = "$db_dir" ]; then
+            ok "the database server's data is in $db_dir, and nowhere else, and mariadb-datadir.sh says so"
+        else
+            fail "the server has its data in $db_dir, mariadb-datadir.sh says $(sh linux/scripts/mariadb-datadir.sh), and these are there: $db_dirs"
+        fi
         packet=$(echo 'SELECT @@max_allowed_packet;' | sql | tr -d '[:space:]')
         if [ "${packet:-0}" -ge 26215424 ] 2>/dev/null; then
             ok "the database server takes rows of up to $packet bytes (max_allowed_packet)"

@@ -4,9 +4,9 @@ name: rescue
 # docs/upgrade.txt), on a host where Maia is installed, with
 # the database server usable and with one root cannot log in to, which has
 # to be cleared; each system makes the new server's empty data folder in its
-# own way. tests/rescue-and-test.sh on Debian 12, Rocky Linux 9, Arch,
+# own way. tests/rescue-and-test.sh on Debian 12, Ubuntu 26.04, Rocky Linux 9, Arch,
 # OpenBSD 8.0 and NetBSD 11.1 (there from a MariaDB server of another release
-# than its client), and from MySQL's server on Ubuntu 24.04
+# than its client), and from MySQL's server on Ubuntu 26.04
 # (--from-mysql: the installer stops before apt-get would remove it); on
 # FreeBSD 15 from a MariaDB server, which the installer stops for too:
 # tests/freebsd/rescue-and-test.sh. SpamAssassin is Maia's patched one in all
@@ -25,6 +25,7 @@ on:
     paths:
       - 'upgrade/rescue*.sh'
       - 'netbsd/scripts/packages-lib.sh'
+      - 'linux/scripts/mariadb-datadir.sh'
       - 'frontend/sa-*.sh'
       - '*/scripts/installer-lib.sh'
       - 'tests/rescue-and-test.sh'
@@ -59,8 +60,10 @@ jobs:
             image: rockylinux/rockylinux:9
           - installer: arch
             image: archlinux:latest
-          - installer: ubuntu-24
-            image: ubuntu:24.04
+          - installer: ubuntu-26
+            image: ubuntu:26.04
+          - installer: ubuntu-26
+            image: ubuntu:26.04
             from: MySQL
           - installer: debian-13
             image: debian:13
