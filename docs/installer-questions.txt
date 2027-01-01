@@ -238,10 +238,12 @@ installer in installers/ run by itself, which keeps no install.log.
 The options
 -----------
 
-./install --help lists them. The installers in installers/ take the same
-ones, but for -n.
+./install --help shows what it can do, on one page, and ./install --help TOPIC
+the details: options, check, rescue, import, cron, rules, or all. --help --rescue
+is the same as --help rescue. The installers in installers/ take the same
+options, but for -n.
 
-  -h, --help      the help
+  -h, --help [TOPIC]  the help
   -n              only says which installer in installers/ this system
                   gets
   --text          asks as plain text, without menus (MAIA_INSTALL_PLAIN=1)
