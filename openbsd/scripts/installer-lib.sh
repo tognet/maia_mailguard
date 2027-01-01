@@ -1534,6 +1534,11 @@ cron_summary() {
   echo
   echo "./install --check looks over all of this install, now or at any time, and"
   echo "changes nothing (docs/check.txt)."
+  if has_part mx; then
+    echo "It can send three test messages through this host too, and say what becomes"
+    echo "of them:"
+    echo "  ./install --check --mail=you@$(mail_domain)"
+  fi
 }
 
 # maia_routing_summary: where filtered mail goes, for the end of the install

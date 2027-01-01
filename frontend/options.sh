@@ -32,157 +32,71 @@
 # (sa-channels, on a host that has no Maia: options_do makes it install, with
 # the channels as a setting.)
 
-# options_usage: the one line for an option that cannot be used
+# options_usage [TOPIC]: the one line for an option that cannot be used
 options_usage() {
-    echo "usage: ./install [options]     ./install --help lists them" >&2
+    if [ -n "${1:-}" ]; then echo "More about it: ./install --help $1" >&2
+    else echo "usage: ./install [options]     ./install --help lists them" >&2; fi
 }
 
-# options_help: what ./install --help shows
+# options_help: the part of frontend/help.txt that is asked for, opt_topic
 options_help() {
-    cat <<'HELP'
-usage: ./install [options]
+    if [ "${opt_topic:-}" = all ]; then
+        awk '/^= / { if (on) printf "\n%s\n\n", "-----"; on = 1; next } on' frontend/help.txt
+    else awk -v topic="= ${opt_topic:-main}" '/^= / { on = ($0 == topic); next } on' frontend/help.txt; fi
+}
+options_topics() { sed -n 's/^= //p' frontend/help.txt | grep -v -x main; echo all; }
 
-Installs Maia Mailguard on this host, or upgrades the one that is here.
-It asks its questions first, and changes nothing before its summary is
-answered with yes.
-
-  -h, --help      this help
-  -n              only say which installer in installers/ this system
-                  gets
-  --text          ask as plain text, without menus
-  --menus=NAME    draw the menus with NAME: whiptail, dialog, bsddialog,
-                  or cui (the Perl module Curses::UI)
-  --no-color      no colour in what the installer shows
-  --verbose       show all that the long steps say, as it comes, in place
-                  of their line of progress (it is in install.log either
-                  way)
-  --unattended    ask nothing: the answers are in installer.tmpl
-                  (docs/linux-unattended-install.txt, and
-                  docs/freebsd-unattended-install.txt)
-  --show-roles    show the roles found on this host, and change nothing:
-                  mail server, scanner, web interface, database,
-                  maintenance jobs
-  --check         look over the Maia Mailguard on this host, say what
-                  is wrong and what helps, and change nothing (below)
-  --cron          set Maia's maintenance jobs up on this host, and do
-                  no more (below)
-  --import FROM...  a new host that takes over an earlier Maia Mailguard:
-                  FROM is a login on an old host, you@old-host, or a folder
-                  with the files that maia-export wrote on the old hosts, or
-                  such a file (below)
-  --import-save FOLDER FROM...  only fetch from the old hosts what they are set
-                  up with, into FOLDER, for --import later (below)
-  --import-db     copy the old Maia Mailguard's database into this one's,
-                  now or once more (below)
-  --rescue        rescue mode, for a host whose Maia Mailguard is past
-                  upgrading: files and config are moved aside, and Maia
-                  is installed as if new (below)
-  --sa-add-channel=NAME     more rules for SpamAssassin, KAM's for one:
-  --sa-remove-channel=NAME  kam (below)
-
---check looks at Maia's files, configuration, database, jobs and daemons on
-this host, at SpamAssassin, the virus scanner, the web interface and what
-they need. The report has a line for each: ok, a warning, or a problem,
-with what helps. Its exit status is 0 when all is well, 1 with a warning, 2
-with a problem, and 3 when nothing could be checked.
-
-  --parts=scan,web,cron,mx  what this host is to do, where that is not what
-                  was found: a maiad that is off counts as not in use
-  --url=ADDRESS   the web interface's address, where that is not
-                  http://localhost/maia/
-
-  --mail=ADDRESS  send three messages to an address that this host filters
-                  mail for, and say what became of each: a clean one, and the
-                  samples that spam filters and virus scanners are tried
-                  with, GTUBE and EICAR. Both are harmless, and stay in the
-                  address's quarantine
-
-See docs/check.txt.
-
---cron puts Maia's maintenance jobs in the crontab of Maia's account, and
-sa-update in root's. It shows the jobs first, and asks. ONE host of a
-Maia Mailguard runs them, as a rule the one with the web interface: on
-two hosts, every user gets each quarantine digest and reminder twice.
-See docs/cronjob.txt.
-
---sa-add-channel=NAME adds more rules to SpamAssassin, from a channel that
-others publish, and updates them each night:
-
-  kam             the KAM rules (kam.sa-channels.mcgrail.com)
-  /path/FILE      any other publisher's channel file, by its full path
-
-On a host that has Maia it does that and stops. On a new one, Maia is
-installed with the rules. --sa-remove-channel=NAME takes them out again.
-See docs/sa-channels.txt.
-
---import FROM... is for a new host that replaces an old one, or several. Name
-each old host, with an account that you log in with over ssh:
-
-    ./install --import you@web1 you@mx1
-
-On each of them, maia-export says what the host's part of Maia is, asks
-whether that is right, and packs what it is set up with. It changes nothing
-there, and leaves nothing. It has to be root for that: where you do not log
-in as root, it uses sudo, doas or su. Where the new host cannot log in there,
-run maia-export, which is beside ./install, on each old host yourself, put
-the files that it writes into one folder on the new host, and name that:
-
-    ./install --import /root/exports
-
-A FreeBSD jail that has no ssh server is named behind its host, with the name
-or number that jls has for it: you@host/JAIL.
-
-The installer asks its questions as on any new host, with the old hosts'
-answers filled in. Every new host of a site takes what is for its parts. See
-docs/import.txt.
-
---import-save FOLDER FROM... fetches the same files, and does nothing with
-them: to look at them first, to fetch from several hosts or jails one after
-another, or for several new hosts. More can be added to it at any time.
-
-    ./install --import-save /root/exports you@host/mail you@host/web
-    ./install --import /root/exports
-
---import-db copies what the old Maia Mailguard's database holds into the one
-that this host uses. An install with --import does it too; what comes in on
-the old hosts after that is only in the old one. So when you switch, stop
-them, and run this once more. It shows what both hold, and asks. The old
-database is only read from; what the new one has is replaced.
-
---rescue, rescue mode, is for a host whose Maia Mailguard, or the mail
-setup around it, is past upgrading:
-
-  - it shows what it found, then a list to tick: Maia's folders, the
-    database server, Maia's database, Postfix, Dovecot, ClamAV,
-    SpamAssassin, the installer's cron jobs, and the web server. What is
-    here comes ticked, but for the web server, and for the databases as
-    long as they work
-  - nothing changes until the word "rescue" is typed
-  - the folders and settings that are ticked move to
-    /var/backups/maia-rescue-DATE, and are not deleted; their packages
-    are removed, and installed as on a new host, with their own settings
-    (downloaded first: if they cannot be, nothing changes)
-  - Maia's database, with its users, their settings and the quarantine,
-    is kept, and the new install uses it, unless its line is ticked (a
-    dump first, if asked for). It logs in as Maia does; an administrator's
-    login is asked for only where that and root's do not work
-  - the whole database server, if ticked, is started over empty, its data
-    moved aside: with other databases in it, only after a second word
-  - never touched: mailboxes, the mail in Postfix's queue, a database on
-    another host; ClamAV's signatures and SpamAssassin's rules are kept
-  - then the installer asks its questions, as on a new host
-
-See "Rescue mode" in docs/upgrade.txt.
-
-The installers in installers/ take the same options, but for -n.
-HELP
+# options_topic ARGS: is the help asked for? Then opt_topic is what about: what
+# stands behind --help, as --help rescue and --help --rescue; or the thing to do
+# that stands anywhere else, as --rescue --help; or main. Status 1 where no help
+# is asked for; 2, having said so, where there is no such topic.
+options_topic() {
+    opt_topic=
+    _tasked=0 _tnext=0
+    for _o in "$@"; do
+        _tthis=$_tnext _tnext=0
+        case "$_o" in
+        -h | --help) _tasked=1 _tnext=1; continue ;;
+        --help=*) _tasked=1 _tthis=1 _o=${_o#--help=} ;;
+        esac
+        case "$_o" in
+        --import | --import=* | --import-save | --import-save=* | --import-db) _tt=import ;;
+        --check | --mail | --mail=* | --parts | --parts=* | --url | --url=*) _tt=check ;;
+        --rescue) _tt=rescue ;;
+        --cron) _tt=cron ;;
+        --sa-add-channel* | --sa-remove-channel*) _tt=rules ;;
+        *)
+            # (an option that only says how things are shown is no topic, but
+            # right behind --help)
+            [ "$_tthis" = 1 ] || continue
+            case "$_o" in
+            --text | --menus* | --no-color | --no-colour | --verbose | --unattended | --show-roles | --showroles | -n) _tt=options ;;
+            *) _tt=${_o#--} ;;
+            esac
+            if [ "$_tt" != main ] && ! options_topics | grep -x -F -e "$_tt" >/dev/null; then
+                echo "--help has no topic '$_o'. It has: $(options_topics | tr '\n' ' ' | sed 's/ $//')" >&2
+                return 2
+            fi
+            ;;
+        esac
+        if [ "$_tthis" = 1 ] || [ -z "$opt_topic" ]; then opt_topic=$_tt; fi
+    done
+    [ "$_tasked" = 1 ] || return 1
+    [ -n "$opt_topic" ] || opt_topic=main
 }
 
 # options_read ARGS: 0 when every option could be used; 2, having said
 # which could not, otherwise
 options_read() {
     opt_do=install opt_channels_add= opt_channels_remove= opt_save= opt_save_from=
-    _help=0 _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0 _importdb=0
+    _which=0 _roles=0 _cron=0 _check=0 _for_check= _imports=0 _importdb=0
+    # (the help comes before all else, and whatever stands beside it)
+    _ot=0
+    options_topic "$@" || _ot=$?
+    case "$_ot" in
+    0) opt_do=help; return 0 ;;
+    2) return 2 ;;
+    esac
     # (./install has read them already, and the installer reads them again)
     case " $* " in *" --import "* | *" --import="*) MAIA_INSTALL_IMPORT= ;; esac
     for _o in "$@"; do
@@ -203,7 +117,6 @@ options_read() {
         --import-save=*) options_save_to "${_o#--import-save=}" || return 2; _imports=4 ;;
         --import-db) _importdb=1 ;;
         --import=*) options_import "${_o#--import=}" || return 2 ;;
-        -h | --help) _help=1 ;;
         -n) _which=1 ;;
         --text) MAIA_INSTALL_PLAIN=1; export MAIA_INSTALL_PLAIN ;;
         --menus=*)
@@ -211,7 +124,7 @@ options_read() {
             whiptail | dialog | bsddialog | cui) ;;
             *)
                 echo "--menus takes whiptail, dialog, bsddialog or cui: not '${_o#--menus=}'" >&2
-                options_usage
+                options_usage options
                 return 2
                 ;;
             esac
@@ -232,7 +145,7 @@ options_read() {
                 scan | web | cron | mx | none) ;;
                 *)
                     echo "--parts takes scan, web, cron and mx, with a comma between, or none: not '$_p'" >&2
-                    options_usage
+                    options_usage check
                     return 2
                     ;;
                 esac
@@ -245,7 +158,7 @@ options_read() {
             http://?* | https://?*) ;;
             *)
                 echo "--url takes the web interface's address, http://... or https://...: not '${_o#--url=}'" >&2
-                options_usage
+                options_usage check
                 return 2
                 ;;
             esac
@@ -260,7 +173,7 @@ options_read() {
             esac
             if [ "$_ml" = 0 ]; then
                 echo "--mail takes one address, NAME@DOMAIN: not '${_o#--mail=}'" >&2
-                options_usage
+                options_usage check
                 return 2
             fi
             MAIA_CHECK_MAIL=${_o#--mail=}; export MAIA_CHECK_MAIL
@@ -276,7 +189,7 @@ options_read() {
             esac
             if [ -z "$_chf" ] || [ ! -f "$_chf" ]; then
                 echo "--sa-add-channel takes $(ls files/sa-channels | sed -n 's/\.conf$//p' | tr '\n' ' ' | sed 's/ $//; s/ /, /g'), or a publisher's channel file by its full path: not '$_ch'" >&2
-                options_usage
+                options_usage rules
                 return 2
             fi
             opt_channels_add="$opt_channels_add $_ch"
@@ -297,23 +210,22 @@ options_read() {
     esac
     if [ -n "$opt_save" ] && [ -n "${MAIA_INSTALL_IMPORT:-}" ]; then
         echo "--import-save only fetches: run ./install --import $opt_save after it" >&2
-        options_usage
+        options_usage import
         return 2
     fi
     if [ "$_imports" = 1 ]; then
         echo "--import takes the old hosts, as you@old-host, or the files that maia-export" >&2
         echo "wrote there, or the folder with them" >&2
-        options_usage
+        options_usage import
         return 2
     fi
-    if [ -n "$_for_check" ] && [ "$_check$_help" = 00 ]; then
+    if [ -n "$_for_check" ] && [ "$_check" = 0 ]; then
         echo "$_for_check goes with --check" >&2
-        options_usage
+        options_usage check
         return 2
     fi
     # (one thing to do at a time: the one that changes least)
-    if [ "$_help" = 1 ]; then opt_do=help
-    elif [ "$_which" = 1 ]; then opt_do=which
+    if [ "$_which" = 1 ]; then opt_do=which
     elif [ "$_roles" = 1 ]; then opt_do=show-roles
     elif [ "$_check" = 1 ]; then opt_do=check
     elif [ "$_cron" = 1 ]; then opt_do=cron
@@ -339,7 +251,7 @@ options_import() {
     if [ "$_is" = 0 ]; then
         echo "--import takes the old hosts, as you@old-host, or the files that maia-export" >&2
         echo "wrote there, or the folder with them: there is no '$1' here" >&2
-        options_usage
+        options_usage import
         return 2
     fi
     MAIA_INSTALL_IMPORT="${MAIA_INSTALL_IMPORT:-}${MAIA_INSTALL_IMPORT:+
@@ -352,7 +264,7 @@ options_save_usage() {
     echo "--import-save takes a folder first, and then the old hosts, as you@old-host, or" >&2
     echo "you@old-host/JAIL for a FreeBSD jail:" >&2
     echo "  ./install --import-save /root/exports you@web1 you@mx1" >&2
-    options_usage
+    options_usage import
 }
 # options_save_to FOLDER: where --import-save puts what it fetches
 options_save_to() {
@@ -366,7 +278,7 @@ options_save_to() {
     case "$1" in *@*) options_save_usage; return 2 ;; esac
     if [ -e "$opt_save" ]; then
         echo "--import-save takes a folder first: $opt_save is none" >&2
-        options_usage
+        options_usage import
         return 2
     fi
 }

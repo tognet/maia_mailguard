@@ -537,12 +537,43 @@ cd "$tree" || exit 2
 this=$(sh ./install -n 2>/dev/null | sed -n 's/^  sh \(installers\/.*\)$/\1/p')
 sh ./install --help >"$work/help" 2>&1
 status=$?
-[ "$status" = 0 ] && head -n 1 "$work/help" | grep -q '^usage: ./install' \
-    && grep -q -e '--text ' "$work/help" && grep -q -e '--menus=NAME' "$work/help" && grep -q -e '--no-color' "$work/help" \
-    && grep -q -e '--unattended' "$work/help" && grep -q -e '--verbose' "$work/help" && grep -q -e '--show-roles' "$work/help" && grep -q -e '--cron ' "$work/help" && grep -q -e '--check ' "$work/help" \
-    && grep -q -e '--rescue ' "$work/help" && grep -q 'ONE host' "$work/help" && grep -q 'the word "rescue" is typed' "$work/help" \
-    && ok "./install --help lists the options, and says what --cron and --rescue do" \
-    || { fail "./install --help (status $status):"; cat "$work/help"; }
+# (one page, which has what there is to do, and the topics)
+_missing=
+for o in "--check " --mail= --rescue "--import you" --import-save --import-db --cron --sa-add-channel= --show-roles; do
+    grep -q -e "./install.* $o" "$work/help" || _missing="$_missing $o"
+done
+[ "$status" = 0 ] && head -n 1 "$work/help" | grep -q '^usage: ./install' && [ -z "$_missing" ] && [ "$(grep -c '' "$work/help")" -le 45 ] \
+    && ok "./install --help is one page, with all there is to do" \
+    || { fail "./install --help (status $status, without$_missing):"; cat "$work/help"; }
+topics=$(sed -n 's/^= //p' frontend/help.txt | grep -v -x main)
+[ "$(sed -n '/--help TOPIC/,$p' "$work/help" | sed -n 's/^  \([a-z]*\) .*/\1/p' | sort)" = "$(echo "$topics all" | tr ' ' '\n' | sort)" ] \
+    && ok "and it names each topic there is" || { fail "the topics, $topics, and what --help names:"; cat "$work/help"; }
+sh ./install --help all >"$work/help-all" 2>&1
+_missing=
+for o in $(sed -n '/^options_read()/,/^}/p' frontend/options.sh | sed -n 's/^        \(-.*\))\( .*\)*$/\1/p' | sed 's/[=*?|]/ /g'); do
+    case "$o" in --no-colour | --showroles) continue ;; esac
+    grep -q -e "$o" "$work/help-all" || _missing="$_missing $o"
+done
+[ -z "$_missing" ] && ok "--help all has every option that can be used" || fail "--help all does not have$_missing"
+_long=$(awk 'length($0) > 79' "$work/help-all")
+[ -z "$_long" ] && ok "in lines that fit on 80 columns" || fail "too long in the help: $_long"
+sh ./install --help rescue >"$work/help-rescue" 2>&1
+sh ./install --help cron >"$work/help-cron" 2>&1
+grep -q 'the word "rescue" is typed' "$work/help-rescue" && ! grep -q -e '--cron' "$work/help-rescue" && grep -q 'ONE host' "$work/help-cron" \
+    && ok "--help rescue and --help cron say what those do, and no more" || { fail "the topics:"; cat "$work/help-rescue" "$work/help-cron"; }
+_other=
+for o in --help=rescue "--help --rescue" "-h rescue" "--rescue --help" "--unattended --rescue -h" "--text --help rescue --check"; do
+    sh ./install $o >"$work/out" 2>&1
+    cmp -s "$work/help-rescue" "$work/out" || _other="$_other '$o'"
+done
+[ -z "$_other" ] && ok "a topic can be named as its option is, before --help or after it" || fail "not the topic rescue:$_other"
+sh ./install --help --import >"$work/out" 2>&1
+[ $? = 0 ] && grep -q '^--import-save FOLDER' "$work/out" && ok "--help --import asks for no old host" || { fail "--help --import:"; cat "$work/out"; }
+sh ./install --help resque >"$work/out" 2>&1
+[ $? = 2 ] && grep -q "no topic 'resque'. It has: options check rescue import cron rules all\$" "$work/out" && ok "a topic there is not: it says which there are" \
+    || { fail "--help resque:"; cat "$work/out"; }
+sh ./install --check --mail=joe >"$work/out" 2>&1
+[ $? = 2 ] && grep -q './install --help check$' "$work/out" && ok "an option used wrongly names its topic" || { fail "--mail=joe:"; cat "$work/out"; }
 sh ./install -h >"$work/help-h" 2>&1
 cmp -s "$work/help" "$work/help-h" && ok "-h is --help" || fail "./install -h does not show what --help shows"
 if [ -n "$this" ]; then
@@ -550,6 +581,8 @@ if [ -n "$this" ]; then
     $run "$this" --help >"$work/help-installer" 2>&1
     cmp -s "$work/help" "$work/help-installer" && ok "$this --help shows the same, and nothing else" \
         || { fail "$this --help differs from ./install --help:"; head -n 5 "$work/help-installer"; }
+    $run "$this" --help rescue >"$work/help-installer" 2>&1
+    cmp -s "$work/help-rescue" "$work/help-installer" && ok "and its topics" || { fail "$this --help rescue:"; head -n 5 "$work/help-installer"; }
     $run "$this" --no-such-option >"$work/out" 2>&1
     status=$?
     [ "$status" = 2 ] && grep -q 'unknown option: --no-such-option' "$work/out" && ! grep -q '==>' "$work/out" \
@@ -588,7 +621,7 @@ got=$(TERM=xterm MAIA_COLOR=1 sh -c ". ./$os/scripts/installer-lib.sh; installer
     || fail "installer_options --unattended --no-color gave: $got"
 got=$(sh -c '. ./frontend/options.sh
     options_read --check --parts=scan,web --url=https://mail.example.com/maia/ --mail=joe.x+y@mail.example.com && echo "$MAIA_CHECK_PARTS $MAIA_CHECK_URL $MAIA_CHECK_MAIL"
-    for o in "--mail=joe@example.com" "--check --mail=joe" "--check --mail=a@b@c.d" "--check --mail=a;b@c.d" "--check --mail=" \ "--check --parts=scan,dog" "--check --url=mail.example.com" "--parts=scan" "--url=http://x/"; do options_read $o || echo "$?"; done' 2>&1 | grep -v '^usage')
+    for o in "--mail=joe@example.com" "--check --mail=joe" "--check --mail=a@b@c.d" "--check --mail=a;b@c.d" "--check --mail=" \ "--check --parts=scan,dog" "--check --url=mail.example.com" "--parts=scan" "--url=http://x/"; do options_read $o || echo "$?"; done' 2>&1 | grep -v -e '^usage' -e '^More about it')
 [ "$got" = "scan,web https://mail.example.com/maia/ joe.x+y@mail.example.com
 --mail goes with --check
 2
@@ -1278,8 +1311,8 @@ printf 'a finding\n' >finding
 status=$?
 [ "$status" = 0 ] && ok "--sa-add-channel takes a channel there is, or a file by its path, and no other; --sa-remove-channel takes a name" \
     || fail "--sa-add-channel or --sa-remove-channel is not read as it should be (step $status)"
-options_channels=$(cd "$tree" && . ./frontend/options.sh && options_help | grep -c -e '--sa-add-channel=NAME' -e '--sa-remove-channel=NAME')
-[ "$options_channels" -ge 3 ] && ok "--help has both" || fail "--help does not have --sa-add-channel and --sa-remove-channel"
+options_channels=$(cd "$tree" && . ./frontend/options.sh && opt_topic=rules && options_help | grep -c -e '--sa-add-channel=NAME' -e '--sa-remove-channel=NAME')
+[ "$options_channels" -ge 2 ] && ok "--help rules has both" || fail "--help rules does not have --sa-add-channel and --sa-remove-channel"
 
 # 17. Maia's patched SpamAssassin (frontend/sa-pin.sh, the question in
 #     questions.sh, and sa_tmpl_check in frontend/sa-source.sh). The pin is
