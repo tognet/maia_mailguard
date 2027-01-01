@@ -295,6 +295,25 @@ broken)
     ;;
 mail)
     to=${1:?usage: sh tests/check-and-test.sh mail ADDRESS}
+    # an address for which nothing is filtered, as with a new Maia's default
+    # settings: one warning for both samples
+    policies() {
+        perl -MDBI -e '
+            our ($dsn, $username, $password); do $ARGV[0];
+            my $dbh = DBI->connect($dsn, $username, $password, { RaiseError => 1, PrintError => 0 });
+            if ($ARGV[1] eq "off") {
+                print join("", map { "@$_\n" } @{ $dbh->selectall_arrayref("SELECT id, bypass_spam_checks, bypass_virus_checks FROM policy") });
+                $dbh->do("UPDATE policy SET bypass_spam_checks = \x27Y\x27, bypass_virus_checks = \x27Y\x27");
+            } else {
+                while (<STDIN>) { my ($i, $s, $v) = split; $dbh->do("UPDATE policy SET bypass_spam_checks = ?, bypass_virus_checks = ? WHERE id = ?", undef, $s, $v, $i) }
+            }' "$conf/maia.conf" "$1"
+    }
+    policies off >"$work/policies" || fail "the filter could not be turned off"
+    check /tmp/check-mail-off.log "--mail=$to"
+    policies back <"$work/policies" || fail "the filter could not be turned on again"
+    sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail-off.log
+    reports /tmp/check-mail-off.log warning "nothing is filtered in mail for $to: both samples went through" "an address with no filtering"
+    grep -q 'was not found' "$work/lines" && fail "and the samples are reported as not found" || ok "and not as samples that were not found"
     check /tmp/check-mail.log "--mail=$to"
     sed -n '/^==> Three messages/,/^$/p' /tmp/check-mail.log
     [ "$status" -le 1 ] && ok "its status is $status" || { fail "its status is $status"; sed -n '/^==> What wants/,$p' /tmp/check-mail.log; }

@@ -33,6 +33,7 @@ on:
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'tests/filter-level.sh'
       - 'netbsd/scripts/packages-lib.sh'
       - 'tests/boxes.py'
       - 'tests/firewall.sh'
@@ -80,6 +81,7 @@ on:
       - 'frontend/**'
       - 'tests/front-end.sh'
       - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'tests/filter-level.sh'
       - 'netbsd/scripts/packages-lib.sh'
       - 'tests/boxes.py'
       - 'tests/firewall.sh'
@@ -174,6 +176,10 @@ jobs:
       # what installer.tmpl gets, and that nothing is written before the yes
       - name: The installer's questions
         run: sh tests/front-end.sh
+      - name: How mail is filtered for a new install's domain
+        run: |
+          sudo apt-get install -y -q --no-install-recommends libdbi-perl libdbd-sqlite3-perl >/dev/null
+          sh tests/filter-level.sh
       - name: MariaDB's releases on NetBSD
         run: sh tests/netbsd/mariadb-unmixed.sh
       # and its menus and lists as whiptail and dialog draw them, on a
