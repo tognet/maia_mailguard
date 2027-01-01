@@ -135,7 +135,7 @@ Is this a new Maia Mailguard? Does it take over an earlier one, with its setting
         join "Join a Maia Mailguard that already works" \
         import "Take over an earlier Maia Mailguard, from its old hosts") || leave
     while [ "$begin" = import ]; do
-        _from=$(ui_input "The old hosts" "This installer can read over ssh what each old host's part of Maia is set up with. Name them all, with your login on each and a space between: you@web1 you@mx1. It need not be root's: sudo, doas or su is used there. Nothing is changed on them.
+        _from=$(ui_input "The old hosts" "This installer can read over ssh what each old host's part of Maia is set up with. Name them all, with your login on each and a space between: you@web1 you@mx1. It need not be root's: sudo, doas or su is used there. A FreeBSD jail goes behind its host: you@host/JAIL. Nothing is changed on them.
 
 Or run maia-export, which is beside ./install here, on each old host yourself, put the files that it writes into one folder on this host, and name that folder.
 

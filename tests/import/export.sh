@@ -61,6 +61,9 @@ X
 chmod 755 "$stub"/*
 PATH=$stub:$PATH
 export PATH
+# (for a host with jails alone)
+jstub=$work/jstub
+mkdir "$jstub"
 
 shell=sh
 files=$work/files
@@ -95,6 +98,24 @@ checks() {
     rm -rf "$files"
     mkdir -p "$files"
     for kind in $kinds; do rm -rf "${work:?}/$kind"; sh "$here/old-host.sh" "$work/$kind" "$kind"; done
+
+    note "[$with] a host that has nothing of Maia's, and what runs in its jails"
+    # (the amavis host has a configuration, and nothing that runs it; FreeBSD's
+    # ps shows what is in the host's jails as well)
+    mkdir -p "$work/nothing" "$work/jailer"
+    cp -R "$work/freebsd-mxscan/usr" "$work/jailer/"
+    printf '#!/bin/sh\necho "${JAILED:-0}"\n' >"$jstub/sysctl"
+    printf '#!/bin/sh\necho "  PID TT  STAT    TIME COMMAND"\necho "  733  -  SsJ  0:12.00 maiad (master) (perl)"\necho "  901  -  Ss   0:00.10 sshd: root"\n' >"$jstub/ps"
+    chmod 755 "$jstub/sysctl" "$jstub/ps"
+    seen() { MAIA_EXPORT_HOST=host.example.net MAIA_EXPORT_ROOT=$work/$1 PATH=$jstub:$PATH $shell "$top/maia-export" --out "$files" --show >"$work/said" 2>&1; }
+    seen nothing
+    if [ $? = 3 ] && said "Nothing of Maia's is " && none_of maia-export; then ok "nothing of Maia's: status 3"; else fail "nothing there:"; cat "$work/said"; fi
+    seen jailer
+    if said_flat "usr/local/etc/maiad.conf is here, but nothing runs or starts it"; then ok "a maiad in one of its jails is not this host's"; else fail "a jail's maiad:"; cat "$work/said"; fi
+    JAILED=1; export JAILED
+    seen jailer
+    if said_flat "it runs, with /usr/local/etc/maiad.conf"; then ok "in the jail, it is"; else fail "in the jail:"; cat "$work/said"; fi
+    unset JAILED
 
     note "[$with] maia-export on old hosts"
     sums freebsd-mxscan >"$work/before"
