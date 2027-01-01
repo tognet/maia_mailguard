@@ -235,6 +235,16 @@ if [ "$from_mysql" = 1 ]; then
     finish
 fi
 
+# NetBSD: a host as installers before 1.0.6 left it, with MariaDB's newest server
+# beside the client that postfix-mysql is built for (docs/README-netbsd.txt)
+mariadb_of() { pkg_info -e "mariadb-$1-[0-9]*" 2>/dev/null | sed -n 's/^mariadb-[a-z]*-\([0-9]*\.[0-9]*\).*/\1/p' | head -n 1; }
+if [ "$installer" = netbsd ]; then
+    note "MariaDB's newest server, as installers before 1.0.6 took it"
+    sh -c '. ./netbsd/scripts/installer-lib.sh; . ./netbsd/scripts/packages-lib.sh; pkgin_all mariadb-server' >/tmp/mariadb-newest.log 2>&1 \
+        || { tail -n 20 /tmp/mariadb-newest.log; fail "mariadb-server could not be installed"; finish; }
+    echo "the server is $(mariadb_of server), the client $(mariadb_of client)"
+fi
+
 note "installers/$installer.sh, unattended"
 tmpl "$(newpass)"
 if MAIA_INSTALL_UNATTENDED=1 run_installer </dev/null >/tmp/first-install.log 2>&1; then
@@ -249,6 +259,13 @@ if sh tests/warnings.sh "$platform" install:/tmp/first-install.log; then
     ok "the installer warned of nothing but what tests/expected-warnings.txt lists"
 else
     fail "the installer's warnings that tests/expected-warnings.txt does not list, above"
+fi
+if [ "$installer" = netbsd ]; then
+    if [ "$(mariadb_of server)" != "$(mariadb_of client)" ]; then
+        ok "MariaDB's server is $(mariadb_of server) and its client $(mariadb_of client) now, as on such a host"
+        MAIA_TEST_MARIADB_MIXED=1
+        export MAIA_TEST_MARIADB_MIXED
+    else fail "server and client are both $(mariadb_of server): nothing here is as on such a host any more"; fi
 fi
 client=$(command -v mariadb || command -v mysql)
 datadir=$(sql 'SELECT @@datadir'); datadir=${datadir%/}
@@ -603,18 +620,17 @@ grep -q -e "the server's packages' own settings are back" -e "has no settings of
     || fail "its packages' own settings were not put back"
 [ ! -e /tmp/mysql.sock.lock ] && ok "the stale lock file /tmp/mysql.sock.lock is gone" \
     || fail "the stale lock file /tmp/mysql.sock.lock is still there"
-# (NetBSD: pkgsrc has my_print_defaults, which making the system tables
-# needs, in MariaDB 11.8's client and in 11.4's server; the installer's
-# Postfix brings 11.4's client beside 11.8's server, so it is not there,
-# and --rescue says that it leaves the check out)
-if grep -q 'the database server starts on the new data folder' /tmp/rescue-erase.log; then
-    ok "--rescue saw the server start on its new, empty data folder"
-elif [ "$(uname -s)" = NetBSD ] && ! command -v my_print_defaults >/dev/null 2>&1 \
-        && grep -q 'the start check is left out' /tmp/rescue-erase.log; then
-    ok "--rescue left the start check out, and said so: there is no my_print_defaults here to make the system tables with"
-else
-    fail "--rescue did not see the server start on its new, empty data folder"
+# (NetBSD: the server was of another release than the client, and could not have
+# made its first tables)
+if [ "${MAIA_TEST_MARIADB_MIXED:-0}" = 1 ]; then
+    unset MAIA_TEST_MARIADB_MIXED
+    grep -q "so the server $(mariadb_of client) takes its place" /tmp/rescue-erase.log && [ "$(mariadb_of server)" = "$(mariadb_of client)" ] \
+        && ok "the server, which has no databases now, was replaced with the client's release, $(mariadb_of client)" \
+        || fail "the server is $(mariadb_of server) still, and the client $(mariadb_of client)"
 fi
+grep -q 'the database server starts on the new data folder' /tmp/rescue-erase.log \
+    && ok "--rescue saw the server start on its new, empty data folder" \
+    || fail "--rescue did not see the server start on its new, empty data folder"
 grep -q "$pass4" "$conf/maia.conf" && ! grep -q 'rescue-test marker' "$conf/maia.conf" \
     && ok "maia.conf is the new install's" || fail "maia.conf is not the new install's"
 grep -q '^ok: ClamAV: its packages are removed' /tmp/rescue-erase.log \

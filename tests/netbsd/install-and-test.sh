@@ -155,8 +155,15 @@ pkg_info -q -e 'mariadb-client-[0-9]*' && ok "MariaDB's client is installed" || 
 _c=$(pkg_info -e 'mariadb-client-[0-9]*' 2>/dev/null | sed -n 's/^mariadb-client-\([0-9]*\.[0-9]*\).*/\1/p' | head -n 1)
 _s=$(pkg_info -e 'mariadb-server-[0-9]*' 2>/dev/null | sed -n 's/^mariadb-server-\([0-9]*\.[0-9]*\).*/\1/p' | head -n 1)
 if [ -n "$_s" ]; then
-    [ -n "$_c" ] && [ "$_c" = "$_s" ] && ok "MariaDB's client and server are of one release, $_c" \
-        || fail "MariaDB's client is $_c and its server $_s"
+    # (tests/rescue-and-test.sh begins with a server of another release, which
+    # stays as long as it has databases)
+    if [ "${MAIA_TEST_MARIADB_MIXED:-0}" = 1 ]; then
+        [ -n "$_c" ] && [ "$_c" != "$_s" ] && ok "MariaDB's server $_s, which has databases, stays beside the client $_c" \
+            || fail "MariaDB's client is $_c and its server $_s: that is not what this test began with"
+    else
+        [ -n "$_c" ] && [ "$_c" = "$_s" ] && ok "MariaDB's client and server are of one release, $_c" \
+            || fail "MariaDB's client is $_c and its server $_s"
+    fi
 fi
 if [ ! -s /tmp/install.log ]; then
     fail "the installer's output is not in /tmp/install.log: whether a package replaced MariaDB's client is not known"

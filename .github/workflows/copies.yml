@@ -32,6 +32,8 @@ on:
       - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'netbsd/scripts/packages-lib.sh'
       - 'tests/boxes.py'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
@@ -77,6 +79,8 @@ on:
       - '*/cfg_*/**'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'netbsd/scripts/packages-lib.sh'
       - 'tests/boxes.py'
       - 'tests/firewall.sh'
       - 'tests/unfinished.sh'
@@ -170,6 +174,8 @@ jobs:
       # what installer.tmpl gets, and that nothing is written before the yes
       - name: The installer's questions
         run: sh tests/front-end.sh
+      - name: MariaDB's releases on NetBSD
+        run: sh tests/netbsd/mariadb-unmixed.sh
       # and its menus and lists as whiptail and dialog draw them, on a
       # terminal of 80 columns and on wider ones
       - name: The installer's boxes, at 80 columns
