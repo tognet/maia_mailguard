@@ -7,7 +7,7 @@
 #
 #   sh tests/rescue-and-test.sh [INSTALLER]       (Linux: debian-12, rocky-9...;
 #                                                 OpenBSD and NetBSD: none)
-#   sh tests/rescue-and-test.sh --from-mysql ubuntu-24
+#   sh tests/rescue-and-test.sh --from-mysql ubuntu-26
 #
 # It installs Maia, puts a marker in its database and maia.conf and another
 # application's database beside it, and then:
@@ -153,13 +153,15 @@ finish() {
     exit 0
 }
 # erased DATADIR: the server was cleared: the old data folder is beside,
-# with its databases, and the new server has none but Maia's
+# with its databases, and the new server has none but Maia's (in its own data
+# folder, which for MariaDB on Ubuntu 26.04 is not MySQL's)
 erased() {
+    new_data=$(sql 'SELECT @@datadir'); new_data=${new_data%/}
     old_data=$(ls -d "$1".maia-rescue-* 2>/dev/null | tail -n 1)
     [ -n "$old_data" ] && [ -d "$old_data/other_app" ] \
         && ok "the old data folder is $old_data, with its databases" || fail "the old data folder is not kept beside"
-    [ ! -d "$1/other_app" ] && [ -d "$1/maia" ] \
-        && ok "the new server has Maia's database alone" || fail "the new server's databases are not as expected"
+    [ ! -d "$1/other_app" ] && [ ! -d "$new_data/other_app" ] && [ -d "$new_data/maia" ] \
+        && ok "the new server has Maia's database alone, in $new_data" || fail "the new server's databases are not as expected"
     sql 'SELECT 1' | grep -q -x 1 && ok "root logs in to the new server as the installers do" \
         || fail "root does not log in to the new server"
 }

@@ -9,7 +9,7 @@ name: linux-installers
 # running in it, as on a real host (tests/linux/start-system.sh).
 #
 # Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
-# rocky-9, rocky-10 and ubuntu-24; fedora-44 and fedora-45, which are
+# rocky-9, rocky-10, ubuntu-24 and ubuntu-26; fedora-44 and fedora-45, which are
 # installers/fedora.sh on Fedora 44 and 45; debian-13-pgsql, which is
 # installers/debian-13.sh with its database on a PostgreSQL server
 # (MAIA_TEST_DB=pgsql); and some of Maia's parts on a host, with
@@ -88,8 +88,8 @@ on:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
           centos-10 debian-12 debian-13 debian-13-pgsql fedora-44
-          fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras; any
-          of them with -web, -web-cron or -mx-scan for some of Maia's parts,
+          fedora-45 rocky-9 rocky-10 ubuntu-24 ubuntu-26; fedora for both
+          Fedoras; any of them with -web, -web-cron or -mx-scan for some of Maia's parts,
           such as rocky-10-web), and upgrade for the upgrade test; or all
         type: string
         default: 'all'
@@ -121,7 +121,7 @@ jobs:
           CHOSEN: ${{ inputs.installer }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
+          systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24 ubuntu-26"
           # some of Maia's parts (tests/parts-and-test.sh): the web interface
           # alone, and the mail server with its scanner, on Debian 13 and
           # Rocky Linux 10; on another system when its own installer changed,
@@ -262,6 +262,7 @@ jobs:
             rocky-9)      image=rockylinux/rockylinux:9 ;;
             rocky-10)     image=rockylinux/rockylinux:10 ;;
             ubuntu-24)    image=ubuntu:24.04 ;;
+            ubuntu-26)    image=ubuntu:26.04 ;;
             *) echo "no image for ${{ matrix.installer }}"; exit 1 ;;
           esac
           bash tests/linux/start-system.sh "$image"

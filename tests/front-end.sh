@@ -865,7 +865,7 @@ done
     || fail "./install -n is wrong for:$wrong"
 wrong=
 for want in "debian=11=Debian GNU/Linux 11 (bullseye)=Debian 12 or 13" "centos=7=CentOS Linux 7 (Core)=Rocky Linux" \
-    "ubuntu=20.04=Ubuntu 20.04.6 LTS=Ubuntu 24.04" "rocky=8.10=Rocky Linux 8.10=Rocky Linux 9 or 10" \
+    "ubuntu=20.04=Ubuntu 20.04.6 LTS=Ubuntu 24.04 or 26.04" "rocky=8.10=Rocky Linux 8.10=Rocky Linux 9 or 10" \
     "freebsd=13.5=FreeBSD 13.5-RELEASE=FreeBSD 14 or 15"; do
     _id=${want%%=*}; _r=${want#*=}; _v=${_r%%=*}; _r=${_r#*=}
     system "$_id" "$_v" "${_r%%=*}"
