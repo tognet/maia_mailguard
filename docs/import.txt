@@ -35,9 +35,10 @@ This is for a new host. A Maia Mailguard is upgraded where it is with
 
 Name every old host or jail that has a part of Maia, with an account that you
 log in with there. ssh://you@web1:2222 has a port, and ssh://web1 is a name
-from your ~/.ssh/config. Files and folders of maia-export can be among them.
-"Take over an earlier Maia Mailguard", in the installer's first question,
-takes the same.
+from your ~/.ssh/config. A FreeBSD jail without an ssh server goes behind its
+host, you@host/JAIL (below). Files and folders of maia-export can be among
+them. "Take over an earlier Maia Mailguard", in the installer's first
+question, takes the same.
 
 On each of them:
 
@@ -55,6 +56,10 @@ On each of them:
 
 Many systems let nobody log in as root over ssh, so name your own account.
 
+Where one of several old hosts does not work, as with a mistyped name or a
+wrong password, the installer says why and asks for that one again. What the
+others gave is kept. You can also leave it out, or stop.
+
 Where you started the installer with sudo or doas, ssh runs as you: with your
 keys, your agent if sudo lets SSH_AUTH_SOCK through, and your ~/.ssh/config.
 Otherwise it runs as root, with root's.
@@ -64,6 +69,24 @@ any more, as they are weak: those of Debian 5 and 6 do, for one. The installer
 says so, and asks whether to allow them for this connection alone. Some
 systems allow them for nobody, such as Rocky Linux 9 and later as they come:
 use files then (below).
+
+A jail on a FreeBSD host. If it has an ssh server of its own, it is an old host
+like any other. If not, log in on its host, and name the jail behind that:
+
+    ./install --import you@host/mailfilter
+    ./install --import ssh://you@host:2222/mailfilter you@host/web
+
+Its name is the one it has in jail.conf or rc.conf; jls -N shows it. Its number
+or its host name will do as well. maia-export runs in that jail, started from
+its host with jexec, which takes root there. Two jails are two logins, over one
+connection. If the jail does not run, or Maia is not in it, the installer says
+so, and lists the jails that do run. It looks into no jail but the one you
+name.
+
+If the old database is in the jail too, it is read through ssh to the jail's
+host. That does not work for a jail with a network of its own (vnet) whose
+database answers at 127.0.0.1 alone: have a dump made then, which the installer
+offers.
 
 The old database, too. The installer asks its server itself first. Where that
 does not let the new host in, as many listen for their own host alone, it is
@@ -84,6 +107,33 @@ An unattended install takes logins too, in its line IMPORT= or with the option
 and root there with no password (root's own login, or sudo or doas without
 one). MAIA_IMPORT_OLD_SSH=1 in the environment allows the old methods.
 
+./install --import-save: only fetch it
+--------------------------------------
+
+    ./install --import-save /root/exports you@web1
+    ./install --import-save /root/exports you@host/mail you@host/web
+
+This logs in on the old hosts and fetches the same files into the folder
+/root/exports, and does nothing else: nothing is installed, and no question of
+the installer's is asked. Use it to look at what there is first, to fetch from
+one old host after another, or for a site with several new hosts. Run it as
+often as you like. What the folder has stays, and of two files of the same host
+the newest counts later. Then:
+
+    ./install --import /root/exports
+
+The folder also keeps how each old host was reached (ssh-logins, no passwords
+in it), as the old database can be read through it. The files themselves do
+hold passwords: they are for root alone, and you delete them once the new hosts
+are set up.
+
+On a host with the old database, maia-export asks whether to put a dump of it
+into the file. You need that only if the new host cannot reach the database,
+not even over ssh.
+
+With --unattended it asks nothing, and a login that does not work leaves the
+others to go on. The exit status is 1 then.
+
 maia-export: what the old hosts are set up with
 -----------------------------------------------
 
@@ -95,6 +145,12 @@ runs it over ssh by itself (above). By hand, from the folder it is in:
     scp maia-export root@old-host:
     ssh -t root@old-host sh maia-export
     scp 'root@old-host:maia-export-*.tar.gz' .
+
+In a FreeBSD jail without an ssh server, on the jail's host (jls says where the
+jail's folder is):
+
+    cp maia-export /jails/JAIL/root/
+    jexec JAIL sh /root/maia-export --out /root
 
 It says what the host seems to do for Maia (scanner, mail server, web
 interface, maintenance jobs, database), and asks whether that is right.
