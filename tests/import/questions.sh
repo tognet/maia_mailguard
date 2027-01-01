@@ -105,7 +105,7 @@ else fail "one new host for two old ones: (status $status)"; tell; fi
 if shown "mx2.example.net: scanner, mail server" && shown "web1.example.com: web interface, maintenance jobs (Debian GNU/Linux 11" \
     && shown "web1.example.com used the database maia on 10.9.8.7, and others another one: mx2.example.net (maia on sql1.example.net)" \
     && shown "The old mail server was mx2.example.net." && shown "took mail for 2: example.net, example.com." && shown "sent it on to mail.example.net" \
-    && shown "It takes over the settings of an earlier one, from mx2.example.net, web1.example.com."; then
+    && shown "It brings in the settings of an earlier one, from mx2.example.net, web1.example.com."; then
     ok "it says which hosts they are, and what each was"
 else fail "what is said of the old hosts:"; cat err; fi
 _pw=$(sed -n "s/^password$tab//p" "$MAIA_IMPORT_HOME/web1.example.com/database")
