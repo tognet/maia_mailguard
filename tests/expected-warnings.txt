@@ -32,6 +32,9 @@ arch	install	^WARNING: channel "pecl\.php\.net" has updated its protocols, use "
 arch	install	^shtool:echo:Warning: unable to determine terminal sequence for bold mode$	pecl builds mcrypt with no terminal
 arch	install	^warning: [^ ]+ is up to date -- skipping$	pacman's note that --needed leaves a package that is installed already as it is
 
+# What the rescue test sets up on purpose
+netbsd-*	install	^MariaDB's server here is [0-9.]+ and its client [0-9.]+: together they cannot make a new$	tests/rescue-and-test.sh begins with a server of another release than the client; the installer replaces it
+
 # What the upgrade tests set up on purpose, and the upgrade explains
 *	upgrade	^warning: These theme files in [^ ]+ were changed here, and this version no longer has them:$	the upgrade tests change one first, and take it out of this version; the upgrade keeps the site's
 *	upgrade	^warning: These files in [^ ]+ are not part of this version; they were left there:$	the upgrade tests add a page of the site's own first; the upgrade leaves it
