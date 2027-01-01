@@ -32,11 +32,16 @@ channels_left() {
     echo "SpamAssassin can have the KAM rules too: ./install --sa-add-channel=kam (see"
     echo "docs/sa-channels.txt)."
 }
-# check_left: that there is a check of the whole (upgrade/check.sh)
+# check_left: that there is a check of the whole (upgrade/check.sh), and that it
+# sends test messages, on a host that mail goes through
 check_left() {
     echo
     echo "./install --check looks over all of this host's Maia Mailguard, now or at any"
     echo "time, and changes nothing (docs/check.txt)."
+    [ "$has_scanner" = 1 ] || return 0
+    echo "After an upgrade, have it send three test messages through this host too, and"
+    echo "say what becomes of them:"
+    echo "  ./install --check --mail=you@example.com"
 }
 # txr_left: TxRep, kept in SQL here, is not right, and was not set right
 txr_left() {
