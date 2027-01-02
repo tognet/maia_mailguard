@@ -7,11 +7,11 @@ name: copies
 # one copy and not to the others fails here. See tests/check-copies.sh,
 # which can also be run by hand.
 #
-# Pull requests into maiad-hardening and pushes to it start it when they
+# Pull requests into 1.1.0-dev and pushes to it start it when they
 # change any of the copies. It takes a few seconds.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'linux/maiad'
       - 'files/maiad'
@@ -59,7 +59,7 @@ on:
       - 'tests/on-terminal.py'
       - '.github/workflows/copies.yml'
   push:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'linux/maiad'
       - 'files/maiad'

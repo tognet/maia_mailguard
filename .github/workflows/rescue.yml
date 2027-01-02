@@ -13,15 +13,15 @@ name: rescue
 # of them, as every install has it (docs/spamassassin-source.txt), but on
 # Debian 13, which has the system's package (MAIA_TEST_SA=package).
 #
-# Pull requests into maiad-hardening run it when they change
+# Pull requests into 1.1.0-dev run it when they change
 # --rescue itself, the installers' shared library, these tests or this file;
 # the installers' own tests run on every change to an installer. It can also
 # be started by hand.
-# A merge into maiad-hardening does not start it: the pull request's run has
+# A merge into 1.1.0-dev does not start it: the pull request's run has
 # tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'upgrade/rescue*.sh'
       - 'netbsd/scripts/packages-lib.sh'

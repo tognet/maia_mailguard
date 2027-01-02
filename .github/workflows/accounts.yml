@@ -9,11 +9,11 @@ name: accounts
 # tests/login-names.sh, tests/account-names.sh, tests/names-upgrade.sh,
 # tests/learning.sh and tests/web-pages.sh, which can also be run by hand.
 #
-# Pull requests into maiad-hardening and pushes to it start it when they
+# Pull requests into 1.1.0-dev and pushes to it start it when they
 # change the pages, that script, or what they go by. It takes about a minute.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths: &paths
       - 'php/**'
       - 'files/maia-mysql.sql'
@@ -39,7 +39,7 @@ on:
       - 'tests/imap-stand-in.py'
       - '.github/workflows/accounts.yml'
   push:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths: *paths
   workflow_dispatch:
 

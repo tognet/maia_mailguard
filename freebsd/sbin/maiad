@@ -402,7 +402,7 @@ sub ca($) {
 }
 
 $myproduct_name = 'maiad';
-$myversion_id = '1.0.6'; $myversion_date = '20261214';
+$myversion_id = '1.1.0-dev'; $myversion_date = '20270101';
 
 $myversion = "Maia Mailguard $myversion_id";
 $myversion_id_numeric =  # x.yyyzzz, allows numerical comparision, like Perl $]

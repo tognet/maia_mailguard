@@ -16,11 +16,11 @@ name: import
 # it brings up to date; and, in a run started by hand, each BSD with an old
 # host's dump.
 #
-# Pull requests into maiad-hardening start it when they change what it tests.
+# Pull requests into 1.1.0-dev start it when they change what it tests.
 # Every run can also be started by hand from the Actions page.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'maia-export'
       - 'maia_scripts/maia-db-import.pl'
