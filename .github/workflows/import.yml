@@ -1,0 +1,265 @@
+name: import
+
+# Taking over an earlier Maia. maia-export, which packs an old host's settings,
+# is tried with hosts laid out in folders, on Linux and on each BSD with its
+# own shell and tools, and on real hosts of about 2010: Debian 5, 6 and 7 with
+# their MySQL and PostgreSQL servers. maia-db-import.pl copies old databases
+# into new ones: with MariaDB, MySQL 8.4 and PostgreSQL servers of today, and
+# from those of the old hosts. And ./install --import, up to its summary, and
+# what it does with an old database (tests/import/database-steps.sh). And the
+# old hosts reached over ssh (tests/import/ssh.sh): on Linux, on each BSD, and
+# with the ssh servers of Debian 5, 6 and 7.
+#
+# Then new hosts, installed for real (tests/import/new-host.sh): a Debian 13
+# that reads an old host over ssh and copies its database the same way, and once
+# more with ./install --import-db; one that goes on with the old database, whose layout
+# it brings up to date; and, in a run started by hand, each BSD with an old
+# host's dump.
+#
+# Pull requests into 1.1.0-dev start it when they change what it tests.
+# Every run can also be started by hand from the Actions page.
+on:
+  pull_request:
+    branches: [1.1.0-dev]
+    paths:
+      - 'maia-export'
+      - 'maia_scripts/maia-db-import.pl'
+      - 'files/maia-*.sql'
+      - 'frontend/import*'
+      - 'frontend/questions.sh'
+      - 'frontend/options.sh'
+      - '*/cfg_t*/**'
+      - '*/scripts/process-changes.sh'
+      - 'maia_scripts/maiadbtool.pl'
+      - 'maia_templates/**'
+      - 'tests/import/**'
+      - '.github/workflows/import.yml'
+  workflow_dispatch:
+    inputs:
+      new-hosts:
+        description: Install new hosts on the BSDs too
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: maia-export (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Other systems' shells and awks
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends mksh busybox original-awk mawk gawk >/dev/null
+      - name: Test maia-export
+        run: sh tests/import/export.sh
+      - name: Test ./install --import, up to its summary
+        run: sudo sh tests/import/questions.sh
+      - name: Test what becomes of the old settings
+        run: |
+          sudo apt-get install -y -q --no-install-recommends spamassassin php-cli >/dev/null
+          sudo sh tests/import/settings.sh
+      # (sudo and doas both, and root's password for su: the runner is thrown away)
+      - name: Test the old hosts over ssh
+        run: |
+          sudo apt-get install -y -q --no-install-recommends openssh-server opendoas tcsh >/dev/null
+          sudo env MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
+
+  database:
+    name: maia-db-import.pl
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      # (beside the runner's own MySQL, whose packages MariaDB's would replace:
+      # it is stopped, and its data are not touched)
+      - name: The servers' programs and Perl's drivers
+        run: |
+          sudo systemctl stop mysql postgresql 2>/dev/null || true
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends mariadb-server mariadb-client postgresql openssh-server opendoas tcsh libdbi-perl libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/tmp/apt.log 2>&1 || { tail -n 30 /tmp/apt.log; exit 1; }
+          sudo systemctl stop mariadb postgresql 2>/dev/null || true
+      - name: Copy old databases into new ones
+        run: sudo sh tests/import/database.sh
+      - name: What an install does with an old database
+        run: sudo env MAIA_TEST_THROWAWAY=1 sh tests/import/database-steps.sh
+
+  new-host:
+    name: a new host (${{ matrix.database }} the old database)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # copied into the new host's own (MySQL 5.6), or gone on with
+        # (PostgreSQL 13)
+        database: [copy, keep]
+    steps:
+      - uses: actions/checkout@v5
+      # (as in linux-installers.yml)
+      - name: The runner's AppArmor profile for unix_chkpwd, unloaded
+        run: |
+          if sudo grep -q '^unix-chkpwd ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            printf 'unix-chkpwd' | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+          fi
+      - name: Take the old host's place
+        run: sh tests/import/new-host.sh ${{ matrix.database }}
+
+  new-bsd:
+    name: a new host (${{ matrix.system }}, from a dump)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.new-hosts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['FreeBSD', 'OpenBSD', 'NetBSD']
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: What maia-export wrote on the old host, with a dump
+        run: sh tests/import/new-host.sh export
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Take its place on FreeBSD
+        if: ${{ matrix.system == 'FreeBSD' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y python3
+          run: |
+            sh tests/import/new-host.sh --inside dump
+
+      - name: Take its place on OpenBSD
+        if: ${{ matrix.system == 'OpenBSD' }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/import/new-host.sh --inside dump
+
+      - name: Take its place on NetBSD
+        if: ${{ matrix.system == 'NetBSD' }}
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          copyback: false
+          prepare: |
+            for mirror in https://cdn.NetBSD.org https://ftp.NetBSD.org; do
+              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add python313 && break
+            done
+          run: |
+            sh tests/import/new-host.sh --inside dump
+
+  bsd:
+    name: maia-export (${{ matrix.system }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['FreeBSD', 'OpenBSD', 'NetBSD']
+    steps:
+      - uses: actions/checkout@v5
+
+      # qemu for the virtual machine, as in freebsd.yml
+      - name: qemu for the virtual machine
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -q || echo "apt-get update reported an error; installing all the same"
+            if sudo apt-get install -y -q --no-install-recommends qemu-utils qemu-system-x86 ovmf; then
+              exit 0
+            fi
+            echo "qemu could not be installed (attempt $attempt of 3)"
+            sleep 30
+          done
+          exit 1
+
+      - name: Test maia-export on FreeBSD
+        if: ${{ matrix.system == 'FreeBSD' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15'
+          copyback: false
+          prepare: |
+            pkg install -y perl5 python3 doas
+          run: |
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
+
+      - name: Test maia-export on OpenBSD
+        if: ${{ matrix.system == 'OpenBSD' }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          copyback: false
+          prepare: |
+            pkg_add -I python%3
+          run: |
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
+
+      - name: Test maia-export on NetBSD
+        if: ${{ matrix.system == 'NetBSD' }}
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          copyback: false
+          prepare: |
+            for mirror in https://cdn.NetBSD.org https://ftp.NetBSD.org; do
+              PKG_PATH="$mirror/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All" /usr/sbin/pkg_add perl python313 sudo && break
+            done
+          run: |
+            sh tests/import/export.sh || exit 1
+            sh tests/import/questions.sh || exit 1
+            sh tests/import/settings.sh || exit 1
+            MAIA_TEST_THROWAWAY=1 sh tests/import/ssh.sh
+
+  old:
+    name: on Debian ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Debian 5, 6 and 7: MySQL 5.0, 5.1 and 5.5, PostgreSQL 8.3, 8.4 and 9.1
+        release: [lenny, squeeze, wheezy]
+    steps:
+      - uses: actions/checkout@v5
+      # The packages of a retired release do not change; kept, a run does not
+      # depend on archive.debian.org being quick.
+      - uses: actions/cache@v4
+        with:
+          path: debs
+          key: old-debs-${{ matrix.release }}-v2
+      - name: Test maia-export on an old host, and copy its databases
+        run: sh tests/import/old-hosts.sh "${{ matrix.release }}" "$PWD/debs"

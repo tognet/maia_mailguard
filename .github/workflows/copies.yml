@@ -1,0 +1,190 @@
+name: copies
+
+# Checks that the copies of maiad, of Maia's scripts and of the installers'
+# shared messages kept for each platform (linux/, freebsd/, openbsd/,
+# netbsd/, files/ and maia_scripts/) say the same thing,
+# apart from the paths that differ between Linux and FreeBSD. A fix made to
+# one copy and not to the others fails here. See tests/check-copies.sh,
+# which can also be run by hand.
+#
+# Pull requests into 1.1.0-dev and pushes to it start it when they
+# change any of the copies. It takes a few seconds.
+on:
+  pull_request:
+    branches: [1.1.0-dev]
+    paths:
+      - 'linux/maiad'
+      - 'files/maiad'
+      - 'freebsd/sbin/**'
+      - 'maia_scripts/**'
+      - 'linux/maia_scripts/**'
+      - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
+      - 'openbsd/scripts/installer-lib.sh'
+      - 'netbsd/scripts/installer-lib.sh'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'netbsd/cfg_tpl/config.php.tmpl'
+      - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
+      - 'tests/db-make.sh'
+      - '*/scripts/process-changes.sh'
+      - '*/cfg_*/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'tests/filter-level.sh'
+      - 'netbsd/scripts/packages-lib.sh'
+      - 'tests/boxes.py'
+      - 'tests/firewall.sh'
+      - 'tests/unfinished.sh'
+      - 'tests/own-files.sh'
+      - 'tests/check-log.sh'
+      - 'tests/site-settings.sh'
+      - 'tests/conf-update.sh'
+      - 'tests/rescue-apt.sh'
+      - 'tests/roles.sh'
+      - 'tests/services.sh'
+      - 'upgrade/rescue.sh'
+      - 'upgrade/roles.sh'
+      - 'upgrade/services.sh'
+      - 'upgrade/left.sh'
+      - 'upgrade/own-files.sh'
+      - 'upgrade/merge-site-settings.pl'
+      - 'upgrade/conf-update.*'
+      - 'upgrade/linux-legacy.sh'
+      - 'upgrade/freebsd-package.sh'
+      - 'upgrade/check.pl'
+      - 'upgrade/maia-upgrade.sh'
+      - 'tests/on-terminal.py'
+      - '.github/workflows/copies.yml'
+  push:
+    branches: [1.1.0-dev]
+    paths:
+      - 'linux/maiad'
+      - 'files/maiad'
+      - 'freebsd/sbin/**'
+      - 'maia_scripts/**'
+      - 'linux/maia_scripts/**'
+      - 'freebsd/maia_scripts/**'
+      - 'linux/scripts/installer-lib.sh'
+      - 'freebsd/scripts/installer-lib.sh'
+      - 'openbsd/scripts/installer-lib.sh'
+      - 'netbsd/scripts/installer-lib.sh'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'netbsd/cfg_tpl/config.php.tmpl'
+      - 'tests/check-copies.sh'
+      - 'tests/db-reachable.sh'
+      - 'tests/db-make.sh'
+      - '*/scripts/process-changes.sh'
+      - '*/cfg_*/**'
+      - 'frontend/**'
+      - 'tests/front-end.sh'
+      - 'tests/netbsd/mariadb-unmixed.sh'
+      - 'tests/filter-level.sh'
+      - 'netbsd/scripts/packages-lib.sh'
+      - 'tests/boxes.py'
+      - 'tests/firewall.sh'
+      - 'tests/unfinished.sh'
+      - 'tests/own-files.sh'
+      - 'tests/check-log.sh'
+      - 'tests/site-settings.sh'
+      - 'tests/conf-update.sh'
+      - 'tests/rescue-apt.sh'
+      - 'tests/roles.sh'
+      - 'tests/services.sh'
+      - 'upgrade/rescue.sh'
+      - 'upgrade/roles.sh'
+      - 'upgrade/services.sh'
+      - 'upgrade/left.sh'
+      - 'upgrade/own-files.sh'
+      - 'upgrade/merge-site-settings.pl'
+      - 'upgrade/conf-update.*'
+      - 'upgrade/linux-legacy.sh'
+      - 'upgrade/freebsd-package.sh'
+      - 'upgrade/check.pl'
+      - 'upgrade/maia-upgrade.sh'
+      - 'tests/on-terminal.py'
+      - '.github/workflows/copies.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  copies:
+    name: Copies of maiad and the scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the copies
+        run: tests/check-copies.sh
+      # the installer's check that a database on another server can be
+      # reached (installer-lib.sh, the same in each copy), without one
+      - name: The installer's database check
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends libdbd-mysql-perl >/dev/null
+          sh tests/db-reachable.sh
+      # and the database it makes itself, on the MySQL server the runner has:
+      # names and passwords with every kind of character
+      - name: The installer's own database
+        run: |
+          sudo systemctl start mysql
+          sudo MAIA_DB_TEST=1 MAIA_TEST_ROOTPASS=root sh tests/db-make.sh
+      # an install that did not come to its end, the package programs'
+      # patience, and an upgrade on a full disk
+      - name: Installs that did not finish
+        run: sudo sh tests/unfinished.sh
+      # files of the site's own in an earlier Maia's folders, and folders that
+      # are not Maia's alone; and what --check reads out of a busy log
+      - name: The upgrade's care for the site's own files
+        run: sh tests/own-files.sh
+      - name: The check of a busy log
+        run: sh tests/check-log.sh
+      # the configuration as each platform's installer writes it, which an
+      # upgrade must not take for one that the site changed
+      - name: The configuration after an install
+        run: |
+          sh tests/site-settings.sh
+          sh tests/conf-update.sh
+      # the question about what a host does for Maia, for hosts with every
+      # choice of Maia's parts
+      - name: The upgrade's question about the host's roles
+        run: |
+          sudo apt-get install -y -q --no-install-recommends mksh >/dev/null
+          sh tests/roles.sh
+      # freshclam's service, and ports that a firewall keeps closed: what the
+      # upgrade makes of them
+      - name: The upgrade's word on services and ports
+        run: sh tests/services.sh
+      # rescue mode's packages, removed and installed again by apt, with
+      # small ones of the test's own
+      - name: Rescue mode's packages, with apt
+        run: sudo sh tests/rescue-apt.sh
+      # the ports that have to be open, and the firewalls that it knows of,
+      # with stand-ins for their commands
+      - name: The installer's word on the firewall
+        run: sh tests/firewall.sh
+      # the installers' questions (frontend/, through each platform's
+      # get-info.sh), asked as plain text with the answers on standard input:
+      # what installer.tmpl gets, and that nothing is written before the yes
+      - name: The installer's questions
+        run: sh tests/front-end.sh
+      - name: How mail is filtered for a new install's domain
+        run: |
+          sudo apt-get install -y -q --no-install-recommends libdbi-perl libdbd-sqlite3-perl >/dev/null
+          sh tests/filter-level.sh
+      - name: MariaDB's releases on NetBSD
+        run: sh tests/netbsd/mariadb-unmixed.sh
+      # and its menus and lists as whiptail and dialog draw them, on a
+      # terminal of 80 columns and on wider ones
+      - name: The installer's boxes, at 80 columns
+        run: |
+          sudo apt-get install -y -q --no-install-recommends whiptail dialog python3-pyte >/dev/null
+          /usr/bin/python3 tests/boxes.py
