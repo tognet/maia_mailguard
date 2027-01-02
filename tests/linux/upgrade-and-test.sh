@@ -686,6 +686,28 @@ fi
 rm -rf "${sa_site:?}.old"
 sa_check release
 
+note "no SpamAssassin at all, neither the release nor the package: the upgrade installs the release"
+# (that the package was on hold, above, goes back into the record afterwards:
+# the way back, at the end, is tested with it)
+sa_held=$(grep '^LOCKED=' /etc/maia/spamassassin-source)
+sed 's/^/"/; s/$/"/' /etc/maia/spamassassin-files | xargs rm -f
+rm -f /etc/maia/spamassassin-files /etc/maia/spamassassin-source
+[ -z "$(sa_perl)" ] && [ "$(sa_pkg_here)" != 1 ] && ok "there is none here now" || fail "there is still one: $(sa_perl)"
+if MAIA_INSTALL_UNATTENDED=1 bash "installers/$installer.sh" </dev/null >/tmp/upgrade-sa-missing.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+grep -n -i -A1 -e 'spamassassin' /tmp/upgrade-sa-missing.log | cut -c1-220 | head -n 40
+grep -q "SpamAssassin $sa_pinned, patched (.*), is installed: this host had none" /tmp/upgrade-sa-missing.log \
+    && ok "it said so" || fail "it did not say that it installed SpamAssassin where there was none"
+systemctl -q is-enabled spamd 2>/dev/null && fail "spamd is set to start at boot" || ok "spamd, which Maia does not use, is not set to start at boot"
+for _ in $(seq 1 90); do systemctl -q is-active maiad && break; sleep 1; done
+systemctl -q is-active maiad && ok "maiad runs" || fail "maiad does not run"
+sa_check release
+sed -i '/^LOCKED=/d' /etc/maia/spamassassin-source
+[ -z "$sa_held" ] || echo "$sa_held" >>/etc/maia/spamassassin-source
+
 note "the upgraded install, with Maia's patched SpamAssassin $sa_pinned, tested as a new one is"
 MAIA_TEST_INSTALLED=1 bash tests/linux/install-and-test.sh "$installer" \
     || fail "install-and-test.sh found problems, above"

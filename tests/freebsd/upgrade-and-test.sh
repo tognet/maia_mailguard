@@ -386,6 +386,40 @@ pkg info -e spamassassin && fail "the system's package of SpamAssassin is still 
 sh tests/sa-release-test.sh release /tmp/upgrade-ask.log
 failures=$((failures + $?))
 
+# a host without any SpamAssassin: removed with the system's packages, or
+# lost with them in an upgrade of FreeBSD
+sa_none() {
+    [ ! -f "$conf/spamassassin-files" ] || sed 's/^/"/; s/$/"/' "$conf/spamassassin-files" | xargs rm -f
+    rm -f "$conf/spamassassin-files" "$conf/spamassassin-source"
+    pkg info -e spamassassin && pkg delete -y spamassassin >/dev/null 2>&1
+    [ -z "$(sa_has)" ] && ! pkg info -e spamassassin && ok "there is no SpamAssassin here now" || fail "there is still one: $(sa_has)"
+}
+note "no SpamAssassin at all: the upgrade asks, and with no it installs the system's package"
+sa_none
+# (the roles, Enter; SpamAssassin, n; and go ahead, y)
+printf '\nn\ny\n' | MAIA_INSTALLER=$(basename "$installer" .sh) sh upgrade/maia-upgrade.sh >/tmp/upgrade-none-no.log 2>&1 \
+    && ok "the upgrade ran to its end" || { fail "the upgrade stopped with status $?:"; tail -n 20 /tmp/upgrade-none-no.log; }
+sed -n '/^==> SpamAssassin/,/(Y\/n)/p' /tmp/upgrade-none-no.log
+grep -q "SpamAssassin is not on this host, and maiad does not start without it" /tmp/upgrade-none-no.log \
+    && ok "it said that there is none" || fail "it did not say that there is none"
+sh tests/sa-release-test.sh package
+failures=$((failures + $?))
+note "and unattended, it installs Maia's patched SpamAssassin"
+sa_none
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-none.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+rm -f installer.tmpl
+grep -n -i -A1 'spamassassin' /tmp/upgrade-none.log | cut -c1-200 | head -n 40
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched (.*), is installed: this host had none" /tmp/upgrade-none.log \
+    && ok "it said so" || fail "it did not say that it installed SpamAssassin where there was none"
+sh tests/sa-release-test.sh release /tmp/upgrade-none.log
+failures=$((failures + $?))
+service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"
+
 echo
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed upgrading with $installer"
