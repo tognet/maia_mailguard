@@ -5,7 +5,7 @@
 {include file="page_head.tpl" current="stats"}
 <main class="page stats">
 <div class="stats-head">
-<h1>{$header|escape:'html':'UTF-8'}</h1>
+<h1>{$header}</h1>
 <p class="muted">{$lang.text_as_of} {$smarty.now|date_format:"%Y-%m-%d %H:%M:%S %Z"}</p>
 </div>
 {* (public.php shows this page to visitors: no tabs, chart or links then) *}

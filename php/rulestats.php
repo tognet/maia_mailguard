@@ -115,8 +115,7 @@ if (($row = $sth->fetch()) && (($total = $row["total"]) > 0)) {
     while ($row2 = $sth2->fetch()) {
         $data[] = array(
             'rule_name' => $row2['rule_name'],
-            // (escaped first: the links are added as HTML, and the page shows the result as it is)
-            'rule_description' => add_links_to_text(htmlspecialchars((string) $row2['rule_description'], ENT_QUOTES, 'UTF-8')),
+            'rule_description' => add_links_to_text($row2['rule_description']),
             'rule_score' => $row2['rule_score'],
             'rule_count' => $row2['rule_count']
         );

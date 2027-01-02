@@ -26,7 +26,7 @@
 {/if}
 <div class="brand-title">{$banner_title|escape:'html':'UTF-8'}</div>
 {if $showmenu && !$is_a_visitor}
-<div class="brand-user">{$username|escape:'html':'UTF-8'}</div>
+<div class="brand-user">{$username}</div>
 <button type="button" class="menu-toggle" data-menu-toggle aria-expanded="false">{$lang.button_menu}</button>
 {/if}
 </div>
