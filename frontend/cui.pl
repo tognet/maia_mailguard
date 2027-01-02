@@ -28,7 +28,7 @@
 use strict;
 use warnings;
 
-my %o = (backtitle => '', title => '', default => undef, defaultno => 0);
+my %o = (backtitle => '', title => '', default => undef, defaultno => 0, yes => 'Yes', no => 'No');
 my ($kind, $text, $cols, $initial, @items, @ticked);
 while (@ARGV) {
     my $a = shift @ARGV;
@@ -36,6 +36,8 @@ while (@ARGV) {
     elsif ($a eq '--title')        { $o{title}     = shift @ARGV }
     elsif ($a eq '--default-item') { $o{default}   = shift @ARGV }
     elsif ($a eq '--defaultno')    { $o{defaultno} = 1 }
+    elsif ($a eq '--yes-label')    { $o{yes} = shift @ARGV }
+    elsif ($a eq '--no-label')     { $o{no}  = shift @ARGV }
     # options of dialog's that mean nothing here
     elsif ($a =~ /^--(?:no-tags|no-collapse|cr-wrap|scrolltext|insecure)$/) { }
     elsif ($a =~ /^--(msgbox|yesno|inputbox|passwordbox|menu|checklist)$/) {
@@ -293,8 +295,8 @@ elsif ($kind eq 'checklist') {
 
 my @buttons =
       $kind eq 'msgbox' ? ({ -label => '< OK >', -onpress => \&ok })
-    : $kind eq 'yesno'  ? ({ -label => '< Yes >', -onpress => sub { done(0) } },
-                           { -label => '< No >',  -onpress => sub { done(1) } })
+    : $kind eq 'yesno'  ? ({ -label => "< $o{yes} >", -onpress => sub { done(0) } },
+                           { -label => "< $o{no} >",  -onpress => sub { done(1) } })
     :                     ({ -label => '< OK >', -onpress => \&ok },
                            { -label => '< Cancel >', -onpress => sub { done(1) } });
 my $buttons = $box->add(

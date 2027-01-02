@@ -4,12 +4,13 @@ Maia Mailguard on Debian
 How Maia is installed on Debian, and what is particular to it. Ubuntu has
 its own notes, docs/README-ubuntu.txt.
 
-  Releases     Debian 12 and 13. Debian 11 has an installer too, but
-               reached the end of its long-term support in August 2026:
-               its mirrors no longer serve all of its packages, and the
-               installer warns that it may fail.
-  Installers   installers/debian-12.sh, debian-13.sh (and debian-11.sh).
-               ./install runs the one for the release.
+  Releases     Debian 12 and 13. Debian 11's long-term support ended in
+               August 2026, and its mirrors no longer serve all of its
+               packages: there and on an earlier Debian, ./install says that
+               it is too old, and stops. To bring a Maia Mailguard on such a
+               host up to date, upgrade Debian first, and then run ./install.
+  Installers   installers/debian-12.sh, debian-13.sh. ./install runs the one
+               for the release.
   Unattended   docs/linux-unattended-install.txt
   Upgrading    run ./install again: docs/upgrade.txt
 
@@ -51,7 +52,11 @@ What goes where
                                     Smarty to the smarty3 package's folder
   /etc/mail/spamassassin            SpamAssassin's configuration (Debian's
                                     link to /etc/spamassassin), with Maia's
-                                    clamav.cf and sanesecurity.cf
+                                    clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
+                                    and the settings that keep Bayes and
+                                    TxRep in Maia's database
+                                    (bayes-txrep-sql.txt)
 
 maia.conf, maiad.conf and config.php hold the database password, so they
 are root's, mode 640, and no other account can read them but the group
@@ -92,31 +97,57 @@ Everything comes from Debian's own packages with apt, except:
   Auth_SASL, Log, Net_POP3, Numbers_Roman, Numbers_Words, and what these
   need, with Maia's copies of Mail_mimeDecode and of its IMAP client.
 - HTML Purifier 4.18.0, from files/ in the source tree.
-- On Debian 13, a third-party repository: packages.sury.org, added by
-  linux/scripts/add-php-extras.sh (/etc/apt/sources.list.d/php.list). It
-  supplies php8.4-mcrypt, which Debian 13 does not have.
-  apt may take later PHP 8.4 updates from it as well.
+
+On Debian 13, the installer added a third-party repository until December
+2026, packages.sury.org (/etc/apt/sources.list.d/php.list), for PHP's mcrypt.
+Debian 13 has that itself, and the installer adds it no longer: "apt upgrade"
+took PHP's packages from it, and with them a newer PHP than Debian's. On a
+host that still has it, ./install --check says so, unless PHP comes from it
+already. To take it away:
+
+   rm /etc/apt/sources.list.d/php.list
+   apt-get update
 
 mcrypt, which the web interface needs only to show mail that maiad stored
-encrypted, is the php-mcrypt package on Debian 12, php8.4-mcrypt from
-packages.sury.org on Debian 13, and phpseclib's mcrypt_compat in
-/usr/share/php on Debian 11.
+encrypted, is the php-mcrypt package on Debian 12, and php8.4-mcrypt on
+Debian 13.
 
 The installer removes Exim (apt-get remove --purge exim4 and its
-packages), as Postfix takes its place, and replaces /etc/locale.gen with
-one that has en_US.UTF-8 alone, then runs locale-gen. Add your own locales
-back to it if you need them.
+packages), as Postfix takes its place. It adds en_US.UTF-8 to
+/etc/locale.gen where the host does not have it, and runs locale-gen; the
+languages that the host has stay.
+
+
+The firewall
+------------
+
+The installer turns no firewall on, out of caution: a mistake there can lock
+you out of the host. It ends with the ports that have to be open, for you to
+open, with ufw's commands where that is installed. (Where firewalld runs, the
+installer opens them in it.)
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  443/tcp   the same with HTTPS
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too. ./install --check looks at the rules of ufw
+and firewalld, later on (check.txt).
 
 
 SpamAssassin
 ------------
 
-Debian's package of SpamAssassin is behind SpamAssassin's releases. The
-install with questions offers to install the current release itself, from
-Apache's own download, under /usr/local, in place of the package; an
-unattended install does so with SPAMASSASSIN=source in installer.tmpl, and
-keeps the package without it. What that does and what it changes for the
-host is in spamassassin-source.txt.
+The installer installs a patched SpamAssassin: Apache's release, with fixes
+that its developers have made since and that no release has yet, in place of
+Debian's package. An install with questions asks, with yes as the answer
+offered, and an unattended one does so unless installer.tmpl has
+SPAMASSASSIN=package. The system's updates do not cover it: newer ones come
+with a newer Maia Mailguard. What that does and what it changes for the host
+is in spamassassin-source.txt.
 
 
 The services
@@ -145,7 +176,7 @@ SpamAssassin itself.
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot-imapd and
-  dovecot-pop3d) for IMAP and POP3, and sets up Postfix's port 587 for
+  dovecot-pop3d) for IMAP and POP3, and sets up Postfix's ports 587 and 465 for
   mail programs, with a TLS certificate signed by itself in /etc/maia/tls,
   for you to replace with a real one. See mail-routing.txt.
 - clamd listens on /run/clamav/clamd.ctl, Debian's own setting, which
@@ -159,8 +190,8 @@ SpamAssassin itself.
   account maia, with the tables from files/maia-mysql-linux.sql. On a host
   with MySQL's or Percona's server, which apt-get would remove to install
   MariaDB's, the installer stops before it changes anything; --rescue can
-  replace it, with its line for the database server ticked ("Starting
-  over" in docs/upgrade.txt).
+  replace it, with its line for the database server ticked ("Rescue mode"
+  in docs/upgrade.txt).
 - Message size: Postfix takes messages of up to 25 MB (message_size_limit
   in /etc/postfix/main.cf, where main.cf sets none of its own), as maiad
   does (maia_config.size_limit, on the web interface's System
@@ -177,6 +208,9 @@ SpamAssassin itself.
 
 The web interface
 -----------------
+
+It has HTTPS, at https://HOST/maia/, with the certificate for mail, signed by
+itself until you put a real one in its place, and http beside it: https.txt.
 
 Apache serves it from /var/www/html/maia, inside its default site, at
 http://HOST/maia/. PHP is the release's own (libapache2-mod-php), with
@@ -215,11 +249,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia/admin/configtest.php
+  https://HOST/maia/admin/configtest.php
 
-Then set up the web interface at http://HOST/maia/internal-init.php, and
+Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
-http://HOST/maia/login.php?super=register.
+https://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
 and send users the digest of their quarantine. They run on one host only.

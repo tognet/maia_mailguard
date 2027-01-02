@@ -10,16 +10,19 @@
 #   install, upgrade  the installer's or the upgrade's output: its warning:
 #                     and error: lines, and lines from the programs it runs
 #                     that warn, say something failed, is deprecated, missing
-#                     or not installed, or that cannot be done (not the
+#                     or not installed, or that cannot be done, and whatever
+#                     cp, mv, rm and the like have to say (not the
 #                     upgrade's table of the host's roles: "scan  not here")
 #   configtest.pl     configtest.pl's output: rows whose result is not OK
-#                     or PASSED
+#                     or PASSED, and two rows on one line
 #   configtest.php    admin/configtest.php's page as fetched: rows that say
 #                     SKIPPED or FAILED, and what PHP printed into the page
 #   maillog           the mail log while the test ran (journalctl's output
 #                     on Linux): maiad's lines that warn or report trouble,
 #                     an error or a failure, and Postfix's warning:, error:,
 #                     fatal: and panic: lines
+#   cron              what Maia's maintenance jobs wrote to stderr when run
+#                     as cron runs them: every line, as cron mails it
 # It prints each warning, with its reason when it is expected, and the lines
 # that follow one that is not in the installer's or the upgrade's output. It
 # exits 1 when one is not expected, 0 otherwise.
@@ -57,13 +60,15 @@ for arg in "$@"; do
         -e "$b([Ee]rror|ERROR)s?:" -e "$b([Ff]ailed|FAILED|[Ff]atal|FATAL|[Pp]anic)$e" \
         -e '[Nn]ot (installed|found|available)' -e 'command not found' \
         -e "[Cc]an't (locate|connect|open|find)" -e "$b[Cc]annot$e" \
-        -e '[Nn]o such file' -e '[Pp]ermission denied' -e 'unmet' -e 'partial install' "$copy" \
+        -e '[Nn]o such file' -e '[Pp]ermission denied' -e 'unmet' -e 'partial install' \
+        -e '^(cp|mv|rm|rmdir|ln|mkdir|chmod|chown|chgrp|cat|sed|awk|grep|find|touch|tar|crontab): ' "$copy" \
       | grep -v -E -e '^ok:' -e '^==>' -e '^(ok|skip|FAIL) +- ' \
           -e 'warnings: 0, errors: 0$' -e 'is not installed, so not removed$' \
           -e '^  (scan|web|cron|mx)  +(in use|dormant|not here|yes|no) '
     ;;
   configtest.pl)
-    awk -F' : ' 'NF >= 2 { r = $NF; sub(/^ +/, "", r); if (r !~ /^(OK|PASSED)/) print }' "$copy"
+    # (NAME : RESULT, or NAME : VERSION : RESULT, a version being one word)
+    awk -F' +: +' 'NF >= 2 { if ($NF !~ /^(OK|PASSED)/ || NF > 3 || (NF == 3 && $2 ~ / /)) print }' "$copy"
     ;;
   configtest.php)
     # a row a line ("gd graphics library | SKIPPED: ..."), and what PHP
@@ -88,6 +93,9 @@ for arg in "$@"; do
       | grep -v -E -e '^maiad: (extra modules loaded|\.\.\.)' \
       | grep -i -E -e '^maiad: .*(warn|trouble|error|fail|panic|died|fatal)' \
           -e '^postfix/[^:]*: (warning|error|fatal|panic):'
+    ;;
+  cron)
+    grep -v -E '^[a-z-]+\.pl:[[:space:]]*$' "$copy"
     ;;
   *)
     echo "warnings.sh: $kind: not a kind of file it reads" >&2

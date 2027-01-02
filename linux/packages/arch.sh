@@ -10,6 +10,11 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
+# (sa_no_package)
+. ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
+
 install_scanner_packages() {
   stage "Installing packages"
 
@@ -30,8 +35,11 @@ install_scanner_packages() {
   perl-unix-syslog \
   perl-net-dns \
   perl-template-toolkit \
-  spamassassin \
   cpanminus
+
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place: frontend/sa-source.sh)
+  sa_no_package || pacman -S --noconfirm --needed spamassassin
 
   # are these  equivalent to Debian's libnet-ldap-perl?
   # perl-ldap
@@ -54,6 +62,9 @@ install_scanner_packages() {
     Crypt/CBC.pm \
     Razor2::Client::Agent \
     Encode::Detect
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 }
 
 install_web_packages() {

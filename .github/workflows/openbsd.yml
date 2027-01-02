@@ -8,14 +8,16 @@ name: openbsd
 # installs, changes the install as a site would, and runs the installer
 # again, which upgrades it: tests/openbsd/upgrade-and-test.sh.
 
-# Pull requests into maiad-hardening and pushes to it run it when they change
+# Pull requests into 1.1.0-dev run it when they change
 # what an OpenBSD install uses: the OpenBSD installer and its files, the
 # Linux copies of maiad and the scripts it installs, the upgrade, the files
 # all installers share, the OpenBSD tests or this file. It can also be
 # started by hand.
+# A merge into 1.1.0-dev does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'openbsd/**'
       - 'installers/openbsd.sh'
@@ -28,28 +30,16 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/no-nightly.sh'
+      - 'tests/roles.sh'
+      - 'tests/services.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
-      - 'tests/mailboxes-test.sh'
-      - 'tests/mail-logins.py'
-      - 'upgrade/**'
-      - '.github/workflows/openbsd.yml'
-  push:
-    branches: [maiad-hardening]
-    paths:
-      - 'openbsd/**'
-      - 'installers/openbsd.sh'
-      - 'linux/maiad'
-      - 'linux/maia_scripts/**'
-      - 'files/**'
-      - 'maia_templates/**'
-      - 'php/**'
-      - 'tests/openbsd/**'
-      - 'tests/parts-and-test.sh'
-      - 'frontend/**'
-      - 'tests/front-end.sh'
-      - 'tests/on-terminal.py'
-      - 'tests/found-screen.sh'
+      - 'tests/check-and-test.sh'
+      - 'tests/dmarc.sh'
+      - 'tests/maiad-stop.pl'
+      - 'tests/host-state.sh'
+      - 'tests/https-test.sh'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
       - 'upgrade/**'
@@ -99,7 +89,10 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/front-end.sh || exit 1
+            sh tests/roles.sh || exit 1
+            sh tests/services.sh || exit 1
             sh tests/openbsd/install-and-test.sh
 
   upgrade:
@@ -134,6 +127,7 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/openbsd/upgrade-and-test.sh
 
   # Whether this run tests a host with some of Maia's parts (the "parts"
@@ -152,14 +146,14 @@ jobs:
         id: pick
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           parts=false
           if [ "$EVENT" = workflow_dispatch ]; then
             parts=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             parts=true
-          elif echo "$changed" | grep -q -E '^(frontend/|openbsd/scripts/|installers/openbsd\.sh$|tests/parts-and-test\.sh$|\.github/workflows/openbsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(frontend/|openbsd/scripts/|installers/openbsd\.sh$|upgrade/(roles|ask|check|maia-upgrade)\.sh$|tests/(parts|check)-and-test\.sh$|\.github/workflows/openbsd\.yml$)'; then
             parts=true
           fi
           echo "some of the parts: $parts"
@@ -206,4 +200,5 @@ jobs:
           prepare: |
             pkg_add -I python%3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/parts-and-test.sh installers/openbsd.sh ${{ matrix.what }}

@@ -1,0 +1,87 @@
+name: accounts
+
+# Whose account a login is for: the web interface's own pages, against
+# databases of the test's own on the MySQL and the PostgreSQL server that the
+# runner has; and what accounts are named after: maiadbtool.pl's migration, and
+# the upgrade's part in it; and what process-quarantine.pl learns from the
+# quarantine, and as what; and that the pages show names and messages as text,
+# and let a domain administrator change his own domains only. See
+# tests/login-names.sh, tests/account-names.sh, tests/names-upgrade.sh,
+# tests/learning.sh and tests/web-pages.sh, which can also be run by hand.
+#
+# Pull requests into 1.1.0-dev and pushes to it start it when they
+# change the pages, that script, or what they go by. It takes about a minute.
+on:
+  pull_request:
+    branches: [1.1.0-dev]
+    paths: &paths
+      - 'php/**'
+      - 'files/maia-mysql.sql'
+      - 'files/maia-pgsql.sql'
+      - 'files/composer/net-imap/**'
+      - 'files/htmlpurifier-*'
+      - 'linux/cfg_tpl/config.php.tmpl'
+      - 'linux/cfg_tpl/maia.conf.tmpl'
+      - 'linux/maia_scripts/maiadbtool.pl'
+      - 'linux/maia_scripts/process-quarantine.pl'
+      - 'linux/maiad'
+      - 'upgrade/account-names.sh'
+      - 'tests/databases.sh'
+      - 'tests/account-names.sh'
+      - 'tests/learning.sh'
+      - 'tests/scan-timeout.pl'
+      - 'tests/maiad-stop.pl'
+      - 'tests/names-upgrade.sh'
+      - 'tests/login-names.sh'
+      - 'tests/web-server.sh'
+      - 'tests/web-pages.sh'
+      - 'tests/web-marks.py'
+      - 'tests/imap-stand-in.py'
+      - '.github/workflows/accounts.yml'
+  push:
+    branches: [1.1.0-dev]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accounts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accounts:
+    name: Logins and account names
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MAIA_DB_TEST: 1
+      MAIA_TEST_ROOTPASS: root
+    steps:
+      - uses: actions/checkout@v5
+      - name: The databases and what the pages need
+        run: |
+          sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
+          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-smtp php-net-socket php-auth-sasl smarty4 libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/dev/null
+          sudo systemctl start mysql postgresql
+          mysql --version; psql --version; php --version | head -n 1
+      - name: Whose account a login is for
+        run: sudo -E sh tests/login-names.sh
+      - name: What the pages show and allow
+        run: sudo -E sh tests/web-pages.sh
+      - name: What accounts are named after, and migrating that
+        run: sudo -E sh tests/account-names.sh
+      - name: The upgrade's part in it
+        run: sudo -E sh tests/names-upgrade.sh
+      - name: What is learned from the quarantine, and as what
+        run: sudo -E sh tests/learning.sh
+      # with Ubuntu's SpamAssassin: the installers' tests have Maia's own
+      - name: How long maiad lets SpamAssassin take
+        run: |
+          sudo apt-get install -y -q --no-install-recommends spamassassin >/dev/null
+          perl tests/scan-timeout.pl linux/maiad
+      - name: That maiad ends after its children
+        run: |
+          sudo apt-get install -y -q --no-install-recommends libnet-server-perl >/dev/null
+          perl tests/maiad-stop.pl linux/maiad

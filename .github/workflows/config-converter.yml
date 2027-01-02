@@ -6,12 +6,12 @@ name: config-converter
 # over from a Maia 1.0 config.php, and its check of the connection. See
 # tests/upgrade/convert-config-test.sh, which can also be run by hand.
 #
-# Pull requests into maiad-hardening and pushes to it start it when they
+# Pull requests into 1.1.0-dev and pushes to it start it when they
 # change the converter, its test or the config.php templates. It takes a
 # few seconds.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'upgrade/convert-config.php'
       - 'tests/upgrade/**'
@@ -19,7 +19,7 @@ on:
       - 'freebsd/cfg_template/config.php.tmpl'
       - '.github/workflows/config-converter.yml'
   push:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'upgrade/convert-config.php'
       - 'tests/upgrade/**'

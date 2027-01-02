@@ -1,5 +1,5 @@
-# spamassassin.pin: the SpamAssassin release that Maia Mailguard installs
-# itself, and where. One place for it: the installers read it
+# spamassassin.pin: the SpamAssassin release that Maia Mailguard installs, the
+# same on every system. One place for it: the installers read it
 # (frontend/sa-pin.sh), and so can anything else that builds SpamAssassin
 # for Maia from this source tree.
 #
@@ -8,6 +8,7 @@
 # To move to a newer release: change VERSION, SHA256, RULES and
 # RULES_SHA256, from the release's announcement
 # (https://svn.apache.org/repos/asf/spamassassin/trunk/build/announcements/),
+# take out the PATCH lines if that release has the fixes,
 # and let the tests run on it.
 
 # The release, and the SHA-256 checksum of Mail-SpamAssassin-VERSION.tar.gz
@@ -27,7 +28,14 @@ ARCHIVE=https://archive.apache.org/dist/spamassassin/source/%s
 # Why, in a few words, for the installer's question
 REASON=fixes 60 security issues that every earlier release has
 
-# The systems whose own package of SpamAssassin is behind, where the
-# installer offers this release in its place: ID-MAJOR, from /etc/os-release.
-# A system leaves the list when its package has caught up.
-SYSTEMS=debian-12 debian-13 ubuntu-24 rhel-9 rocky-9 almalinux-9
+# Fixes that this release does not have yet, SpamAssassin's own, added to it
+# before it is built: a patch in this file's folder (patch -p1), whose first
+# lines say what is in it and where it is from; how many of them there are;
+# what they are for, in a few words; and the tag that the patch gives the
+# version (4.0.3-maia20261229): the date of this set of fixes, a new one
+# whenever the patch changes, which has a host with an older one build it
+# again. No lines where the release needs none.
+PATCH=spamassassin-4.0.3-fixes.patch
+PATCH_TAG=maia20261229
+PATCH_FIXES=14
+PATCH_REASON=bugs that every release so far has: in the database, it can miscount what it knows of a sender (TxRep), lose words it has learned (Bayes), and leave a lock that stops the rest

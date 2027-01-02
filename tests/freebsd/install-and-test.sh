@@ -79,9 +79,9 @@ wait_until() {
 # sql: SQL from standard input, run in Maia's database; its rows, tab-separated
 sql() {
     if [ "$db_mode" = pgsql ]; then
-        PGPASSWORD=$password psql -h 127.0.0.1 -U maia -d maia -q -A -t -F "$(printf '\t')"
+        PGPASSWORD=$password psql -h 127.0.0.1 -U "$dbuser" -d "$dbname" -q -A -t -F "$(printf '\t')"
     else
-        mysql --batch --skip-column-names maia
+        mysql --batch --skip-column-names "$dbname"
     fi
 }
 # delivery_lines: where filtered mail goes, added to installer.tmpl
@@ -92,8 +92,8 @@ delivery_lines() {
     esac
 }
 # pg_server: PostgreSQL's server set up on this host, standing for one on
-# another server: an account maia with the test's password, and an empty
-# database maia that it owns, reached over TCP with that password. Its
+# another server: an account with the test's password, and an empty
+# database that it owns, reached over TCP with that password. Its
 # version is the one whose client Perl's driver, p5-DBD-Pg, uses: the
 # installer installs that driver, and two versions' clients conflict.
 pg_server() {
@@ -111,13 +111,13 @@ pg_server() {
     service postgresql start >/dev/null 2>&1
     if wait_until 60 su -m postgres -c "psql -q -d postgres -c 'SELECT 1'"; then ok "it runs"; else fail "it does not run: $(tail -n 3 /tmp/pg-initdb.log)"; fi
     su -m postgres -c "psql -q -d postgres -v ON_ERROR_STOP=1" <<SQL || fail "the account and the database could not be made"
-CREATE ROLE maia LOGIN PASSWORD '$password';
-CREATE DATABASE maia OWNER maia ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
+CREATE ROLE $dbuser LOGIN PASSWORD '$(printf '%s' "$password" | sed "s/'/''/g")';
+CREATE DATABASE $dbname OWNER $dbuser ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
 SQL
     if [ "$(echo "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public';" | sql | tr -d '[:space:]')" = 0 ]; then
-        ok "the account maia reaches its database over TCP, which has no tables"
+        ok "the account $dbuser reaches its database over TCP, which has no tables"
     else
-        fail "the account maia cannot reach an empty database over TCP"
+        fail "the account $dbuser cannot reach an empty database over TCP"
     fi
 }
 
@@ -136,12 +136,20 @@ installer=installers/freebsd-$major.sh
 host=mx
 domain=maia.test
 fqdn=$host.$domain
-password=test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+# (names of its own, and a password with every character that means something
+# to a shell, to SQL, or to Perl's, PHP's and Postfix's files)
+dbname=maia_mail
+dbuser=maia_app
+password="te'st\"=\\\$#&%-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 
 if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
     # tests/freebsd/upgrade-and-test.sh: the install is there already, upgraded
     note "FreeBSD $release: the install that is here"
-    password=$(sed -n "s/^\$password *= *'\(.*\)';.*/\1/p" /usr/local/etc/maia-mailguard/maia.conf)
+    # (the database and its login, as this host's maia.conf has them)
+    eval "$(perl -e '
+        our ($dsn, $username, $password); do $ARGV[0];
+        my @v = (dbname => $dsn =~ /^DBI:\w+:(?:.*?(?:database|dbname)=)?([^:;]+)/i ? $1 : "", dbuser => $username, password => $password);
+        while (my ($n, $v) = splice(@v, 0, 2)) { $v =~ s/\x27/\x27\\\x27\x27/g; print "$n=\x27$v\x27\n" }' /usr/local/etc/maia-mailguard/maia.conf)"
 else
     note "FreeBSD $release: $installer, unattended"
     if [ "$db_mode" = pgsql ]; then
@@ -151,8 +159,8 @@ HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
 DBSERVER=127.0.0.1
-DBUSER=maia
-DBNAME=maia
+DBUSER=$dbuser
+DBNAME=$dbname
 MAIAPASS=$password
 WEBSRV=$fqdn
 DBTYPE=pgsql
@@ -190,8 +198,8 @@ HOST=$host
 FQDN=$fqdn
 DOMAIN=$domain
 DBSERVER=localhost
-DBUSER=maia
-DBNAME=maia
+DBUSER=$dbuser
+DBNAME=$dbname
 MAIAPASS=$password
 WEBSRV=$fqdn
 DB_INSTALL
@@ -203,6 +211,9 @@ TMPL
     mkdir -p /usr/local/www/apache24/data/maia
     echo "another site's page" >/usr/local/www/apache24/data/maia/index.html
     echo "WEB_MAIA=move" >>installer.tmpl
+    # what is this host's own, before (tests/host-state.sh)
+    sh tests/host-state.sh before
+    failures=$((failures + $?))
     if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/install.log 2>&1; then
         ok "the installer ran to its end"
     else
@@ -212,6 +223,9 @@ TMPL
     grep -v -e '^\[[0-9]*/[0-9]*\]' -e '^Fetching ' -e '^Extracting ' -e '^Installing ' -e '^Checking integrity' \
         -e '^Proceed with ' -e '^$' /tmp/install.log | cut -c1-240 | tail -n 400
     echo "--- end of the installer's output"
+    note "what is this host's own, the ports and the services"
+    sh tests/host-state.sh after /tmp/install.log
+    failures=$((failures + $?))
 fi
 
 note "what the installer left behind"
@@ -238,9 +252,9 @@ if [ "$db_mode" = pgsql ]; then
     tables=$(echo "SELECT tablename FROM pg_tables WHERE schemaname = 'public';" | sql 2>&1 | wc -l | tr -d ' ')
     if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
     conf=/usr/local/etc/maia-mailguard
-    if grep -q "^\$dsn = 'DBI:Pg:dbname=maia;host=127.0.0.1;port=5432';" $conf/maia.conf \
-        && grep -q "DBI:Pg:dbname=maia;host=127.0.0.1;port=5432" $conf/maiad.conf \
-        && { [ "$no_web" = 1 ] || grep -q "'pgsql:host=127.0.0.1;port=5432;dbname=maia'" "$web_config"; }; then
+    if grep -q "^\$dsn = 'DBI:Pg:dbname=$dbname;host=127.0.0.1;port=5432';" $conf/maia.conf \
+        && grep -q "DBI:Pg:dbname=$dbname;host=127.0.0.1;port=5432" $conf/maiad.conf \
+        && { [ "$no_web" = 1 ] || grep -q "'pgsql:host=127.0.0.1;port=5432;dbname=$dbname'" "$web_config"; }; then
         ok "maia.conf, maiad.conf and config.php connect to PostgreSQL"
     else
         fail "the configuration does not connect to PostgreSQL: $(grep -h -E '^\$dsn|^@lookup_sql_dsn|^ *\$maia_sql_dsn' $conf/maia.conf $conf/maiad.conf $web_config 2>&1 | tr '\n' ' ')"
@@ -260,10 +274,10 @@ if [ "$db_mode" = pgsql ]; then
 else
     tables=$(echo "SHOW TABLES;" | sql 2>&1 | wc -l | tr -d ' ')
     if [ "$tables" -ge 20 ]; then ok "the database has Maia's tables ($tables)"; else fail "the database has $tables tables"; fi
-    if echo "SELECT 1;" | mysql --batch --skip-column-names -u maia -p"$password" maia >/dev/null 2>&1; then
-        ok "the maia account can log in to the database with its password"
+    if echo "SELECT 1;" | mysql --batch --skip-column-names -u "$dbuser" -p"$password" "$dbname" >/dev/null 2>&1; then
+        ok "the account $dbuser can log in to the database $dbname with its password"
     else
-        fail "the maia account cannot log in to the database"
+        fail "the account $dbuser cannot log in to the database $dbname"
     fi
 fi
 
@@ -292,6 +306,17 @@ done
 ps -ax -o user,command | grep -e '[m]aiad' -e '[c]lamd' -e '[m]ysqld' -e '[h]ttpd' -e '[p]hp-fpm' -e '[p]ostfix/master' \
     | cut -c1-110 | sort | uniq -c | sort -rn | head -n 12
 
+note "SpamAssassin"
+# (docs/spamassassin-source.txt; its own output says where it came from)
+if [ "${MAIA_TEST_SA:-release}" = package ]; then
+    sh tests/sa-release-test.sh package
+elif [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+    sh tests/sa-release-test.sh release
+else
+    sh tests/sa-release-test.sh release /tmp/install.log
+fi
+failures=$((failures + $?))
+
 note "SpamAssassin's rules"
 rules=$(find /var/db/spamassassin -name '*.cf' 2>/dev/null | wc -l | tr -d ' ')
 if [ "$rules" -ge 20 ]; then ok "sa-update fetched the rules ($rules files)"; else fail "SpamAssassin has $rules rule files in /var/db/spamassassin"; fi
@@ -302,6 +327,14 @@ if [ "$no_web" != 1 ]; then
         ok "PHP has the mcrypt extension ($(pkg info -x '^php83-(pecl-)?mcrypt' 2>/dev/null | tr '\n' ' '))"
     else
         fail "PHP has no mcrypt extension"
+    fi
+    # (what takes its place where there is no such package. An installer
+    # before this check left it out, and the upgrade installs it only where
+    # the web interface needs it)
+    if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+        [ -f /usr/local/share/pear/phpseclib/mcrypt_compat/mcrypt.php ] && [ -d /usr/local/share/pear/phpseclib/Crypt ] \
+            && ok "phpseclib, with its mcrypt_compat, is in /usr/local/share/pear" \
+            || fail "phpseclib or its mcrypt_compat is not in /usr/local/share/pear: $(ls /usr/local/share/pear/phpseclib 2>&1 | tr '\n' ' ')"
     fi
 fi
 
@@ -321,6 +354,11 @@ if [ "$status" = 0 ] && [ -z "$ct_problems" ]; then
 else
     fail "configtest.pl (status $status) reports problems, above"
 fi
+if grep -q -E '^(MySQL|PostgreSQL) Server *: +[0-9][0-9.]* : OK$' /tmp/configtest.log; then
+    ok "configtest.pl knows the database server's version, and finds it OK"
+else
+    fail "configtest.pl does not report the database server's version as OK: $(grep -E '^(MySQL|PostgreSQL) Server' /tmp/configtest.log)"
+fi
 # maiad is started as root, so configtest.pl checks that it is root's, in a
 # directory only root can change (docs/maiad-install-path.txt). Then once
 # more with /usr/local/sbin writable by its group for a moment, which it has
@@ -329,6 +367,28 @@ if grep -q '^maiad install path *: OK$' /tmp/configtest.log; then
     ok "configtest.pl finds maiad installed as it should be, in /usr/local/sbin"
 else
     fail "configtest.pl does not report maiad's install path as OK"
+fi
+
+# (on the BSDs a child that is still at work holds the port: tests/
+# maiad-stop.pl)
+note "maiad's stop, with a child that is busy"
+perl tests/maiad-stop.pl /usr/local/sbin/maiad
+failures=$((failures + $?))
+
+note "SpamAssassin's DMARC checks"
+sh tests/dmarc.sh vscan
+failures=$((failures + $?))
+
+# (its plugin is off in FreeBSD's package of SpamAssassin, frontend/
+# sa-plugins.sh; whether Razor's servers answer is not looked at. --lint alone
+# leaves the network checks out)
+note "SpamAssassin's Razor checks"
+( cd / && su -m vscan -c 'env HOME=/var/maiad spamassassin -x -D razor2 --net --lint' ) >/tmp/razor.log 2>&1
+if grep -q 'razor2 is available, version' /tmp/razor.log; then
+    ok "SpamAssassin has Razor's plugin on, and it finds its module: $(sed -n 's/.*razor2 is available, //p' /tmp/razor.log | head -n 1)"
+else
+    fail "SpamAssassin does not use Razor:"
+    head -n 5 /tmp/razor.log
 fi
 
 # A new install takes messages of up to 25 MB: Postfix, maiad
@@ -378,6 +438,12 @@ fi
 # A domain, and a policy that filters: upstream's default policy lets
 # everything through.
 note "a domain that is filtered"
+if [ "$delivery" != none ]; then
+    # (the install's own, medium without an answer)
+    grep -q "^ok: stopped in mail for $domain: viruses, and spam from a score of 7" /tmp/install.log && grep -q "^Stopped in mail for $domain, and kept in the quarantine:" /tmp/install.log \
+        && ok "the install has viruses and spam stopped in $domain's mail, and says so" \
+        || { fail "how $domain's mail is filtered is not said:"; grep -i -e 'stopped in' -e 'is filtered' /tmp/install.log; }
+fi
 if /usr/local/share/maia-mailguard/scripts/maiadbtool.pl --add-domain "$fqdn" >/tmp/add-domain.log 2>&1; then
     ok "maiadbtool.pl added the domain $fqdn"
 else
@@ -672,14 +738,14 @@ if [ "$no_web" != 1 ]; then
         # the address by the host's full name, and no other; how to become
         # the administrator is the last thing the installer says, under a
         # heading of its own
-        grep -q "http://$fqdn/maia/login.php?super=register" /tmp/install.log \
-            && grep -q "http://$fqdn/maia/admin/configtest.php" /tmp/install.log \
-            && ! grep -q 'http://[^ ]*/maia-mailguard/' /tmp/install.log \
-            && ! grep -q "http://$host/maia/" /tmp/install.log \
-            && ok "the installer names http://$fqdn/maia/ at its end, by the host's full name" \
-            || fail "the installer names another address at its end than http://$fqdn/maia/"
+        grep -q "https://$fqdn/maia/login.php?super=register" /tmp/install.log \
+            && grep -q "https://$fqdn/maia/admin/configtest.php" /tmp/install.log \
+            && ! grep -q 'https*://[^ ]*/maia-mailguard/' /tmp/install.log \
+            && ! grep -q "https*://$host/maia/" /tmp/install.log \
+            && ok "the installer names https://$fqdn/maia/ at its end, by the host's full name" \
+            || fail "the installer names another address at its end than https://$fqdn/maia/"
         last=$(grep -n "Last step: register Maia's first administrator" /tmp/install.log | tail -n 1 | cut -d: -f1)
-        [ -n "$last" ] && sed -n "$last,\$p" /tmp/install.log | grep -q "http://$fqdn/maia/login.php?super=register" \
+        [ -n "$last" ] && sed -n "$last,\$p" /tmp/install.log | grep -q "https://$fqdn/maia/login.php?super=register" \
             && [ "$(sed -n "$last,\$p" /tmp/install.log | grep -c .)" -le 7 ] \
             && ok "registering the first administrator is the installer's last word, under its own heading" \
             || { fail "registering the first administrator is not the last thing the installer says:"; tail -n 12 /tmp/install.log; }
@@ -792,7 +858,7 @@ if [ "$delivery" = local ]; then
     sh tests/mailboxes-test.sh "$domain" "$web" python3
     failures=$((failures + $?))
     if [ "$no_web" != 1 ]; then
-        _got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester';" | sql | tr -d '[:space:]')
+        _got=$(echo "SELECT COUNT(*) FROM maia_users WHERE user_name = 'tester@$domain';" | sql | tr -d '[:space:]')
         if [ "$_got" = 1 ]; then
             ok "the first login made tester's account in Maia"
         else
@@ -828,6 +894,10 @@ fi
 # PostgreSQL): on a new install; an upgraded one
 # keeps what it had.
 if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    # SpamAssassin's Bayes data and TxRep, in Maia's database
+    note "SpamAssassin's Bayes data and TxRep"
+    sh tests/sa-sql-test.sh /tmp/install.log scanned cron
+    failures=$((failures + $?))
     note "the cron jobs"
     ct=$(crontab -u vscan -l 2>/dev/null)
     n=$(printf '%s\n' "$ct" | grep -c -E "^[0-9][0-9,* ]*[[:space:]]/usr/local/share/maia-mailguard/scripts/(process-quarantine|stats-snapshot|expire-quarantine-cache|load-sa-rules|send-quarantine-digests)\.pl > /dev/null\$")
@@ -847,14 +917,17 @@ if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
         || fail "the installer does not say that it set the cron jobs up"
     # each job once, as cron runs it: as the account, with the crontab's PATH
     cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+    : >/tmp/cron-stderr.log
     for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
-        if su -m vscan -c "PATH=$cron_path /usr/local/share/maia-mailguard/scripts/$job.pl" >"/tmp/cron-$job.log" 2>&1; then
+        if su -m vscan -c "PATH=$cron_path /usr/local/share/maia-mailguard/scripts/$job.pl" >"/tmp/cron-$job.log" 2>"/tmp/cron-$job.err"; then
             ok "$job.pl runs as vscan, as cron runs it"
         else
-            fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+            fail "$job.pl, as cron runs it, stopped with status $?: $(cat "/tmp/cron-$job.log" "/tmp/cron-$job.err" | tail -n 3 | cut -c1-200 | tr '\n' ' ')"
         fi
-        # (what a job says on stderr, cron mails to the account)
         grep -v '^[[:space:]]*$' "/tmp/cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+        # what a job says on stderr, cron mails to the account at each run:
+        # checked with the warnings, at the end
+        sed "s/^/$job.pl: /" "/tmp/cron-$job.err" >>/tmp/cron-stderr.log
     done
     # setting them up again adds nothing
     before=$(crontab -u vscan -l 2>/dev/null | grep -c 'begin_maia_cron')
@@ -887,7 +960,7 @@ fi
 note "warnings"
 maiad_logged >/tmp/maillog-test.txt
 set -- configtest.pl:/tmp/configtest.log configtest.php:/tmp/configtest-php.html maillog:/tmp/maillog-test.txt
-[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log "$@"
+[ "${MAIA_TEST_INSTALLED:-0}" = 1 ] || set -- install:/tmp/install.log cron:/tmp/cron-stderr.log "$@"
 # an upgraded install is named so (debian-12-upgraded): what only the upgrade
 # leaves is listed for it alone
 platform="freebsd-${release%%-*}"
@@ -896,6 +969,50 @@ if sh tests/warnings.sh "$platform" "$@"; then
     ok "nothing warned of but what tests/expected-warnings.txt lists"
 else
     fail "warnings that tests/expected-warnings.txt does not list, above"
+fi
+
+# HTTPS for the web interface (frontend/https.sh)
+if [ "$no_web" != 1 ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "HTTPS for the web interface"
+    sh tests/https-test.sh /tmp/install.log
+    failures=$((failures + $?))
+fi
+
+# ./install --check (tests/check-and-test.sh): on this whole host, and then
+# with one thing after another broken, and with three messages sent through
+# it; after an upgrade, which keeps what the site had, that it finds no
+# problem
+if [ "$no_web" != 1 ]; then
+    note "./install --check"
+    set --
+    if [ "${MAIA_TEST_INSTALLED:-0}" = 1 ]; then
+        sh tests/check-and-test.sh whole '^Files: ' '^Configuration: ' '^Services: ' '^Jobs: ' '^SpamAssassin: ' '^Viruses: ' '^Database: '
+        failures=$((failures + $?))
+    else
+        sh tests/check-and-test.sh whole "$@"
+        failures=$((failures + $?))
+        sh tests/check-and-test.sh broken "$@"
+        failures=$((failures + $?))
+        sh tests/check-and-test.sh mail "$recipient"
+        failures=$((failures + $?))
+        sh tests/check-and-test.sh asked "scan web cron"
+        failures=$((failures + $?))
+    fi
+fi
+
+# Channels of rules for SpamAssassin: KAM's, from its own servers
+if [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "channels of rules for SpamAssassin"
+    sh tests/sa-channels-test.sh real
+    failures=$((failures + $?))
+fi
+
+# the way back from Maia's patched SpamAssassin to the system's package,
+# last: what is tested above is the release
+if [ "${MAIA_TEST_SA:-release}" != package ] && [ "${MAIA_TEST_INSTALLED:-0}" != 1 ]; then
+    note "the system's package of SpamAssassin again (frontend/sa-package-back.sh)"
+    sh tests/sa-release-test.sh back
+    failures=$((failures + $?))
 fi
 
 if [ "$failures" -gt 0 ]; then

@@ -10,6 +10,11 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
+# (sa_no_package)
+. ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
+
 install_scanner_packages() {
   stage "Installing the Perl modules"
   # continue with install
@@ -17,7 +22,12 @@ install_scanner_packages() {
   yum install -y file
   yum install -y tar
   yum install -y perl-DBI 
-  yum install -y spamassassin
+  # (not beside SpamAssassin's own release, where that is installed in the
+  # package's place: frontend/sa-source.sh)
+  sa_no_package || yum install -y spamassassin
+  # gpg, with which sa-update checks the rules it fetches, and Encode::Detect:
+  # that package brings both, but Maia's SpamAssassin needs them without it
+  yum install -y gnupg2 perl-Encode-Detect
   yum install -y perl-Archive-Zip
   yum install -y perl-Convert-UUlib
   # DBD::mysql: built from CPAN below, not Fedora's perl-DBD-MySQL
@@ -53,6 +63,9 @@ install_scanner_packages() {
     IO::Socket::INET6 \
     IP::Country::Fast \
     Crypt::Blowfish
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
 
   # DBD::mysql, built against MariaDB Connector/C. Fedora's perl-DBD-MySQL
   # (5.x) is built against MySQL's client library, which from MySQL 9

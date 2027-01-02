@@ -109,7 +109,9 @@
     $lang['text_mail_with_bad_headers'] =  "Brev med felaktig header skall ...";
     $lang['text_settings_updated'] =  "Dina mejlfiltreringsinställningar har uppdaterats.";
     $lang['text_address_added'] =  "Adress %s har länkats till ditt konto.";
+    $lang['text_address_not_free'] =  "Adressen %s tillhör ett annat konto. Be din administratör att länka den till ditt.";
     $lang['text_login_failed'] =  "auktorisering har misslyckats för '%s'.";
+    $lang['text_address_linking_off'] =  "Det är avstängt här att länka adresser. Be din administratör att länka en adress till ditt konto.";
     $lang['text_primary'] =  "Primär adress";
     $lang['text_no_addresses_linked'] =  "Inga adresser har länkats till detta konto.";
     $lang['text_new_primary_email'] =  "%s är nu din primära emejladress.";

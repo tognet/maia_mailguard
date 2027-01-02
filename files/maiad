@@ -402,7 +402,7 @@ sub ca($) {
 }
 
 $myproduct_name = 'maiad';
-$myversion_id = '1.0.6'; $myversion_date = '20261214';
+$myversion_id = '1.1.0-dev'; $myversion_date = '20270101';
 
 $myversion = "Maia Mailguard $myversion_id";
 $myversion_id_numeric =  # x.yyyzzz, allows numerical comparision, like Perl $]
@@ -8123,6 +8123,7 @@ sub child_init_hook {
   my($self) = @_;
   local $SIG{CHLD} = 'DEFAULT';
   $0 = 'maiad (virgin child)';
+  $self->maia_signals_on;  # (see run_n_children)
   eval {
     Amavis::Timing::init(); snmp_counters_init();
     # give each child process its own random sequence; perl picks the
@@ -8417,6 +8418,61 @@ sub child_finish_hook {
   $sql_wblist = undef;   # calls Amavis::Lookup::SQL::DESTROY
   $sql_policy = undef;   # calls Amavis::Lookup::SQL::DESTROY
   $ldap_policy = undef;  # calls Amavis::Lookup::LDAP::DESTROY
+}
+
+### Net::Server hooks, of the main process when it stops
+### Net::Server sends the children a TERM signal then and does not wait for
+### them. One that is busy lives on for a while; and one that waits for a
+### connection misses the signal now and then (it comes just before the wait
+### begins, and Perl acts on it only after), and lives on for half a minute.
+### On the BSDs it holds the port with it, so a maiad started meanwhile, as in
+### a restart, finds the port in use and gives up. The service scripts wait for
+### the main process alone: so it ends after its children, and repeats the
+### signal.
+###
+### Net::Server notes a child once fork() has returned. A signal to stop that
+### comes in between, in a restart soon after a start, would find a child that
+### is not on the list, and nobody would tell it to end. So these signals wait
+### until all children are noted; and in a child, until it can act on them.
+sub run_n_children {
+  my($self,@args) = @_;
+  $self->{maia_sigmask} = POSIX::SigSet->new;
+  POSIX::sigprocmask(POSIX::SIG_BLOCK(),
+    POSIX::SigSet->new(POSIX::SIGTERM(), POSIX::SIGINT(), POSIX::SIGQUIT()),
+    $self->{maia_sigmask});
+  $self->SUPER::run_n_children(@args);  # (a child does not return from this)
+  $self->maia_signals_on;
+}
+
+sub maia_signals_on {
+  my($self) = @_;
+  my($mask) = delete $self->{maia_sigmask};
+  POSIX::sigprocmask(POSIX::SIG_SETMASK(), $mask)  if $mask;
+}
+
+sub pre_server_close_hook {
+  my($self) = @_;
+  # (forgotten by Net::Server once they have their signal)
+  my($children) = $self->{server}->{children};
+  $self->{maia_children} = [ $children ? keys %$children : () ];
+}
+
+sub post_child_cleanup_hook {
+  my($self) = @_;
+  local $SIG{CHLD} = 'DEFAULT';
+  my(@left) = @{$self->{maia_children} || []};
+  my($wait) = 30;  # seconds, for what they are at; then they are killed
+  my($killed);
+  for (my $n = 0; ; $n++) {
+    @left = grep { waitpid($_, POSIX::WNOHANG()) == 0 } @left;
+    last  if !@left || $n >= 10*($wait+5);
+    kill('TERM', @left)  if $n % 20 == 19 && !$killed;  # every 2 seconds
+    if ($n >= 10*$wait && !$killed) {
+      do_log(-1, "still busy $wait seconds after the signal to stop, killed: @left");
+      kill('KILL', @left); $killed = 1;
+    }
+    select(undef, undef, undef, 0.1);
+  }
 }
 
 sub END {                # runs before exiting the module
@@ -13949,10 +14005,13 @@ sub spam_scan($$$;$$) {
       my($saved_umask) = umask;
       my($remaining_time) = alarm(0);  # check how much time is left
       eval {
-        # NOTE ON TIMEOUTS: SpamAssassin may use timer for its own purpose,
-        # disabling it before returning. It seems it only uses timer when
-        # external tests are enabled, so in order for our timeout to be
-        # useful, $sa_local_tests_only needs to be true (e.g. 1).
+        # NOTE ON TIMEOUTS: SpamAssassin is told when to stop, as the
+        # message's master_deadline: it ends the test it is in then, and the
+        # message keeps the score of those done, with TIME_LIMIT_EXCEEDED
+        # among them. It uses the timer for that. A timer of ours that is due
+        # earlier would keep it from setting its own, and only write a line in
+        # the log: so ours is due 10 seconds later, for a SpamAssassin that
+        # did not stop.
         local $SIG{ALRM} = sub {
           my($s) = Carp::longmess("SA TIMED OUT, backtrace:");
           # crop at some rather arbitrary limit
@@ -13960,7 +14019,8 @@ sub spam_scan($$$;$$) {
           do_log(-1,$s);
         };
         # prepared to wait no more than n seconds
-        alarm($sa_timeout)  if $sa_timeout > 0;
+        my($deadline) = $sa_timeout > 0 ? time + $sa_timeout : undef;
+        alarm($sa_timeout + 10)  if defined $deadline;
         # the user is given before every run, so that a run that did not
         # complete cannot leave a later one on somebody else's database
         set_sa_user($run->{user})  if defined $run->{user};
@@ -13968,7 +14028,9 @@ sub spam_scan($$$;$$) {
         do_log(5,"calling SA parse, SA version $sa_version");
         # *** note that $sa_version could be 3.0.1, which is not really numeric!
         if ($sa_version >= 3) {
-          $mail_obj = $spamassassin_obj->parse(\@lines);
+          # (SpamAssassin's own time_limit counts too, where it is shorter)
+          $mail_obj = $spamassassin_obj->parse(\@lines, 0,
+            defined $deadline ? { master_deadline => $deadline } : ());
         } else {  # 2.63 or earlier
           $mail_obj = Mail::SpamAssassin::NoMailAudit->new(data => \@lines,
                                                            add_From_line => 0);
@@ -13981,6 +14043,12 @@ sub spam_scan($$$;$$) {
         }
         my($rem_t) = alarm(0);
         do_log(4,"RETURNED FROM SA check, time left: $rem_t s");
+        do_log(-1,"SA stopped at its time limit (\$sa_timeout is $sa_timeout; ".
+                  "SpamAssassin's own is time_limit): the score is that of ".
+                  "the tests done until then")
+          if defined $deadline && time >= $deadline ||
+             $per_msg_status->get_names_of_tests_hit =~
+               /\bTIME_LIMIT_EXCEEDED\b/;
 
         { local($1,$2,$3,$4);  # avoid Perl 5.8.0..5.8.3...? taint bug
           $spam_level  = $per_msg_status->get_hits;

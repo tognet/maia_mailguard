@@ -80,6 +80,7 @@
     require_once "display.php";
     require_once "maia_db.php";
     $display_language = get_display_language($euid);
+    require_once "./locale/$display_language/auth.php";
     require_once "./locale/$display_language/display.php";
     require_once "./locale/$display_language/db.php";
     require_once "./locale/$display_language/settings.php";
@@ -298,6 +299,24 @@ if (isset($_POST["upone"])
     $bad_header_lover = ($headers_destiny == "label" ? "Y" : "N");
     $discard_bad_headers = ($headers_destiny == "discard" ? "Y" : "N");
     $spam_modifies_subj = ($modify_subject == "yes" ? "Y" : "N");
+
+    // Whether mail is checked at all, for each of the four, is a user's
+    // choice only where the system configuration gives it to users. Where it
+    // does not, settings.php shows it without the choice, and it stays as it
+    // is, for each of the addresses (null, here), whatever is sent.
+    $left = checks_left_to_users($uid);
+    if (!$left["virus"]) {
+        $bypass_virus_checks = null;
+    }
+    if (!$left["spam"]) {
+        $bypass_spam_checks = null;
+    }
+    if (!$left["banned"]) {
+        $bypass_banned_checks = null;
+    }
+    if (!$left["header"]) {
+        $bypass_header_checks = null;
+    }
     $spam_tag_level = (float) $level1;
     $spam_tag2_level = (float) $level2;
     $spam_kill_level = (float) $level3;
@@ -323,10 +342,10 @@ if (isset($_POST["upone"])
                                 "spam_lover = ?, " .
                                 "banned_files_lover = ?, " .
                                 "bad_header_lover = ?, " .
-                                "bypass_virus_checks = ?, " .
-                                "bypass_spam_checks = ?, " .
-                                "bypass_banned_checks = ?, " .
-                                "bypass_header_checks = ?, " .
+                                "bypass_virus_checks = COALESCE(?, bypass_virus_checks), " .
+                                "bypass_spam_checks = COALESCE(?, bypass_spam_checks), " .
+                                "bypass_banned_checks = COALESCE(?, bypass_banned_checks), " .
+                                "bypass_header_checks = COALESCE(?, bypass_header_checks), " .
                                 "discard_viruses = ?, " .
                                 "discard_spam = ?, " .
                                 "discard_banned_files = ?, " .
@@ -464,11 +483,16 @@ if (isset($_POST["upone"])
         }
     }
 
-    if (isset($_POST["theme_id"])) {
-        $theme_id = (trim($_POST["theme_id"]));
-        $sth = $dbh->prepare("UPDATE maia_users SET theme_id = ? WHERE id = ?");
-        $sth->execute(array($theme_id, $euid));
-
+    // Only a theme Maia has: with any other number, none of the account's
+    // pages opened any more, this one neither.
+    if (isset($_POST["theme_id"]) && is_string($_POST["theme_id"]) && ctype_digit(trim($_POST["theme_id"]))) {
+        $theme_id = intval(trim($_POST["theme_id"]));
+        $sth = $dbh->prepare("SELECT id FROM maia_themes WHERE id = ?");
+        $sth->execute(array($theme_id));
+        if ($sth->fetch()) {
+            $sth = $dbh->prepare("UPDATE maia_users SET theme_id = ? WHERE id = ?");
+            $sth->execute(array($theme_id, $euid));
+        }
     }
 
     if (isset($_POST["truncate_subject"])) {
@@ -507,6 +531,16 @@ if (isset($_POST["upone"])
     *
     *
     */
+} elseif (isset($_POST['add_email_address']) && !$enable_address_linking) {
+
+    // The settings page does not have the form then: this comes from a page
+    // that was open when linking was turned off, or was made by hand.
+    $logger->err("account '" . get_user_name($euid) . "' (id " . $euid . ") asked to link an address: refused, as linking is" .
+                 " turned off (Administration, System Configuration).");
+    $_SESSION['message'] = $lang['text_address_linking_off'];
+    header("Location: settings.php{$msid}tab=0");
+    exit();
+
 } elseif (isset($_POST['add_email_address'])) {
 
     if (isset($_POST["login"])) {
@@ -537,17 +571,29 @@ if (isset($_POST["upone"])
     if ($authenticated === true) {
         $address_id = get_email_address_id($email);
         $old_owner = get_email_address_owner($address_id);
-        if (!$old_owner) {
-            add_email_address_to_user($euid, $email);
+        if ($old_owner && $old_owner != $euid && account_exists($old_owner) && !address_is_checked()) {
+            // Another account's address, and with it that account's mail,
+            // goes to nobody on the word of a password that is good for the
+            // part before the @: that can be someone else's in this domain.
+            // An administrator can link it (Administration, Users).
+            $message = sprintf($lang['text_address_not_free'], html_text($email));
+            $logger->err("account '" . get_user_name($euid) . "' (id " . $euid . ") asked for the address '" . $email .
+                         "', which belongs to account '" . get_user_name($old_owner) . "' (id " . $old_owner . "): not linked," .
+                         " as the mail server is asked for the part before the @ alone (\$address_rewriting_type = " .
+                         $address_rewriting_type . " in config.php). An administrator can link it.");
         } else {
-            transfer_email_address_to_user($old_owner, $euid, $email);
+            if (!$old_owner) {
+                add_email_address_to_user($euid, $email);
+            } else {
+                transfer_email_address_to_user($old_owner, $euid, $email);
+            }
+            $message = sprintf($lang['text_address_added'], html_text($email));
         }
-        $message = sprintf($lang['text_address_added'], $email);
     } else {
-        $message = sprintf($lang['text_login_failed'], $login);
+        $message = sprintf($lang['text_login_failed'], html_text($login));
         // if (PEAR::isError($authenticated)) {
         if ((new PEAR)->isError($authenticated)) {
-            $message .= "<br>" . $authenticated->getMessage();
+            $message .= "<br>" . html_text($authenticated->getMessage(), true);
         }
     }
     $_SESSION['message'] = $message;
@@ -566,6 +612,11 @@ if (isset($_POST["upone"])
     } else {
         $new_login = "";
     }
+    // With changing names turned off, the form is for the password alone, and
+    // the account keeps its name, whatever name is sent with it.
+    if (!$enable_username_changes && !$super) {
+        $new_login = get_user_name($euid);
+    }
     if (isset($_POST["new_password"])) {
         $new_password = trim(stripslashes($_POST["new_password"]));
     } else {
@@ -583,11 +634,11 @@ if (isset($_POST["upone"])
     }elseif ($new_password != $confirm_new_password) {
         $message = $lang['text_password_mismatch'];
     } else {
-        $sth = $dbh->prepare("SELECT id FROM maia_users WHERE user_name = ?");
-        $res = $sth->execute(array($new_login));
+        // (another account's, whether in upper or in lower case)
+        $ids = get_user_ids_by_name($new_login);
 
-        if ($row = $sth->fetch()) {
-            if ($row["id"] != $euid) {
+        if ($ids) {
+            if ($ids[0] != $euid) {
                 $message = $lang['text_login_name_exists'];
             } else {
                 $sthupdate = $dbh->prepare("UPDATE maia_users SET password = ? WHERE id = ?");
@@ -619,7 +670,14 @@ if (isset($_POST["upone"])
     *
     */
 } elseif (isset($_POST["user_id"])) {
-    $user_id = trim($_POST["user_id"]);
+
+    // The account that the page is for, and no other that the form names.
+    $user_id = is_string($_POST["user_id"]) ? trim($_POST["user_id"]) : "";
+    if ($user_id !== (string) $euid) {
+        $logger->err("xsettings.php: user_id doesn't match.  Expected " . $euid . " but got " . intval($user_id));
+        header("Location: index.php$msid");
+        exit;
+    }
     $sth = $dbh->prepare(
         "SELECT users.id, users.email " .
               "FROM users, maia_users " .
@@ -637,13 +695,14 @@ if (isset($_POST["upone"])
             $sth2 = $dbh->prepare("UPDATE maia_users SET primary_email_id = ? WHERE id = ?");
             $res = $sth2->execute(array($email_id, $user_id));
 
-            $message = sprintf($lang['text_new_primary_email'], $address);
+            $message = sprintf($lang['text_new_primary_email'], html_text($address));
         }
     }
     $_SESSION['message'] = $message;
     header("Location: settings.php{$msid}tab=addresses");
     exit();
      */
+     $message = "";
      while ($row = $sth->fetch()) {
         $email_id = $row["id"];
         $address = $row["email"];
@@ -652,10 +711,10 @@ if (isset($_POST["upone"])
                 $sth2 = $dbh->prepare("UPDATE maia_users SET primary_email_id = ? WHERE id = ?");
                 $res = $sth2->execute(array($email_id, $user_id));
 
-                $message = sprintf($lang['text_new_primary_email'], $address);
+                $message = sprintf($lang['text_new_primary_email'], html_text($address));
             } catch (PDOException $e) {
                 if ($e->getCode() === '23000' && isset($e->errorInfo[1]) && $e->errorInfo[1] == 1062) {
-                    $message = sprintf("Error: %s is already set as the primary email address for another account.", htmlspecialchars($address));
+                    $message = sprintf("Error: %s is already set as the primary email address for another account.", html_text($address));
                 } else {
                     throw $e;
                 }

@@ -105,18 +105,43 @@ sh tests/found-screen.sh "$installer" && ok "what is here is shown, and can be l
     || fail "the installer's first screen on a host with Maia is not right, above"
 
 note "the upgrade"
+# (what the upgrade is to bring: tests/dmarc.sh)
+had_dmarc=0
+perl -MMail::DMARC::PurePerl -e 1 2>/dev/null && had_dmarc=1
+# (Perl's MySQL driver as an installer before this built it, which NetBSD 11
+# stops: nothing says how it was built)
+driver_note=$(perl -MDBD::mysql -e 'print $INC{"DBD/mysql.pm"} =~ s/[.]pm$//r')/maia-unsigned-char
+[ -f "$driver_note" ] && ok "the installer built DBD::mysql with characters unsigned" || fail "there is no $driver_note"
+rm -f "$driver_note"
 echo UPGRADE >>installer.tmpl
+# (freshclam's service, which is set to start at boot, does not run)
+/etc/rc.d/freshclamd stop >/dev/null 2>&1
+sleep 2; /etc/rc.d/freshclamd status >/dev/null 2>&1 && fail "freshclamd could not be stopped"
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade.log 2>&1; then
     ok "the upgrade ran to its end"
 else
     fail "the upgrade stopped with status $?"
 fi
 cat /tmp/upgrade.log
+if [ "$had_dmarc" = 1 ]; then
+    echo "Mail::DMARC was here before the upgrade"
+elif grep -q '^SpamAssassin then checks mail against the DMARC policy' /tmp/upgrade.log && perl -MMail::DMARC::PurePerl -e 1 2>/dev/null; then
+    ok "it said that mail that fails DMARC scores higher from now on, and installed Mail::DMARC"
+else
+    fail "it did not say so, or Mail::DMARC is not here after it"
+fi
 # what it warned about, checked against tests/expected-warnings.txt
 if sh tests/warnings.sh "netbsd-$release" upgrade:/tmp/upgrade.log; then
     ok "the upgrade warned of nothing but what tests/expected-warnings.txt lists"
 else
     fail "the upgrade warned of things tests/expected-warnings.txt does not list, above"
+fi
+if [ "${release%%.*}" -ge 11 ]; then
+    grep -q "Perl's MySQL driver, DBD::mysql, is built again" /tmp/upgrade.log && [ -f "$driver_note" ] \
+        && ok "the upgrade built DBD::mysql again, for NetBSD 11" || fail "the upgrade did not build DBD::mysql again"
+else
+    grep -q 'DBD::mysql, is built again' /tmp/upgrade.log && fail "the upgrade built DBD::mysql again, though NetBSD $release takes it as it is" \
+        || ok "DBD::mysql is left as it is: NetBSD $release takes it"
 fi
 backup=$(ls -d /var/backups/maia-upgrade-* 2>/dev/null | sort | tail -n 1)
 # NetBSD's own Postfix is the one in use here (as before 1.0.6, above): the
@@ -161,6 +186,9 @@ maiad_runs && ok "maiad runs" || fail "maiad does not run"
 grep -q 'configtest.pl reports the problems' /tmp/upgrade.log && fail "configtest.pl reported problems" \
     || ok "configtest.pl, at its end, reported nothing"
 
+grep -q "^  - freshclamd, which fetches ClamAV's new signatures, is started" /tmp/upgrade.log && /etc/rc.d/freshclamd status >/dev/null 2>&1 \
+    && ok "freshclamd runs, which the upgrade said that it would start" || fail "freshclamd does not run, or the upgrade did not say that it starts it"
+
 note "clamd's socket in a group maiad does not keep"
 # the upgrade says so, and gives the commands that set it right: clamd.conf
 # back to ClamAV's group, and maiad keeping that group too
@@ -197,6 +225,10 @@ grep -q -e 'those in between are' -e 'maiad takes no message larger than' /tmp/u
     && fail "the upgrade says maiad and Postfix take different sizes: $(grep -e 'those in between' -e 'takes no message' /tmp/upgrade.log)" \
     || ok "the upgrade says nothing about message sizes, the same in maiad and Postfix"
 
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+    && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
+    || fail "it did not say what it would do with SpamAssassin"
+
 note "the upgraded install, tested as a new one is"
 MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 # maiad and the scripts the upgrade put in place point at pkgsrc's Perl too
@@ -205,6 +237,9 @@ MAIA_TEST_INSTALLED=1 sh tests/netbsd/install-and-test.sh || fail "install-and-t
     || fail "the upgrade's maiad or configtest.pl: $(head -n 1 /usr/local/sbin/maiad), $(head -n 1 "$scripts/configtest.pl")"
 
 note "upgrading again changes nothing"
+# (but that clamd, which is set to start at boot and does not run, is started)
+/etc/rc.d/clamd stop >/dev/null 2>&1
+sleep 2; /etc/rc.d/clamd status >/dev/null 2>&1 && fail "clamd could not be stopped"
 before=$(backups)
 if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-again.log 2>&1 \
         && grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = "$before" ]; then
@@ -213,12 +248,15 @@ else
     fail "upgrading again changed something, or stopped"
     cat /tmp/upgrade-again.log
 fi
+grep -q "^  - clamd, the virus scanner's daemon, is started" /tmp/upgrade-again.log && /etc/rc.d/clamd status >/dev/null 2>&1 \
+    && ok "clamd runs, which the upgrade said that it would start" || fail "clamd does not run, or the upgrade did not say that it starts it"
 grep -q "clamd's socket is in the" /tmp/upgrade-again.log \
     && fail "upgrading again still says clamd's socket is out of maiad's reach" \
     || ok "upgrading again says nothing about clamd's socket"
 
 note "rollback.sh puts the install back as it was"
-sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sh "$backup/rollback.sh" >/tmp/rollback.log 2>&1 && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sed 's/^/  /' /tmp/rollback.log
 [ ! -e "$scripts/configtest.pl" ] && ok "configtest.pl is gone again, as before the upgrade" \
     || fail "configtest.pl is still there"
 [ ! -e "$templates/digest.tpl.pkgnew" ] && grep -q "this site's own change" "$templates/digest.tpl" \
@@ -226,6 +264,10 @@ sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh
 _n=0
 until maiad_runs || [ "$_n" -ge 60 ]; do sleep 1; _n=$((_n + 1)); done
 maiad_runs && ok "maiad runs" || fail "maiad does not run"
+
+note "and SpamAssassin's package, in place of the release the upgrade put there"
+sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
 
 echo
 if [ "$failures" -gt 0 ]; then

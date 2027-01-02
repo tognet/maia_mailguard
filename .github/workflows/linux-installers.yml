@@ -9,7 +9,7 @@ name: linux-installers
 # running in it, as on a real host (tests/linux/start-system.sh).
 #
 # Tested: almalinux-9, almalinux-10, arch, centos-10, debian-12, debian-13,
-# rocky-9, rocky-10 and ubuntu-24; fedora-44 and fedora-45, which are
+# rocky-9, rocky-10, ubuntu-24 and ubuntu-26; fedora-44 and fedora-45, which are
 # installers/fedora.sh on Fedora 44 and 45; debian-13-pgsql, which is
 # installers/debian-13.sh with its database on a PostgreSQL server
 # (MAIA_TEST_DB=pgsql); and some of Maia's parts on a host, with
@@ -17,20 +17,19 @@ name: linux-installers
 # interface alone, -web-cron the web interface with the maintenance jobs,
 # -mx-scan the mail server with its scanner, and any other system does
 # when its installer changed.
-# SpamAssassin: an unattended install keeps the system's package, which the
-# tests above have. debian-12-sa-source, debian-13-sa-source,
-# ubuntu-24-sa-source and rocky-9-sa-source ask for the release that
-# files/spamassassin.pin names, built from Apache's own download, in the
-# package's place (MAIA_TEST_SA=source, SPAMASSASSIN=source in
-# installer.tmpl). A change to the pin alone tests these.
+# SpamAssassin: every install has the release that files/spamassassin.pin
+# names, built from Apache's own download, in place of the system's package
+# (docs/spamassassin-source.txt), and each test ends with the way back to the
+# package. debian-13-sa-package and rocky-10-sa-package keep the package
+# (MAIA_TEST_SA=package, SPAMASSASSIN=package in installer.tmpl). A change to
+# the pin, or to the fixes it adds, tests every system.
 # Where filtered mail goes, by Maia's table of domains: debian-13-pgsql
 # sends it on to another mail server (MAIA_TEST_DELIVERY=server); debian-12
 # leaves Postfix's routing as it was, with an installer.tmpl that has none of
 # the lines for it; the others deliver it to mailboxes on the host, with
 # IMAP, POP3 and port 587 (MAIA_TEST_DELIVERY=local, tests/mailboxes-test.sh).
 # Not tested: rhel-9 and rhel-10, whose packages need a Red Hat
-# subscription; and debian-11, whose long-term support ended on 31 August
-# 2026 and whose packages the mirrors no longer all serve.
+# subscription.
 #
 # It also tests the upgrade (docs/upgrade.txt): the "upgrade" job installs an
 # earlier Maia on Debian 12, with the installer of that version, changes a
@@ -42,16 +41,18 @@ name: linux-installers
 # An installer's --rescue is tested by rescue.yml.
 #
 # Only changes to the Linux installers and the files they share start it:
-# pull requests into maiad-hardening and pushes to it. A change to one
+# pull requests into 1.1.0-dev. A change to one
 # installer, or to its package lines (linux/packages), tests that installer;
 # a change to what they share (linux/scripts, linux/extras, linux/etc,
 # linux/cfg_tpl, tests/linux, this file) tests them all. The upgrade is
 # tested when the upgrade (upgrade/), what the installers share, or the
 # Debian 12 installer or its package lines change. A run started by hand tests the
 # installers named for it, and the upgrade when "upgrade" is named, or all.
+# A merge into 1.1.0-dev does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'installers/*.sh'
       - '!installers/freebsd-*.sh'
@@ -62,34 +63,19 @@ on:
       - 'linux/packages/**'
       - 'tests/linux/**'
       - 'tests/parts-and-test.sh'
+      - 'tests/host-state.sh'
+      - 'tests/https-test.sh'
       - 'frontend/**'
       - 'files/spamassassin.pin'
+      - 'files/spamassassin-*.patch'
+      - 'files/maia-sa-update'
+      - 'files/sa-channels/**'
+      - 'tests/sa-*.sh'
       - 'tests/front-end.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
-      - 'tests/smtp-*.py'
-      - 'tests/mailboxes-test.sh'
-      - 'tests/mail-logins.py'
-      - 'tests/mail-setup-own-test.sh'
-      - 'upgrade/**'
-      - '.github/workflows/linux-installers.yml'
-  push:
-    branches: [maiad-hardening]
-    paths:
-      - 'installers/*.sh'
-      - '!installers/freebsd-*.sh'
-      - 'linux/scripts/**'
-      - 'linux/extras/**'
-      - 'linux/etc/**'
-      - 'linux/cfg_tpl/**'
-      - 'linux/packages/**'
-      - 'tests/linux/**'
-      - 'tests/parts-and-test.sh'
-      - 'frontend/**'
-      - 'files/spamassassin.pin'
-      - 'tests/front-end.sh'
-      - 'tests/on-terminal.py'
-      - 'tests/found-screen.sh'
+      - 'tests/check-and-test.sh'
+      - 'tests/dmarc.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
@@ -102,8 +88,8 @@ on:
         description: >-
           Installers to test, separated by spaces (almalinux-9 almalinux-10 arch
           centos-10 debian-12 debian-13 debian-13-pgsql fedora-44
-          fedora-45 rocky-9 rocky-10 ubuntu-24; fedora for both Fedoras; any
-          of them with -web, -web-cron or -mx-scan for some of Maia's parts,
+          fedora-45 rocky-9 rocky-10 ubuntu-24 ubuntu-26; fedora for both
+          Fedoras; any of them with -web, -web-cron or -mx-scan for some of Maia's parts,
           such as rocky-10-web), and upgrade for the upgrade test; or all
         type: string
         default: 'all'
@@ -133,23 +119,23 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           CHOSEN: ${{ inputs.installer }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24"
+          systems="almalinux-9 almalinux-10 arch centos-10 debian-12 debian-13 fedora-44 fedora-45 rocky-9 rocky-10 ubuntu-24 ubuntu-26"
           # some of Maia's parts (tests/parts-and-test.sh): the web interface
           # alone, and the mail server with its scanner, on Debian 13 and
           # Rocky Linux 10; on another system when its own installer changed,
           # or when asked for by name (rocky-9-web, arch-mx-scan...)
           parts="debian-13-web debian-13-web-cron debian-13-mx-scan rocky-10-web rocky-10-web-cron rocky-10-mx-scan"
-          # SpamAssassin from its own release, on four of the systems that
-          # files/spamassassin.pin names
-          sasource="debian-12-sa-source debian-13-sa-source ubuntu-24-sa-source rocky-9-sa-source"
-          all="$systems debian-13-pgsql $parts $sasource"
+          # SpamAssassin as the system's package, where the others have
+          # Maia's patched one
+          sapackage="debian-13-sa-package rocky-10-sa-package"
+          all="$systems debian-13-pgsql $parts $sapackage"
           # the installer a test runs: fedora-44 and fedora-45 run fedora.sh,
           # debian-13-pgsql debian-13.sh (against PostgreSQL), rocky-10-web
           # rocky-10.sh
           installer_of() {
-            _i=${1%-pgsql}; _i=${_i%-sa-source}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
+            _i=${1%-pgsql}; _i=${_i%-sa-package}; _i=${_i%-web-cron}; _i=${_i%-web}; _i=${_i%-mx-scan}
             case "$_i" in fedora-*) echo fedora ;; *) echo "$_i" ;; esac
           }
           upgrade=false
@@ -186,7 +172,7 @@ jobs:
             upgrade=true
           else
             echo "changed:"; echo "$changed" | sed 's/^/  /'
-            if echo "$changed" | grep -q -E '^(frontend/|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/parts-and-test\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            if echo "$changed" | grep -q -E '^(frontend/|files/maia-sa-update$|files/sa-channels/|tests/sa-|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/(parts-and-test|host-state|https-test)\.sh$|tests/smtp-|tests/mailboxes-test\.sh$|tests/mail-logins\.py$|tests/mail-setup-own-test\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               echo "something every installer uses changed: every installer is tested"
               list=$all
             else
@@ -198,9 +184,9 @@ jobs:
                 fi
               done
             fi
-            # the pin: SpamAssassin from its own release, where that is tested
-            if echo "$changed" | grep -q -x 'files/spamassassin.pin'; then
-              for target in $sasource; do
+            # the pin: every system gets that release
+            if echo "$changed" | grep -q -x -e 'files/spamassassin\.pin' -e 'files/spamassassin-.*\.patch'; then
+              for target in $systems debian-13-pgsql; do
                 case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
               done
             fi
@@ -215,7 +201,14 @@ jobs:
                 done
               fi
             done
-            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin\.pin$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/found-screen\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
+            # the upgrade's questions, and the check: hosts with some of
+            # Maia's parts are asked too
+            if echo "$changed" | grep -q -E '^(upgrade/(roles|ask|check|maia-upgrade)|tests/check-and-test)\.sh$'; then
+              for target in debian-13-mx-scan debian-13-web-cron rocky-10-web; do
+                case " $list " in *" $target "*) ;; *) list="$list $target" ;; esac
+              done
+            fi
+            if echo "$changed" | grep -q -E '^(upgrade/|frontend/|files/spamassassin(\.pin|-.*\.patch)$|linux/(scripts|extras|etc|cfg_tpl)/|tests/linux/|tests/(found-screen|check-and-test)\.sh$|installers/debian-12\.sh$|linux/packages/debian-12\.sh$|\.github/workflows/linux-installers\.yml$)'; then
               upgrade=true
             fi
           fi
@@ -255,7 +248,7 @@ jobs:
       - name: A fresh system for ${{ matrix.installer }}, with systemd
         run: |
           system="${{ matrix.installer }}"
-          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}; system=${system%-sa-source}
+          system=${system%-web-cron}; system=${system%-web}; system=${system%-mx-scan}; system=${system%-sa-package}
           case "$system" in
             almalinux-9)  image=almalinux:9 ;;
             almalinux-10) image=almalinux:10 ;;
@@ -269,6 +262,7 @@ jobs:
             rocky-9)      image=rockylinux/rockylinux:9 ;;
             rocky-10)     image=rockylinux/rockylinux:10 ;;
             ubuntu-24)    image=ubuntu:24.04 ;;
+            ubuntu-26)    image=ubuntu:26.04 ;;
             *) echo "no image for ${{ matrix.installer }}"; exit 1 ;;
           esac
           bash tests/linux/start-system.sh "$image"
@@ -279,12 +273,12 @@ jobs:
           # fedora-44 and fedora-45: installers/fedora.sh; debian-13-pgsql:
           # installers/debian-13.sh, with its database PostgreSQL's
           db=mysql
-          sa=package
+          sa=release
           case "$installer" in
             fedora-*) installer=fedora ;;
             *-pgsql) installer=${installer%-pgsql}; db=pgsql ;;
-            # SpamAssassin from its own release, in the package's place
-            *-sa-source) installer=${installer%-sa-source}; sa=source ;;
+            # SpamAssassin as the system's package
+            *-sa-package) installer=${installer%-sa-package}; sa=package ;;
           esac
           # where filtered mail goes: on to another mail server
           # (DELIVERY=server) with PostgreSQL; as it was, with no line for it
@@ -292,10 +286,14 @@ jobs:
           # others
           case "${{ matrix.installer }}" in
             *-pgsql) delivery=server ;;
-            debian-12 | debian-12-sa-source) delivery=none ;;
+            debian-12) delivery=none ;;
             *) delivery=local ;;
           esac
-          echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa"
+          # Rocky Linux 9: a firewalld that runs already
+          case "${{ matrix.installer }}" in rocky-9) firewalld=1 ;; *) firewalld=0 ;; esac
+          # an install that is stopped on its way, and started again
+          case "${{ matrix.installer }}" in debian-13|rocky-10) interrupt=1 ;; *) interrupt=0 ;; esac
+          echo "installers/$installer.sh, database: $db, filtered mail: $delivery, SpamAssassin: $sa, firewalld: $firewalld"
           case "${{ matrix.installer }}" in
             # some of Maia's parts: tests/parts-and-test.sh
             *-web|*-web-cron|*-mx-scan)
@@ -305,7 +303,7 @@ jobs:
               case "$installer" in fedora-*) installer=fedora ;; esac
               docker exec -w /root/maia maia-test sh tests/parts-and-test.sh "installers/$installer.sh" "$what"
               ;;
-            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
+            *) docker exec -e MAIA_TEST_DB=$db -e MAIA_TEST_DELIVERY=$delivery -e MAIA_TEST_SA=$sa -e MAIA_TEST_FIREWALLD=$firewalld -e MAIA_TEST_INTERRUPT=$interrupt -w /root/maia maia-test bash tests/linux/install-and-test.sh "$installer" ;;
           esac
 
   upgrade:

@@ -131,11 +131,43 @@ else
     esac
 fi
 
-# leave: Cancel, Esc, "no" at the summary, or the end of the answers
-leave() {
-    if [ "$mode" = menus ]; then
+# The boxes are drawn on the terminal's second screen, where it has one, as
+# editors are: what was said before them is there again after them, and
+# above, for whoever scrolls back. Elsewhere (a system's own console), the
+# screen is cleared after them.
+#
+# ui_screen_on: before a script's first box; ui_screen_off: after its last
+# one, and whenever the script ends. ui_second: this terminal has two.
+ui_on=0 ui_second=0
+case "${TERM:-}" in
+xterm* | screen* | tmux* | rxvt* | konsole* | vte* | gnome* | alacritty* | foot* | *kitty* | st | st-*) ui_second=1 ;;
+esac
+ui_screen_on() {
+    [ "$mode" = menus ] && [ "$ui_on" = 0 ] || return 0
+    ui_on=1
+    trap ui_screen_off EXIT
+    trap 'ui_screen_off; exit 130' INT TERM HUP
+    if [ "$ui_second" = 1 ]; then printf '\033[?1049h\033[H\033[2J' >/dev/tty; fi
+}
+ui_screen_off() {
+    [ "$ui_on" = 1 ] || return 0
+    ui_on=0
+    if [ "$ui_second" = 1 ]; then
+        printf '\033[?1049l' >/dev/tty
+    else
         clear >/dev/tty 2>/dev/null || true
     fi
+}
+
+# ui_esc: whether Esc leaves a box. Debian and Ubuntu have taught it to their
+# whiptail; everywhere else whiptail takes no notice of it.
+ui_esc() {
+    [ "$menu_prog" != whiptail ] || grep -q -E '^(ID|ID_LIKE)=.*(debian|ubuntu)' "${MAIA_OS_RELEASE:-/etc/os-release}" 2>/dev/null
+}
+
+# leave: Cancel, Esc, "no" at the summary, or the end of the answers
+leave() {
+    ui_screen_off
     say ""
     if [ -n "${MAIA_INSTALL_MENUS_ADDED:-}" ]; then
         say "The installer was left: nothing of Maia was installed, and nothing changed."
@@ -146,9 +178,21 @@ leave() {
     exit 1
 }
 
-# box_height TEXT EXTRA: rows for a box with that text, wrapped at 68
-# columns: no more than the terminal has (24, where it does not say),
-# less the lines around a box
+# box_cols: how wide a box is, as the terminal is now: 74 of 80 columns; on
+# a wider one its width less a margin, up to 110, past which a paragraph is
+# hard to read. (A terminal that does not say is taken for 80.)
+box_cols() {
+    _cols=$(stty size </dev/tty 2>/dev/null) || _cols=
+    _cols=${_cols##* }
+    case "$_cols" in "" | *[!0-9]*) _cols=80 ;; esac
+    [ "$_cols" -ge 46 ] || _cols=80
+    _cols=$((_cols - 6))
+    [ "$_cols" -le 110 ] || _cols=110
+    echo "$_cols"
+}
+# box_height TEXT EXTRA: rows for a box with that text, wrapped at its width
+# less its border and margins: no more than the terminal has (24, where it
+# does not say), less the lines around a box
 box_rows() {
     _rows=$(stty size </dev/tty 2>/dev/null) || _rows=
     _rows=${_rows%% *}
@@ -157,21 +201,13 @@ box_rows() {
     echo $((_rows - 3))
 }
 box_need() {
-    printf '%s\n' "$1" | awk -v extra="$2" '
-        { n += (length($0) == 0) ? 1 : int((length($0) + 67) / 68) }
+    printf '%s\n' "$1" | awk -v extra="$2" -v wide="$(($(box_cols) - 6))" '
+        { n += (length($0) == 0) ? 1 : int((length($0) + wide - 1) / wide) }
         END { print n + extra }'
 }
 box_height() {
     _need=$(box_need "$1" "$2") _most=$(box_rows)
     if [ "$_need" -gt "$_most" ]; then echo "$_most"; else echo "$_need"; fi
-}
-# scroll_if_tall TEXT EXTRA: whiptail cuts a text taller than its box
-# short, unless told to let it scroll (dialog and bsddialog scroll it
-# themselves); prints the option, when it is needed
-scroll_if_tall() {
-    [ "$menu_prog" = whiptail ] || return 0
-    [ "$(box_need "$1" "$2")" -gt "$(box_rows)" ] && echo --scrolltext
-    return 0
 }
 # wt ARGS: one box, drawn by $menu_prog on the terminal; the answer is
 # printed. The programs take the same boxes and arguments; the options that
@@ -180,21 +216,88 @@ scroll_if_tall() {
 # standard error for what Perl may have to say.
 # shellcheck disable=SC2086
 wt() {
+    # (these go back to the first screen after each box: to the second again.
+    # dialog draws on the first one, unless told to leave that to the terminal)
+    _tite=
+    if [ "$ui_on$ui_second" = 11 ]; then
+        case "$menu_prog" in cui | bsddialog | dialog) printf '\033[?1049h' >/dev/tty ;; esac
+        [ "$menu_prog" = dialog ] && _tite=--keep-tite
+    fi
     if [ "$menu_prog" = cui ]; then
         "$menu_perl" ./frontend/cui.pl --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty </dev/tty
     else
-        "$menu_prog" $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty
+        "$menu_prog" $_tite $text_as_is --backtitle "$backtitle" "$@" 3>&1 1>/dev/tty 2>&3 </dev/tty
     fi
+}
+
+# ui_pages TITLE TEXT EXTRA: a text that is taller than there is room for, in
+# a box that needs EXTRA rows beside it: all but its last part, in boxes of
+# their own, with Enter for the next. ui_text is what is left for the box
+# itself, and ui_title its title; both are what they were where all of it
+# fits. Status 1 when it was left (Esc).
+#
+# (Else whiptail puts the cursor into such a text, and takes no Enter for an
+# answer before a Tab, or cuts it short above a list. dialog shows no box at
+# all where there is no room for a list under its text.) A page ends with a
+# paragraph where it can, but for the last, which would leave a question with
+# nothing above it; or before a line of a list.
+ui_pages() {
+    ui_title=$1 ui_text=$2
+    [ "$(box_need "$2" "$3")" -gt "$(box_rows)" ] || return 0
+    _most=$(box_rows)
+    _pages=$(printf '%s\n' "$2" | fold -s -w "$(($(box_cols) - 6))" | awk -v full="$((_most - 7))" -v last="$((_most - $3))" '
+        { sub(/[ \t]+$/, ""); line[++n] = $0 }
+        function put(from, to,   i) {
+            while (from <= to && line[from] == "") from++
+            while (to >= from && line[to] == "") to--
+            for (i = from; i <= to; i++) print line[i]
+        }
+        END {
+            if (last < 3) last = 3
+            for (i = 1; i <= n; i++) if (line[i] == "") final = i
+            more = int((n - last + full - 1) / full)
+            at = 0
+            while (more > 0) {
+                # the page ends after this many lines at least, and at most
+                low = n - at - last - (more - 1) * full
+                if (low < 1) low = 1
+                high = full < n - at - 1 ? full : n - at - 1
+                end = 0
+                for (i = high; i >= low && !end; i--) if (line[at + i] == "" && at + i != final) end = i
+                for (i = high; i >= low && !end; i--) if (line[at + i + 1] ~ /^ *- /) end = i
+                if (!end && final > at && final - at >= low && final - at <= high) end = final - at
+                if (!end) end = high
+                put(at + 1, at + end); print "\f"
+                at += end; more--
+            }
+            put(at + 1, n)
+        }')
+    _of=$(($(printf '%s\n' "$_pages" | grep -c "$(printf '\f')") + 1))
+    _ok=--ok-label
+    [ "$menu_prog" = whiptail ] && _ok=--ok-button
+    _page=1
+    while [ "$_page" -lt "$_of" ]; do
+        ui_text=$(printf '%s\n' "$_pages" | awk -v page="$_page" 'BEGIN { p = 1 } /^\f$/ { p++; next } p == page')
+        wt --title "$1 ($_page of $_of)" "$_ok" More --msgbox "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)" || return 1
+        _page=$((_page + 1))
+    done
+    ui_text=$(printf '%s\n' "$_pages" | awk -v page="$_of" 'BEGIN { p = 1 } /^\f$/ { p++; next } p == page')
+    ui_title="$1 ($_of of $_of)"
 }
 
 # show_text TEXT: for plain text questions, wrapped and set in a little
 show_text() { printf '%s\n' "$1" | fold -s -w 74 | sed -e 's/[[:space:]]*$//' -e 's/^/  /' >&2; }
 
-# ui_note TITLE TEXT
-# shellcheck disable=SC2046
+# ui_note TITLE TEXT: status 1 when it was left (Esc)
 ui_note() {
     case "$mode" in
-    menus) wt --title "$1" $(scroll_if_tall "$2" 7) --msgbox "$2" "$(box_height "$2" 7)" 74 || true ;;
+    menus)
+        ui_title=$1 ui_text=$2
+        # (dialog, bsddialog and cui.pl scroll a text alone themselves, and
+        # Enter is an answer there)
+        [ "$menu_prog" != whiptail ] || ui_pages "$1" "$2" 7 || return 1
+        wt --title "$ui_title" --msgbox "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)" || return 1
+        ;;
     *) say ""; say "$1"; show_text "$2" ;;
     esac
 }
@@ -287,7 +390,9 @@ ui_input() {
     menus)
         _box=--inputbox _stars=
         if [ "${4:-}" = secret ]; then _box=--passwordbox _stars=$stars; fi
-        wt --title "$1" $_stars "$_box" "$2" "$(box_height "$2" 8)" 74 "$3" || return 1
+        ui_title=$1 ui_text=$2
+        [ "$menu_prog" = cui ] || ui_pages "$1" "$2" 8 || return 1
+        wt --title "$ui_title" $_stars "$_box" "$ui_text" "$(box_height "$ui_text" 8)" "$(box_cols)" "$3" || return 1
         ;;
     *)
         say ""
@@ -310,16 +415,52 @@ ui_input() {
     esac
 }
 
+# ui_room: how long a line of a menu or a list can be: a box's width less what
+# the programs draw beside it: the sides of the box, and of the list in it,
+# "[*] " before each line, and a bar where the list scrolls
+# (tests/boxes.py room PROGRAM measures it)
+ui_room() { echo $(($(box_cols) - 12)); }
+# ui_fit ROOM LABEL: a line of a menu or a list, no longer than ROOM. What is
+# after a tab in it, a path for instance, is there only where all of it fits;
+# a line that is too long without that ends with "..." after a whole word.
+# (whiptail draws a longer one over the side of its box, which is broken from
+# there on, and bsddialog cuts it in the middle of a word.)
+ui_fit() {
+    printf '%s\n' "$2" | awk -v room="$1" -F '\t' '{
+        all = $0; gsub(/\t/, "", all)
+        line = length(all) <= room ? all : $1
+        if (length(line) > room) {
+            t = substr(line, 1, room - 2)
+            sub(/[^ ]*$/, "", t)
+            if (length(t) < room / 2) t = substr(line, 1, room - 3)
+            sub(/[ ,;:(]+$/, "", t)
+            line = t "..."
+        }
+        print line
+    }'
+}
+# ui_whole LABEL: all of it, where there is no box
+ui_whole() { printf '%s\n' "$1" | tr -d '\t'; }
+
 # ui_menu TITLE TEXT DEFAULT TAG LABEL [TAG LABEL ...]: prints the chosen tag
+# (LABEL: see ui_fit)
 ui_menu() {
     _title=$1 _text=$2 _default=$3
     shift 3
     case "$mode" in
     menus)
         _count=$(($# / 2))
+        _room=$(ui_room) _n=$_count
+        while [ "$_n" -gt 0 ]; do
+            set -- "$@" "$1" "$(ui_fit "$_room" "$2")"
+            shift 2
+            _n=$((_n - 1))
+        done
         [ "$_count" -gt 12 ] && _count=12
-        wt --title "$_title" --default-item "$_default" $no_names \
-            --menu "$_text" "$(box_height "$_text" $((7 + _count)))" 74 "$_count" "$@" || return 1
+        ui_title=$_title ui_text=$_text
+        [ "$menu_prog" = cui ] || ui_pages "$_title" "$_text" $((7 + _count)) || return 1
+        wt --title "$ui_title" --default-item "$_default" $no_names \
+            --menu "$ui_text" "$(box_height "$ui_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@" || return 1
         ;;
     *)
         say ""
@@ -328,7 +469,7 @@ ui_menu() {
         _i=0 _default_number=1 _tags=""
         while [ "$#" -ge 2 ]; do
             _i=$((_i + 1))
-            say "   $_i) $2"
+            say "   $_i) $(ui_whole "$2")"
             [ "$1" = "$_default" ] && _default_number=$_i
             _tags="$_tags $1"
             shift 2
@@ -356,7 +497,7 @@ ui_menu() {
 # no for each line, Enter for how it is offered. A line whose label begins
 # with spaces is under the line before it, and goes with that one: as plain
 # text it is not asked when the line above is answered yes, and is ticked
-# with it.
+# with it. (LABEL: see ui_fit)
 # shellcheck disable=SC2086
 ui_checklist() {
     _title=$1 _text=$2
@@ -364,9 +505,17 @@ ui_checklist() {
     case "$mode" in
     menus)
         _count=$(($# / 3))
+        _room=$(ui_room) _n=$_count
+        while [ "$_n" -gt 0 ]; do
+            set -- "$@" "$1" "$(ui_fit "$_room" "$2")" "$3"
+            shift 3
+            _n=$((_n - 1))
+        done
         [ "$_count" -gt 14 ] && _count=14
-        _got=$(wt --title "$_title" $no_names --checklist "$_text" \
-            "$(box_height "$_text" $((7 + _count)))" 74 "$_count" "$@") || return 1
+        ui_title=$_title ui_text=$_text
+        [ "$menu_prog" = cui ] || ui_pages "$_title" "$_text" $((7 + _count)) || return 1
+        _got=$(wt --title "$ui_title" $no_names --checklist "$ui_text" \
+            "$(box_height "$ui_text" $((7 + _count)))" "$(box_cols)" "$_count" "$@") || return 1
         # (whiptail puts each tag in quotes)
         printf '%s\n' $_got | tr -d '"' | sed '/^$/d'
         ;;
@@ -376,10 +525,11 @@ ui_checklist() {
         show_text "$_text"
         _above=no
         while [ "$#" -ge 3 ]; do
-            case "$2" in
+            _label=$(ui_whole "$2")
+            case "$_label" in
             "  "*)
                 if [ "$_above" = yes ]; then
-                    say "  ${2#  }: with the line above"
+                    say "  ${_label#  }: with the line above"
                     printf '%s\n' "$1"
                     shift 3
                     continue
@@ -387,7 +537,7 @@ ui_checklist() {
                 ;;
             esac
             while :; do
-                if [ "$3" = on ]; then printf '  %s [Y/n]: ' "$2" >&2; else printf '  %s [y/N]: ' "$2" >&2; fi
+                if [ "$3" = on ]; then printf '  %s [Y/n]: ' "$_label" >&2; else printf '  %s [y/N]: ' "$_label" >&2; fi
                 IFS= read -r _answer || return 1
                 [ -n "$_answer" ] || { if [ "$3" = on ]; then _answer=y; else _answer=n; fi; }
                 case "$_answer" in
@@ -395,7 +545,7 @@ ui_checklist() {
                 n | N | no | No | NO) _answer=no; break ;;
                 esac
             done
-            case "$2" in "  "*) ;; *) _above=$_answer ;; esac
+            case "$_label" in "  "*) ;; *) _above=$_answer ;; esac
             shift 3
         done
         ;;
@@ -404,14 +554,23 @@ ui_checklist() {
 
 # ui_yesno TITLE TEXT DEFAULT(yes|no|none): as plain text, "none" takes no
 # Enter for an answer: yes or no has to be typed. Status 0 for yes, 1 for
-# no, 2 when the answers ran out.
+# no, 2 when the answers ran out. yes_label, no_label: other names for the
+# two buttons.
+yes_label= no_label=
 # shellcheck disable=SC2086
 ui_yesno() {
     case "$mode" in
     menus)
-        _opts=$(scroll_if_tall "$2" 7)
-        [ "$3" = yes ] || _opts="$_opts $default_no"
-        wt --title "$1" $_opts --yesno "$2" "$(box_height "$2" 7)" 74
+        ui_title=$1 ui_text=$2 _opts=
+        [ "$menu_prog" != whiptail ] || ui_pages "$1" "$2" 7 || return 255
+        [ "$3" = yes ] || _opts=$default_no
+        if [ -n "$yes_label" ]; then
+            _yl=--yes-label _nl=--no-label
+            [ "$menu_prog" = whiptail ] && _yl=--yes-button _nl=--no-button
+            wt --title "$ui_title" $_opts "$_yl" "$yes_label" "$_nl" "$no_label" --yesno "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)"
+            return
+        fi
+        wt --title "$ui_title" $_opts --yesno "$ui_text" "$(box_height "$ui_text" 7)" "$(box_cols)"
         ;;
     *)
         say ""
@@ -454,6 +613,24 @@ ok_word() {
     "") problem="It cannot be empty."; return 1 ;;
     *[!A-Za-z0-9_.-]*) problem="Use letters, digits, '_', '-' and '.' only."; return 1 ;;
     esac
+}
+# ok_dbname, ok_dbuser: for a database and an account that the installer makes:
+# not the database server's own, and no longer than each server takes
+ok_dbname() {
+    ok_word "$1" || return 1
+    case "$1" in
+    mysql | sys | information_schema | performance_schema)
+        problem="'$1' is the database server's own database: Maia gets one of its own."; return 1 ;;
+    esac
+    [ "${#1}" -le 64 ] || { problem="It can have 64 characters at most."; return 1; }
+}
+ok_dbuser() {
+    ok_word "$1" || return 1
+    case "$1" in
+    root | mysql | mysql.* | mariadb.sys)
+        problem="'$1' is the database server's own account: Maia gets one of its own."; return 1 ;;
+    esac
+    [ "${#1}" -le 32 ] || { problem="It can have 32 characters at most."; return 1; }
 }
 ok_host() {
     case "$1" in

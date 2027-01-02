@@ -31,6 +31,10 @@ fi
 # anything is shown
 installer_options "$@"
 
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
+
 stage "Maia Mailguard: the installer for OpenBSD"
 
 if [ "$(id -u)" != 0 ]; then
@@ -41,8 +45,14 @@ release=$(uname -r)
 case "$release" in
 7.9|8.0) ;;
 *)
-  warn "this installer is for OpenBSD 7.9 and 8.0; this is OpenBSD $release"
-  needs_attention
+  # (one that is too old is upgrade_if_installed's to say: release_check,
+  # installer-lib.sh. This is for one newer than this source tree.)
+  . ./frontend/releases.sh
+  release_here
+  if [ -z "$rel_state" ]; then
+    warn "this installer is for OpenBSD 7.9 and 8.0; this is OpenBSD $release"
+    needs_attention
+  fi
   ;;
 esac
 
@@ -54,17 +64,22 @@ export PATH
 
 # the parameters, in installer.tmpl
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
 tmpl() { sed -n "s/^$1=//p" installer.tmpl | head -n 1; }
 fqdn=$(tmpl FQDN)
 domain=$(tmpl DOMAIN)
-dbname=$(tmpl DBNAME)
-dbuser=$(tmpl DBUSER)
 relay=$(tmpl RELAY)
 db_install=0
 grep -q -x DB_INSTALL installer.tmpl && db_install=1
 
 echo "The install takes a while: it installs packages, fetches ClamAV's"
 echo "signatures and SpamAssassin's rules."
+
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
 
 stage "Writing the configuration"
 process-changes.sh || exit 1
@@ -75,6 +90,10 @@ process-changes.sh || exit 1
 if wants_scripts; then
 . ./openbsd/scripts/scanner-packages.sh
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 
@@ -162,16 +181,6 @@ ok "Maia's scripts and templates are in /var/lib/maia"
 fi
 fi
 
-# mysql: the MariaDB client, as root
-mysql_root() {
-  _root=$(tmpl ROOTPASS)
-  if [ -n "$_root" ]; then
-    mariadb -u root -p"$_root" "$@"
-  else
-    mariadb -u root "$@"
-  fi
-}
-
 if [ "$db_install" = 1 ]; then
   stage "Installing MariaDB and creating the database"
   slow
@@ -183,43 +192,22 @@ if [ "$db_install" = 1 ]; then
   db_packet_conf /etc/my.cnf
   rcctl enable mysqld
   rcctl start mysqld
-  _n=0
-  until mariadb-admin ping >/dev/null 2>&1 || [ "$_n" -ge 60 ]; do
-    sleep 1
-    _n=$((_n + 1))
-  done
-  # the account's password with each ' doubled, for SQL
-  _pass=$(tmpl MAIAPASS | sed "s/'/''/g")
-  if mysql_root <<SQL
-CREATE DATABASE IF NOT EXISTS \`$dbname\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER IF NOT EXISTS '$dbuser'@'localhost' IDENTIFIED BY '$_pass';
-CREATE USER IF NOT EXISTS '$dbuser'@'%' IDENTIFIED BY '$_pass';
-GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON \`$dbname\`.* TO '$dbuser'@'localhost';
-GRANT CREATE, DROP, ALTER, SELECT, INSERT, UPDATE, DELETE ON \`$dbname\`.* TO '$dbuser'@'%';
-SQL
-  then
-    ok "the database $dbname is there, with the account $dbuser"
-  else
-    fail "the database or its account could not be created"
-    needs_attention
-  fi
-  if [ "$(echo 'SHOW TABLES;' | mysql_root -N "$dbname" | wc -l)" -gt 0 ]; then
-    ok "the database has its tables already"
-  elif mysql_root "$dbname" <files/maia-mysql-linux.sql; then
-    ok "the tables are created"
-  else
-    fail "the tables could not be created"
-    needs_attention
-  fi
-  db_packet_check mysql_root
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 # For a host with Maia's scripts: one with the scanner, or with the
 # maintenance jobs (wants_scripts, installer-lib.sh):
 # SpamAssassin's rules, which the scanner uses and load-sa-rules.pl reads
 if wants_scripts; then
-stage "Fetching the SpamAssassin rules"
 cp files/*.cf /etc/mail/spamassassin/
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database
+# (frontend/sa-sql.sh): before maiad starts, and reads the settings
+. ./frontend/sa-sql.sh
+sa_sql_setup
+stage "Fetching the SpamAssassin rules"
 # sa-update: 0 updated, 1 nothing newer, anything else failed
 quietly_fine="0 1" quietly "SpamAssassin's rules (sa-update)" sa-update
 status=$?
@@ -357,13 +345,30 @@ rcctl restart php83_fpm || fail "php-fpm did not start"
 rcctl restart httpd || fail "httpd did not start: httpd -n checks /etc/httpd.conf"
 fi
 
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name)
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$fqdn
+
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
 # that has that part; sa-update, in root's, where this host has
 # SpamAssassin's rules (cron_install, in installer-lib.sh)
 cron_install
+# rules from channels that others publish, where the install is to have some
+# (--sa-add-channel, or SA_CHANNELS in installer.tmpl: frontend/sa-channels.sh)
+. ./frontend/sa-channels.sh
+sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -374,23 +379,37 @@ echo "configtest.pl checks what maiad and the scripts need:"
 echo "  su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 echo
 echo "and admin/configtest.php what the web interface needs:"
-echo "  http://$fqdn/maia/admin/configtest.php"
+echo "  $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
-if [ "$(delivery)" = local ]; then
+# (a host that took over an earlier Maia has its administrators)
+if import_admins "$web_scheme://$host/maia/"; then :
+elif [ "$(delivery)" = local ]; then
 echo "Then register the web interface's first administrator by logging in at"
-echo "  http://$fqdn/maia/login.php?super=register"
+echo "  $web_scheme://$host/maia/login.php?super=register"
 echo "with a mailbox's address and password: an account on this host."
 else
 echo "Then set up the web interface by visiting"
-echo "  http://$fqdn/maia/internal-init.php"
+echo "  $web_scheme://$host/maia/internal-init.php"
 echo "and register its first administrator at"
-echo "  http://$fqdn/maia/login.php?super=register"
+echo "  $web_scheme://$host/maia/login.php?super=register"
 fi
+echo
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
 else
 next_steps_subset "su -s /bin/sh _maia -c /var/lib/maia/scripts/configtest.pl"
 fi
+
+# last, so that it is not missed: the ports that have to be open
+# (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary
+
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends
