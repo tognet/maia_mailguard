@@ -404,6 +404,28 @@ grep -q "SpamAssassin is not on this host, and maiad does not start without it" 
     && ok "it said that there is none" || fail "it did not say that there is none"
 sh tests/sa-release-test.sh package
 failures=$((failures + $?))
+note "sa-utils needs the system's package: that stays, and the upgrade and --check say what to do"
+pkg install -y sa-utils >/dev/null 2>&1
+pkg query '%rn' spamassassin | grep -q -x sa-utils && ok "sa-utils is installed, and needs SpamAssassin's package" || fail "sa-utils was not installed"
+sa_was=$(sa_has)
+printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
+if MAIA_INSTALL_UNATTENDED=1 sh "$installer" </dev/null >/tmp/upgrade-needed.log 2>&1; then
+    ok "the upgrade ran to its end"
+else
+    fail "the upgrade stopped with status $?"
+fi
+rm -f installer.tmpl
+grep -n -A7 -e "SpamAssassin stays the system's" -e "SpamAssassin is still the system's" /tmp/upgrade-needed.log
+[ "$(sa_has)" = "$sa_was" ] && pkg info -e spamassassin sa-utils && ok "both packages are as they were" || fail "the packages were changed"
+[ "$(grep -c "Don't worry about removing sa-utils" /tmp/upgrade-needed.log)" = 2 ] \
+    && grep -q "^warning: SpamAssassin is still the system's unpatched .*: other packages need it (sa-utils)" /tmp/upgrade-needed.log \
+    && ok "its plan and its last words name sa-utils, and say that it can go" || fail "it does not say what to do about sa-utils, or not twice"
+sh ./install --check </dev/null >/tmp/check-needed.log 2>&1
+sed -n '/^==> SpamAssassin/,/^$/p' /tmp/check-needed.log
+grep -q "other packages need it (sa-utils)" /tmp/check-needed.log && grep -q ' pkg delete sa-utils$' /tmp/check-needed.log \
+    && ok "and so does --check" || fail "--check does not say what to do about sa-utils"
+pkg delete -y sa-utils >/dev/null 2>&1
+
 note "and unattended, it installs Maia's patched SpamAssassin"
 sa_none
 printf 'UPGRADE\nUPGRADE_DB\n' >installer.tmpl
