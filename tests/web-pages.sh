@@ -2,7 +2,7 @@
 # web-pages.sh: what the web interface shows and allows, on MySQL or MariaDB
 # and on PostgreSQL alike:
 #   - names, addresses, messages and their headers are shown as text, whatever
-#     is in them, on every page and in both themes: none of it becomes part of
+#     is in them, on every page and in all themes: none of it becomes part of
 #     the page. Whoever writes a message, or chooses a login name, must not be
 #     able to put a script into another's browser;
 #   - a domain administrator changes the accounts and the addresses of the
@@ -23,6 +23,7 @@ cd "$(dirname "$0")/.." || exit 2
 pw="'$(printf %s one | md5sum | cut -d' ' -f1)'"
 
 for kind in mysql pgsql; do
+    themes="1 2 3 4"    # Ocean Surf, Desert Sand, and the legacy theme of each
     db_open "$kind" || { fail "$kind: no database to test with"; continue; }
     config auth_method internal
 
@@ -50,10 +51,17 @@ for kind in mysql pgsql; do
     id=700
     for type in H S V F B; do
         id=$((id + 1))
+        # (in one of them they are encoded, as a mail program sends them)
+        subject=$(mark subject) from=$(mark from) to=$(mark to)
+        if [ "$type" = S ]; then
+            subject="=?utf-8?Q?encodedsubject=3Ci7tag=3E=22i7dq=27i7sq?="
+            from="=?utf-8?Q?encodedfrom=3Ci7tag=3E=22i7dq=27i7sq?= <s@x.example>"
+            to="=?utf-8?Q?encodedto=3Ci7tag=3E=22i7dq=27i7sq?= <name@a.example>"
+        fi
         db_do "INSERT INTO maia_mail (id, received_date, size, sender_email, envelope_to, subject, contents, score) VALUES ($id, '2026-12-01 00:00:00', 10,
-                   '$(mark sender)@x.example', '$(mark address)@a.example', '$(mark subject)', 'From: $(mark from)
-To: $(mark to)
-Subject: $(mark subject)
+                   '$(mark sender)@x.example', '$(mark address)@a.example', '$subject', 'From: $from
+To: $to
+Subject: $subject
 X-$(mark headername): 1
 X-Two: $(mark header)
 X-Two: $(mark header2)
@@ -97,11 +105,13 @@ x
     seen() {
         looked=$((looked + 1))
         python3 tests/web-marks.py "$1" <"$work/shown" >>"$work/marks"
+        # (made text twice, it shows as "&lt;" to whoever reads the page)
+        grep -q '&amp;lt;i7tag' "$work/shown" && echo "$1: escaped twice: $(grep -m 1 '&amp;lt;i7tag' "$work/shown" | cut -c 1-200)" >>"$work/marks"
         grep -q -i '</html>' "$work/shown" || echo "$1: not a whole page: $(head -c 150 "$work/shown")" >>"$work/marks"
         cat "$work/shown" >>"$work/all"
     }
     : >"$work/marks"; : >"$work/all"; : >"$work/php.log"
-    for theme in 1 2; do
+    for theme in $themes; do
         db_do "UPDATE maia_users SET theme_id = $theme"
         login username "name<i7tag>\"i7dq'i7sq" one >"$work/who"
         [ "$(cat "$work/who")" = "in 34" ] || fail "$db_kind: the login: $(cat "$work/who")"
@@ -129,11 +139,11 @@ x
     # this test believes they do)
     missing=
     for word in adminname adminaddress name address domain othername otheraddress linked listed virus alias rule description \
-        sender subject from to headername header header2 text html link file; do
+        sender subject from to encodedsubject encodedfrom encodedto headername header header2 text html link file; do
         grep -q "$word\(<\|&lt;\)i7tag" "$work/all" || missing="$missing $word"
     done
     [ -z "$missing" ] || fail "$db_kind: on none of the pages:$missing"
-    clean "$looked pages, both themes: names, addresses, messages and their headers, viruses and rules are text"
+    clean "$looked pages, all themes: names, addresses, messages and their headers, viruses and rules are text"
 
     # The same in the address line of a page, and in a form
     theme=2
@@ -141,7 +151,7 @@ x
     db_do "UPDATE maia_users SET items_per_page = 1;
            INSERT INTO maia_mail_recipients (mail_id, recipient_id, type, token) VALUES (702, 33, 'H', 'a'), (703, 33, 'H', 'b'), (704, 33, 'H', 'c')"
     login username boss one >/dev/null
-    for theme in 1 2; do
+    for theme in $themes; do
         db_do "UPDATE maia_users SET theme_id = $theme"
         look "an odd address" "list-cache.php?cache_type=ham&pageID=2&odd=$odd&$odd=1" "list-cache.php?cache_type=ham&offset=$odd&sort=$odd" "list-cache.php?cache_type=ham&pageID=$odd" \
             "view.php?mail_id=702&cache_type=ham&type=$odd&raw=$odd" "welcome.php?id=33&odd=$odd" "settings.php?tab=$odd" "login.php?lang=$odd&super=$odd&prevlang=$odd" \
@@ -249,10 +259,10 @@ x
            INSERT INTO maia_mail_recipients (mail_id, recipient_id, type, token) VALUES (801, 54, 'S', 'token-801'), (802, 54, 'H', 'token-802')"
     waiting() { echo $(db_get "SELECT mail_id, type FROM maia_mail_recipients WHERE recipient_id = 54 ORDER BY mail_id"); }
     page "ximpersonate.php?id=54" >/dev/null
-    for theme in 1 2; do
+    for theme in $themes; do
         db_do "UPDATE maia_users SET theme_id = $theme"
         case "$(page welcome.php)" in *'name="delete_all_items"'*) fail "$db_kind: theme $theme: the welcome page has the button for deleting all of her mail" ;;
-        *'cache_type=header'*) ok "$db_kind: theme $theme: where administrators may not read mail, the welcome page has no button for deleting all of it" ;;
+        *'<main class="page welcome">'* | *'cache_type=header'*) ok "$db_kind: theme $theme: where administrators may not read mail, the welcome page has no button for deleting all of it" ;;
         *) fail "$db_kind: theme $theme: no welcome page" ;; esac
     done
     post welcome.php -d maxitemid=999 -d delete_all_items=1 >/dev/null
@@ -308,10 +318,10 @@ Maia105= gone; path=/maia; domain=127.0.0.1; HttpOnly" "$(cookies logout.php)" "
     is "YYN NNNN 7 YYN YYN off" "$(level off)" "with spam filtering, the scores stay too"
     db_do "UPDATE maia_config SET user_virus_scanning = 'N', user_banned_files_checking = 'N', user_bad_header_checking = 'N'"
     is "YYN NNNN 7 YYN YYN " "$(level high)" "none of the four is: no level changes anything"
-    for theme in 1 2; do
+    for theme in $themes; do
         db_do "UPDATE maia_users SET theme_id = $theme"
         case "$(page welcome.php)" in *'protection_level'* | *'change_protection'*) fail "$db_kind: theme $theme: the welcome page has levels to choose from all the same" ;;
-        *'cache_type=header'*) ok "$db_kind: theme $theme: and the welcome page has none to choose from" ;;
+        *'<main class="page welcome">'* | *'cache_type=header'*) ok "$db_kind: theme $theme: and the welcome page has none to choose from" ;;
         *) fail "$db_kind: theme $theme: no welcome page" ;; esac
     done
     db_do "UPDATE maia_config SET user_virus_scanning = 'Y', user_spam_filtering = 'Y', user_banned_files_checking = 'Y', user_bad_header_checking = 'Y'"

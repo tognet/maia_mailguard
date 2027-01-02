@@ -590,9 +590,9 @@ class MessageCache
                     $subject = "(" . $lang['text_no_subject'] . ")";
                 }else{
                     if (preg_match('/=\?.+\?=/', $subject)) {
-                        $subject = htmlspecialchars(iconv_mime_decode($subject, 2, 'utf-8'), ENT_NOQUOTES, 'UTF-8');
+                        $subject = html_text(iconv_mime_decode($subject, 2, 'utf-8'));
                     } else {
-                        $subject = htmlspecialchars($subject);
+                        $subject = html_text($subject);
                     }
                 }
                   $rows[$count]['subject'] = $subject;
@@ -672,9 +672,9 @@ class MessageCache
             if ($subject == "") {
                 $subject = "(" . $lang['text_no_subject'] . ")";
             } elseif (preg_match('/=\?.+\?=/', $subject)) {
-                $subject = htmlspecialchars(iconv_mime_decode($subject, 2, 'utf-8'), ENT_NOQUOTES, 'UTF-8');
+                $subject = html_text(iconv_mime_decode($subject, 2, 'utf-8'));
             } else {
-                $subject = htmlspecialchars($subject);
+                $subject = html_text($subject);
             }
             $rows[] = array('id' => (int) $row['id'],
                             'sender_email' => $row['sender_email'],
