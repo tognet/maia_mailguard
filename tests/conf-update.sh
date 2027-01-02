@@ -17,7 +17,7 @@ c=upgrade/conf-update.pl
 # do nothing now, a config.php with Exchange's; and what the site set
 earlier() {
     awk '/^# 7-Zip \(/ { skip = 1 } !skip { print } skip && /^\$sevenzip/ { skip = 0 }' "$cfg_tpl/maiad.conf.tmpl" \
-        | sed -e 's/__[A-Z]*__/x/g' -e 's/Maia Mailguard 1[.0-9]*"/Maia Mailguard 1.0.5"/' -e 's/^\$max_servers = .*/$max_servers = 7;  # this site/' >"$work/maiad.conf"
+        | sed -e 's/__[A-Z]*__/x/g' -e 's/Maia Mailguard 1[^"]*"/Maia Mailguard 1.0.5"/' -e 's/^\$max_servers = .*/$max_servers = 7;  # this site/' >"$work/maiad.conf"
     printf '%s\n' '$enable_db = 1;' '$enable_global_cache = 1;' | sed '/^1;/d' >"$work/idle"
     awk -v f="$work/idle" '{ print } /^@lookup_sql_dsn/ { while ((getline l < f) > 0) print l }' "$work/maiad.conf" >"$work/m" && mv "$work/m" "$work/maiad.conf"
     sed 's/__[A-Z]*__/x/g' "$cfg_tpl/maia.conf.tmpl" >"$work/maia.conf"
@@ -45,6 +45,10 @@ cp "$work/new" "$work/maiad.conf"
 [ -z "$(names maiad.conf)" ] && ok "and nothing is left to do then" || fail "left to do: $(names maiad.conf)"
 [ "$(perl "$c" differs maiad.conf "$cfg_tpl/maiad.conf.tmpl" "$work/maiad.conf" | tr '\n' ' ')" = '$max_servers $mydomain $myhostname @lookup_sql_dsn ' ] \
     && ok "what the site has otherwise is named" || fail "otherwise than this version: $(perl "$c" differs maiad.conf "$cfg_tpl/maiad.conf.tmpl" "$work/maiad.conf" | tr '\n' ' ')"
+
+# a version between releases has a name with a hyphen (1.1.0-dev)
+sed 's/Maia Mailguard 1[^"]*"/Maia Mailguard 1.0.9-dev"/' "$work/new" >"$work/maiad.conf"
+[ "$(names maiad.conf)" = 'set $X_HEADER_LINE ' ] && ok "the name of a version in the making is Maia's own too" || fail "with 1.0.9-dev: $(names maiad.conf)"
 
 # a site's way to do without one; a setting that others go by; a name of its own
 earlier
