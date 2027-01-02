@@ -152,13 +152,13 @@ fatal("Can't read template file: $!") if !(-r "$template_dir/digest.tpl");
             'attachment' => "received_date DESC",
             'header'  => "received_date DESC",
 ) if !(%sort);
-$titles = { 'spam'        =>  "Spam Quarantine",
-            'virus'       =>  "Virus Quarantine",
-            'attachment' =>  "Banned File Attachments",
-            'header'  =>  "Invalid Email Headers",
-            'ham'         =>  "Delivered Email"
+$titles = { 'spam'       => "Held as spam",
+            'virus'      => "Held for a virus",
+            'attachment' => "Held for a banned attachment",
+            'header'     => "Held for invalid headers",
+            'ham'        => "Delivered to you"
 } if !defined($titles);
-@report_order = ('spam','ham','virus','attachment','header') if !(@report_order);
+@report_order = ('spam','virus','attachment','header','ham') if !(@report_order);
 
 my $dbh;
 
@@ -306,6 +306,9 @@ while (my @row3 = $users_sth->fetchrow_array()) {
                 'titles'          => $titles,
                 'baseurl'         => $base_url,
                 'report_types'    => "",
+                # how many messages the digest lists, held and delivered
+                'held_count'      => 0,
+                'delivered_count' => 0,
                 'expiry_period'   => get_config_value($dbh, "expiry_period")
                );
 
@@ -362,6 +365,7 @@ while (my @row3 = $users_sth->fetchrow_array()) {
                 $vars{'list'}[$report_count]{$report_element}[$rowcount]{'mail_id'} =  $mail_id;
 
                 $rowcount++;
+                $vars{$report_element eq 'ham' ? 'delivered_count' : 'held_count'}++;
             }
             $report_count++
         }

@@ -13,14 +13,26 @@ trap 'rm -rf "${work:?}"' EXIT
 cfg_tpl=linux/cfg_tpl
 c=upgrade/conf-update.pl
 
+# the digest's headings and the order of its lists, as Maia shipped them before
+cat >"$work/was" <<'EOT'
+$titles = { 'spam'        =>  "Spam Quarantine",
+            'virus'       =>  "Virus Quarantine",
+            'attachment' =>  "Banned File Attachments",
+            'header'  =>  "Invalid Email Headers",
+            'ham'         =>  "Delivered Email"
+};
+EOT
 # an earlier version's: a maiad.conf without $sevenzip and with the settings that
-# do nothing now, a config.php with Exchange's; and what the site set
+# do nothing now, a maia.conf with the digest as it was, a config.php with
+# Exchange's; and what the site set
 earlier() {
     awk '/^# 7-Zip \(/ { skip = 1 } !skip { print } skip && /^\$sevenzip/ { skip = 0 }' "$cfg_tpl/maiad.conf.tmpl" \
         | sed -e 's/__[A-Z]*__/x/g' -e 's/Maia Mailguard 1[^"]*"/Maia Mailguard 1.0.5"/' -e 's/^\$max_servers = .*/$max_servers = 7;  # this site/' >"$work/maiad.conf"
     printf '%s\n' '$enable_db = 1;' '$enable_global_cache = 1;' | sed '/^1;/d' >"$work/idle"
     awk -v f="$work/idle" '{ print } /^@lookup_sql_dsn/ { while ((getline l < f) > 0) print l }' "$work/maiad.conf" >"$work/m" && mv "$work/m" "$work/maiad.conf"
-    sed 's/__[A-Z]*__/x/g' "$cfg_tpl/maia.conf.tmpl" >"$work/maia.conf"
+    awk -v f="$work/was" '/^\$titles = / { skip = 1; while ((getline l < f) > 0) print l }
+        /^@report_order = / { print "@report_order = (\047spam\047,\047ham\047,\047virus\047,\047attachment\047,\047header\047);"; next }
+        !skip { print } skip && /;$/ { skip = 0 }' "$cfg_tpl/maia.conf.tmpl" | sed 's/__[A-Z]*__/x/g' >"$work/maia.conf"
     sed -e 's/__[A-Z]*__/x/g' -e '/\$enable_public_stats = /d' -e 's/\$enable_public_stats/that setting/g' "$cfg_tpl/config.php.tmpl" >"$work/config.php"
     sed -i.bak 's/^\( *\)\$auth_method = "internal";/&\
 \1$auth_exchange_params = "{host}INBOX";/' "$work/config.php" && rm -f "$work/config.php.bak"
@@ -32,7 +44,7 @@ names() { list "$1" | cut -f 1,2 | tr '\t\n' '  '; }
 earlier
 got=$(names maiad.conf)
 [ "$got" = 'add $sevenzip out $enable_db out $enable_global_cache set $X_HEADER_LINE ' ] && ok "maiad.conf: what is new, what does nothing any more, and the version's name" || fail "maiad.conf: $got"
-[ -z "$(names maia.conf)" ] && ok "maia.conf has all of it" || fail "maia.conf: $(names maia.conf)"
+[ "$(names maia.conf)" = 'set $titles set @report_order ' ] && ok "maia.conf: the digest's headings and order, which are as Maia shipped them" || fail "maia.conf: $(names maia.conf)"
 got=$(names config.php)
 [ "$got" = 'add $enable_public_stats out $auth_exchange_params ' ] && ok "config.php: the same" || fail "config.php: $got"
 
@@ -49,6 +61,13 @@ cp "$work/new" "$work/maiad.conf"
 # a version between releases has a name with a hyphen (1.1.0-dev)
 sed 's/Maia Mailguard 1[^"]*"/Maia Mailguard 1.0.9-dev"/' "$work/new" >"$work/maiad.conf"
 [ "$(names maiad.conf)" = 'set $X_HEADER_LINE ' ] && ok "the name of a version in the making is Maia's own too" || fail "with 1.0.9-dev: $(names maiad.conf)"
+
+make maia.conf
+sed 's/__[A-Z]*__/x/g' "$cfg_tpl/maia.conf.tmpl" | cmp -s - "$work/new" && ok "maia.conf is this version's then, and the same everywhere else" \
+    || { fail "maia.conf brought up to date:"; sed 's/__[A-Z]*__/x/g' "$cfg_tpl/maia.conf.tmpl" | diff - "$work/new"; }
+cp "$work/maia.conf" "$work/m"
+sed -e 's/"Spam Quarantine"/"Junk mail"/' -e "s/^@report_order = .*/@report_order = ('spam','ham');/" "$work/m" >"$work/maia.conf"
+[ -z "$(names maia.conf)" ] && make maia.conf && cmp -s "$work/maia.conf" "$work/new" && ok "a site's own headings and order stay" || fail "with the site's own: $(names maia.conf)"
 
 # a site's way to do without one; a setting that others go by; a name of its own
 earlier
@@ -82,7 +101,7 @@ for f in maiad.conf maia.conf config.php; do config "$cfg_tpl/$f.tmpl" "$work/$f
 grep -q '^\$sevenzip' "$work/maiad.conf" && grep -q '^ *\$enable_public_stats = false' "$work/config.php" && [ -z "$(find "$work" -maxdepth 1 -name '*.pkgnew')" ] \
     && ok "each file is brought up to date, and the .pkgnew of an earlier upgrade is gone" || { fail "after the upgrade's step:"; ls "$work"; }
 conf_left | tr '\n' ' ' | tr -s ' ' >"$work/said"
-grep -q ' maiad.conf: \$sevenzip added; \$enable_db and \$enable_global_cache commented out; \$X_HEADER_LINE set to this version config.php: \$enable_public_stats added; ' "$work/said" \
+grep -q ' maiad.conf: \$sevenzip added; \$enable_db and \$enable_global_cache commented out; \$X_HEADER_LINE set to this version maia.conf: \$titles and @report_order set to this version config.php: \$enable_public_stats added; ' "$work/said" \
     && grep -q "$work/maiad.conf: \$max_servers \$" "$work/said" && [ -s "$backup/diffs$work/maiad.conf.diff" ] \
     && ok "the last words say what was done, and what this host has otherwise" || { fail "the last words:"; cat "$work/said"; }
 earlier; conf_do=0; rm -f "$tmp"/conf-*

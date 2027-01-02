@@ -1,9 +1,10 @@
 # conf-update.sh: the site's own configuration files, maiad.conf, maia.conf and
 # config.php, brought up to date by an upgrade (upgrade/conf-update.pl, which
 # lists what there is to do and does it): a setting that is new in this version
-# is added, with the text that explains it, and one that has no effect any more
-# is commented out. What the site set stays as it is. Read by maia-upgrade.sh
-# and check.sh, from the top of the source tree.
+# is added, with the text that explains it, one that has no effect any more is
+# commented out, and one that is as an earlier version shipped it, where this
+# one ships another value, gets that. What the site set stays as it is. Read by
+# maia-upgrade.sh and check.sh, from the top of the source tree.
 #
 # conf_do: 1 to do it (what a person answered; unattended, unless
 # installer.tmpl has UPGRADE_CONF=no). A file that is brought up to date so gets

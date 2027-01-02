@@ -273,6 +273,10 @@ upgrade changes these things in them alone, lists them first, and asks:
   is "exchange".
 - $X_HEADER_LINE in maiad.conf gets this version's number, where it is
   "Maia Mailguard" and an earlier one.
+- $titles and @report_order in maia.conf, the headings of the lists in the
+  quarantine digest and their order, get this version's ("Held as spam" and so
+  on; held mail first, delivered mail last) where they are as Maia shipped them
+  before. A site's own stay.
 - maia.conf's $sa_learn is pointed at Maia's SpamAssassin where that takes the
   place of the system's (see "The patched SpamAssassin").
 

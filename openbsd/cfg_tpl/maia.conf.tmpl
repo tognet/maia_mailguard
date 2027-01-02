@@ -188,15 +188,15 @@ $template_dir = '/var/lib/maia/templates/';
 );
 
 # Heading titles for each section of the digest report
-$titles = { 'spam'        =>  "Spam Quarantine",
-            'virus'       =>  "Virus Quarantine",
-            'attachment' =>  "Banned File Attachments",
-            'header'  =>  "Invalid Email Headers",
-            'ham'         =>  "Delivered Email"
+$titles = { 'spam'       => "Held as spam",
+            'virus'      => "Held for a virus",
+            'attachment' => "Held for a banned attachment",
+            'header'     => "Held for invalid headers",
+            'ham'        => "Delivered to you"
 };
 
 # The order of the sections of the digest report
 # Valid elements are 'spam', 'ham', 'virus', attachment', and 'header'
 # Omit any of these elements to leave them out of the report
 
-@report_order = ('spam','ham','virus','attachment','header');
+@report_order = ('spam','virus','attachment','header','ham');
