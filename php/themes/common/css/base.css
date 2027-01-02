@@ -1,0 +1,957 @@
+/*
+ * Maia Mailguard: styles shared by all themes.
+ *
+ * This file holds layout and components and no colours of its own. Every
+ * colour is a variable set by the theme's css/theme.css, once for light
+ * and once for dark. javascript/maia.js puts data-mode="light" or "dark"
+ * on <html>; without JavaScript the light colours apply.
+ *
+ * The default layout has the banner and menu across the top. A theme can
+ * change the layout in its theme.css (Desert Sand puts them in a sidebar).
+ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { color-scheme: light; }
+html[data-mode="dark"] { color-scheme: dark; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+a { color: var(--link); }
+a:hover { color: var(--link-hover); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700; }
+h2 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+
+/* ---- Page shell: banner, menu, tools ---------------------------------- */
+
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+
+.app-head {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "brand tools" "menu menu";
+    background: var(--banner-bg);
+    color: var(--banner-text);
+}
+
+.brand {
+    grid-area: brand;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 24px;
+}
+.brand-logo { flex: none; display: block; }
+.brand-logo img {
+    display: block;
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    border-radius: 50%;
+    background: var(--logo-bg);
+}
+.brand-title { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; color: var(--banner-title); }
+.brand-user { margin-left: auto; font-size: 14px; overflow-wrap: anywhere; }
+
+.tools {
+    grid-area: tools;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 24px 10px 0;
+    font-size: 14px;
+}
+.logout { display: inline-flex; align-items: center; gap: 8px; color: var(--banner-text); font-weight: 600; }
+.logout:hover { color: var(--banner-text); }
+.app-version { display: none; }
+
+.menu {
+    grid-area: menu;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 6px 14px;
+    background: var(--menu-bg);
+    font-size: 15px;
+    font-weight: 600;
+}
+.menu a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    color: var(--menu-text);
+    text-decoration: none;
+}
+.menu a:hover { color: var(--menu-text); text-decoration: underline; }
+.menu a[aria-current="page"] { background: var(--menu-current-bg); color: var(--menu-current-text); }
+.menu svg, .tools svg { flex: none; width: 18px; height: 18px; }
+
+.menu-toggle {
+    display: none;
+    margin-left: auto;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--switch-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--banner-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.page { flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 24px 28px; }
+.page-wide { max-width: none; }
+
+/* ---- Light / dark / auto switch ----------------------------------------- */
+
+.mode { display: inline-flex; border: 1px solid var(--switch-border); border-radius: 6px; overflow: hidden; }
+.mode button {
+    border: 0;
+    padding: 5px 10px;
+    background: transparent;
+    color: var(--switch-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.mode button[aria-pressed="true"] { background: var(--switch-on-bg); color: var(--switch-on-text); }
+
+/* ---- Buttons, fields, cards ---------------------------------------------- */
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border: 1px solid var(--button-border);
+    border-radius: 6px;
+    background: var(--button-bg);
+    color: var(--button-text);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+.btn:hover { color: var(--button-text); }
+.btn-primary {
+    border-color: var(--primary-bg);
+    background: var(--primary-bg);
+    color: var(--primary-text);
+    font-weight: 700;
+}
+.btn-primary:hover { color: var(--primary-text); }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 14px; font-weight: 600; }
+input[type="text"], input[type="password"], input[type="email"], input[type="search"], input[type="number"], select, textarea {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--input-border);
+    border-radius: 6px;
+    background: var(--input-bg);
+    color: var(--text);
+    font: inherit;
+}
+
+.card { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 8px; padding: 18px; }
+.notice { background: var(--flag-bg); border-radius: 8px; padding: 12px 14px; }
+.notice-error { border-left: 4px solid var(--spam); }
+.notice-ok { background: var(--good-bg); color: var(--good-text); border-left: 4px solid var(--good); }
+
+/* Shown only when the script is running (it sets data-mode on <html>). */
+html:not([data-mode]) [data-needs-js] { display: none; }
+
+.btn-small { padding: 3px 9px; font-size: 13px; }
+.btn-spam, .btn-spam:hover { border-color: var(--spam); background: var(--spam); color: var(--spam-text); }
+.btn-ok, .btn-ok:hover { border-color: var(--ok); background: var(--ok); color: var(--ok-text); }
+.btn-drop, .btn-drop:hover { border-color: var(--drop); background: var(--drop); color: var(--drop-text); }
+
+/* ---- Mail lists and the mail viewer ---------------------------------------- */
+
+/* Each list has its own colours. data-list names the list; the theme gives
+   the colours as --cat-<list>-bg and so on. */
+[data-list="spam"] {
+    --cat-bg: var(--cat-spam-bg); --cat-text: var(--cat-spam-text);
+    --th-bg: var(--th-spam-bg); --th-text: var(--th-spam-text);
+    --row-a: var(--row-spam-a); --row-b: var(--row-spam-b);
+}
+[data-list="ham"] {
+    --cat-bg: var(--cat-ham-bg); --cat-text: var(--cat-ham-text);
+    --th-bg: var(--th-ham-bg); --th-text: var(--th-ham-text);
+    --row-a: var(--row-ham-a); --row-b: var(--row-ham-b);
+}
+[data-list="virus"] {
+    --cat-bg: var(--cat-virus-bg); --cat-text: var(--cat-virus-text);
+    --th-bg: var(--th-virus-bg); --th-text: var(--th-virus-text);
+    --row-a: var(--row-virus-a); --row-b: var(--row-virus-b);
+}
+[data-list="attachment"] {
+    --cat-bg: var(--cat-banned-bg); --cat-text: var(--cat-banned-text);
+    --th-bg: var(--th-banned-bg); --th-text: var(--th-banned-text);
+    --row-a: var(--row-banned-a); --row-b: var(--row-banned-b);
+}
+[data-list="header"] {
+    --cat-bg: var(--cat-header-bg); --cat-text: var(--cat-header-text);
+    --th-bg: var(--th-header-bg); --th-text: var(--th-header-text);
+    --row-a: var(--row-header-a); --row-b: var(--row-header-b);
+}
+
+.mail-page { display: flex; flex-direction: column; gap: 12px; padding-bottom: 0; }
+.mail-page > form { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.mail-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 600; }
+.tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border: 1px solid var(--panel-line);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--tab-text);
+    text-decoration: none;
+}
+.tab:hover { color: var(--tab-text); text-decoration: underline; }
+.tab[aria-current="page"] { border-color: var(--cat-bg); background: var(--cat-bg); color: var(--cat-text); }
+.tab-count { font-variant-numeric: tabular-nums; }
+.tab-count::before { content: "\00B7\00A0"; }
+
+.mail-filter { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.mail-filter label { color: var(--muted); }
+.mail-filter input { width: 220px; padding: 7px 10px; }
+
+.mail-list { border-radius: 8px; overflow: hidden; }
+.mail-band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 14px;
+    background: var(--cat-bg);
+    color: var(--cat-text);
+}
+.mail-band-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.mail-band-title h1 { font-size: 20px; }
+.mail-band-title p { font-size: 14px; }
+.mail-band-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.mail-band-tools button {
+    padding: 4px 10px;
+    border: 1px solid var(--cat-text);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cat-text);
+    font: inherit;
+    cursor: pointer;
+}
+.mail-empty { padding: 28px 14px; background: var(--row-a); text-align: center; }
+.mail-scroll { overflow-x: auto; }
+
+.mail-table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.mail-table th {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--row-line);
+    background: var(--th-bg);
+    color: var(--th-text);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+}
+.mail-table th a { color: var(--th-text); }
+.mail-table th[aria-sort="ascending"] a::after { content: " \25B2"; font-size: 10px; }
+.mail-table th[aria-sort="descending"] a::after { content: " \25BC"; font-size: 10px; }
+.mail-table td { padding: 4px 10px; border-bottom: 1px solid var(--row-line); background: var(--row-a); vertical-align: middle; }
+.mail-table tbody tr:nth-child(even) td { background: var(--row-b); }
+.mail-table .c-score { width: 70px; text-align: right; }
+.mail-table td.c-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mail-table .c-date { width: 160px; font-variant-numeric: tabular-nums; }
+.mail-table .c-from { width: 22%; }
+.mail-table .c-to { width: 13%; }
+.mail-table .c-mark { width: 250px; }
+.mail-table-named .c-what { width: 15%; overflow-wrap: anywhere; }
+.mail-table-named .c-from { width: 19%; }
+.mail-table-named .c-to { width: 12%; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A row marked as something other than the list's usual choice takes that
+   choice's colour. Browsers without :has() leave the row as it was; the
+   choice still shows in the control. */
+.mail-table:not([data-default="spam"]) tbody tr:has(input[value="spam"]:checked) td { background: var(--row-spam); }
+.mail-table:not([data-default="ham"]) tbody tr:has(input[value="ham"]:checked) td { background: var(--row-ok); }
+.mail-table:not([data-default="delete"]) tbody tr:has(input[value="delete"]:checked) td { background: var(--row-drop); color: var(--row-drop-text); }
+.mail-table:not([data-default="delete"]) tbody tr:has(input[value="delete"]:checked) td a { color: var(--row-drop-text); text-decoration: line-through; }
+
+/* The choice for one item: radio buttons drawn as one control. */
+.seg {
+    display: inline-flex;
+    border: 1px solid var(--seg-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--seg-bg);
+}
+.seg label { position: relative; display: flex; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg span {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 0 10px;
+    color: var(--seg-text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.seg input[value="spam"]:checked + span { background: var(--spam); color: var(--spam-text); }
+.seg input[value="ham"]:checked + span { background: var(--ok); color: var(--ok-text); }
+.seg input[value="delete"]:checked + span { background: var(--drop); color: var(--drop-text); }
+.seg input:focus-visible + span { outline: 2px solid var(--link); outline-offset: -2px; }
+
+/* Where the list has little room (a phone, a tablet, a narrow window beside
+   a sidebar) each row becomes a block: sender and time, subject, then the
+   score and the choice. This goes by the width of the list itself; browsers
+   without container queries keep the table, which then scrolls sideways. */
+.mail-list { container: mail-list / inline-size; }
+@container mail-list (max-width: 840px) {
+    .mail-scroll { overflow-x: visible; }
+    .mail-table, .mail-table tbody { display: block; min-width: 0; }
+    .mail-table thead { display: none; }
+    .mail-table tbody tr {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas: "from from date" "subject subject subject" "what mark mark";
+        align-items: center;
+        gap: 2px 10px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--row-line);
+        background: var(--row-a);
+    }
+    .mail-table tbody tr:nth-child(even) { background: var(--row-b); }
+    .mail-table td { display: block; min-width: 0; padding: 0; border: 0; }
+    .mail-table td, .mail-table tbody tr:nth-child(even) td { background: none; }
+    .mail-table .c-what, .mail-table .c-score, .mail-table .c-date, .mail-table .c-from,
+    .mail-table .c-mark, .mail-table-named .c-what, .mail-table-named .c-from { width: auto; }
+    .mail-table .c-from { grid-area: from; font-size: 13px; font-weight: 600; }
+    .mail-table .c-date { grid-area: date; color: var(--muted); font-size: 13px; }
+    .mail-table td.c-to { display: none; }
+    .mail-table .c-subject { grid-area: subject; font-size: 15px; font-weight: 600; }
+    .mail-table .c-what { grid-area: what; font-size: 15px; text-align: left; }
+    .mail-table .c-mark { grid-area: mark; margin-top: 4px; }
+    .mail-table-named tbody tr { grid-template-areas: "from from date" "subject subject subject" "what what what" "mark mark mark"; }
+    .mail-table .seg { display: flex; max-width: 440px; }
+    .mail-table .seg label { flex: 1; }
+    .mail-table .seg span { flex: 1; justify-content: center; min-height: 44px; font-size: 14px; }
+    .mail-table:not([data-default="spam"]) tbody tr:has(input[value="spam"]:checked) { background: var(--row-spam); }
+    .mail-table:not([data-default="ham"]) tbody tr:has(input[value="ham"]:checked) { background: var(--row-ok); }
+    .mail-table:not([data-default="delete"]) tbody tr:has(input[value="delete"]:checked) { background: var(--row-drop); }
+    .mail-table tbody tr:has(input:checked) td { background: none; }
+}
+
+.mail-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; font-size: 14px; }
+.mail-pages-range { margin-right: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mail-pages a, .mail-pages b { min-width: 30px; padding: 3px 8px; border-radius: 6px; text-align: center; }
+.mail-pages b { background: var(--cat-bg); color: var(--cat-text); }
+
+.confirm-bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin: auto -24px 0;
+    padding: 12px 24px;
+    border-top: 1px solid var(--bar-line);
+    background: var(--bar-bg);
+}
+/* A row reached with the keyboard is scrolled clear of the bar. */
+html:has(.confirm-bar) { scroll-padding-bottom: 96px; }
+.confirm-counts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.confirm-note { color: var(--muted); }
+.confirm-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+
+/* The viewer. Where it has room, the page of the list the message is on
+   stands beside the message; otherwise the message is shown alone. This
+   goes by the width of the viewer itself; browsers without container
+   queries show the message alone. */
+.reader-box { container: reader / inline-size; }
+.reader { max-width: 1180px; margin: 0 auto; }
+.reader-list { display: none; }
+@container reader (min-width: 1040px) {
+    .reader { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); align-items: start; gap: 16px; max-width: none; }
+    .reader-list {
+        display: block;
+        position: sticky;
+        top: 12px;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        border-radius: 8px;
+    }
+}
+.reader-list-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--cat-bg);
+    color: var(--cat-text);
+    font-size: 14px;
+    font-weight: 700;
+}
+.reader-list-head span + span { font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader-item {
+    display: block;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--row-line);
+    background: var(--row-a);
+    color: var(--text);
+    font-size: 13px;
+    text-decoration: none;
+}
+.reader-item:nth-of-type(even) { background: var(--row-b); }
+.reader-item:hover { color: var(--text); }
+.reader-item:hover .reader-item-subject { text-decoration: underline; }
+.reader-item[aria-current] { background: var(--row-current); box-shadow: inset 4px 0 0 var(--cat-bg); font-weight: 600; }
+.reader-item-top { display: flex; justify-content: space-between; gap: 10px; }
+.reader-item-date { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.reader-item-subject { display: block; color: var(--link); font-size: 14px; }
+.mail-view-steps { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-right: auto; }
+.mail-view-steps span:last-child { font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.mail-view { display: flex; flex-direction: column; gap: 14px; margin-bottom: 28px; }
+.mail-view-nav { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; font-size: 14px; font-weight: 600; }
+.mail-subject { font-size: 22px; overflow-wrap: anywhere; }
+.mail-meta { display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+.mail-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.mail-meta-row form { display: contents; }
+.mail-meta-name { flex: none; width: 96px; color: var(--muted); }
+.mail-meta-value { min-width: 0; overflow-wrap: anywhere; }
+.mail-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.score-box { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 8px; background: var(--flag-bg); }
+[data-list]:not([data-list="spam"]) .score-box { background: var(--row-a); }
+.score-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.score-head h2 { font-size: 15px; }
+.score-head p { font-size: 14px; }
+.meter { position: relative; height: 8px; border-radius: 4px; background: var(--meter-track); }
+.meter-fill { height: 8px; border-radius: 4px; background: var(--meter-fill); }
+.meter-mark { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--meter-mark); }
+.score-box summary, .mail-headers summary { color: var(--link); font-size: 13px; font-weight: 600; cursor: pointer; }
+.score-box details .rules { margin-top: 9px; }
+.score-box details .rules thead { display: none; }
+.rules { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rules th { padding: 0 12px 4px 0; color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; }
+.rules td { padding: 2px 12px 2px 0; vertical-align: baseline; }
+.rules .rule-score { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.rules td.rule-score { font-weight: 700; }
+.rules .rule-name { width: 34%; padding-right: 0; overflow-wrap: anywhere; }
+.rules td.rule-name { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+
+.mail-headers table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.mail-headers th { width: 150px; padding: 2px 12px 2px 0; color: var(--muted); font-weight: 600; text-align: left; vertical-align: top; }
+.mail-headers td { padding: 2px 0; overflow-wrap: anywhere; }
+
+/* The message itself is shown as on paper: light in both modes, since mail
+   is written for a light background. */
+.mail-body { display: flex; flex-direction: column; gap: 12px; }
+.mail-part { display: flex; flex-direction: column; gap: 4px; }
+.mail-part-type { color: var(--muted); font-size: 12px; font-weight: 600; }
+.paper {
+    padding: 18px 20px;
+    border: 1px solid var(--paper-line);
+    border-radius: 6px;
+    background: var(--paper);
+    color: var(--paper-text);
+    color-scheme: light;
+    overflow-x: auto;
+}
+.paper pre { margin: 0; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.paper a { color: var(--paper-link); }
+.paper img, .paper table { max-width: 100%; }
+/* Links in a message cannot be followed; where each one leads is shown
+   beside it. */
+.paper .DisplayLink { text-decoration: underline; }
+.paper .DisplayLinkURL {
+    margin-left: 4px;
+    padding: 0 4px;
+    border: 1px solid var(--paper-line);
+    border-radius: 4px;
+    background: var(--paper);
+    color: var(--paper-text);
+    font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+.paper .DisplayLink_host { font-weight: 700; }
+
+/* ---- Welcome page ----------------------------------------------------------- */
+
+.welcome { display: flex; flex-direction: column; gap: 16px; }
+.welcome-part { display: flex; flex-direction: column; gap: 10px; }
+.welcome-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.waiting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--panel-line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+.waiting-count {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 92px;
+    height: 56px;
+    border-radius: 6px;
+    background: var(--cat-bg);
+    color: var(--cat-text);
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.waiting-none { background: var(--tile-zero-bg); color: var(--tile-zero-text); }
+.waiting-text { flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.waiting-title { color: var(--text); font-size: 17px; font-weight: 700; }
+.welcome-level { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.welcome-level .seg input:checked + span { background: var(--primary-bg); color: var(--primary-text); }
+.welcome-level .seg span { min-height: 38px; padding: 0 16px; font-size: 14px; }
+.welcome-blocked { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.welcome-blocked b { font-variant-numeric: tabular-nums; }
+.welcome-delete summary { color: var(--link); font-size: 14px; font-weight: 600; cursor: pointer; }
+.welcome-delete form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: var(--flag-bg); }
+
+/* Personalized filter training: the card while learning (one bar per side,
+   learned solid and waiting striped), then one line coloured by how recently
+   mail was confirmed. The state is in the words too, not only the colour. */
+.train-bars { display: grid; gap: 10px; }
+.train-row { display: grid; grid-template-columns: 6.5em 1fr 16em; align-items: center; gap: 12px; }
+.train-label { font-weight: 600; }
+.train-track { position: relative; height: 10px; border: 1px solid var(--panel-line); border-radius: 5px; background: var(--seg-bg); overflow: hidden; }
+.train-learned { position: absolute; top: 0; bottom: 0; left: 0; background: var(--ok); }
+.train-waiting { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--ok) 0 3px, transparent 3px 6px); }
+.train-count { font-variant-numeric: tabular-nums; }
+.train-reached { color: var(--good); font-weight: 700; }
+.train-note { margin: 0; font-size: 13px; }
+.train-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.train-next p { margin: 0; }
+.train-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.train-status { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid; border-radius: 8px; }
+.train-dot {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    color: var(--panel);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+}
+.train-text { flex: 1; }
+.train-status a { color: inherit; font-weight: 600; white-space: nowrap; }
+.train-good { background: var(--good-bg); border-color: var(--good); color: var(--good-text); }
+.train-good .train-dot { background: var(--good); }
+.train-warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn-text); }
+.train-warn .train-dot { background: var(--warn); }
+.train-bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad-text); }
+.train-bad .train-dot { background: var(--bad); }
+
+/* ---- Allow/Block list ------------------------------------------------------- */
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.link-button { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 600; cursor: pointer; }
+.link-button:hover { color: var(--link-hover); text-decoration: underline; }
+
+.wb { display: flex; flex-direction: column; gap: 16px; }
+.wb-intro p { margin: 4px 0 0; font-size: 14px; }
+.wb-add form { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.wb-add label { font-size: 14px; font-weight: 600; }
+.wb-add-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.wb-add-row input { flex: 1 1 260px; width: auto; max-width: 520px; }
+.wb-add-row .btn { min-width: 96px; }
+.wb-rules { display: flex; flex-direction: column; gap: 10px; }
+.wb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.wb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wb-tools label { font-size: 14px; font-weight: 600; }
+.wb-tools input[type="search"] { width: 220px; padding: 6px 10px; }
+.wb-tools .seg span { min-height: 34px; padding: 0 12px; }
+.wb-tools .seg input:checked + span { background: var(--primary-bg); color: var(--primary-text); }
+.wb-card { padding: 0; overflow: hidden; }
+.wb-table { width: 100%; border-collapse: collapse; }
+.wb-table th {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--wb-line);
+    background: var(--wb-th);
+    color: var(--wb-th-text);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+}
+.wb-table td { padding: 4px 12px; border-bottom: 1px solid var(--wb-line); }
+.wb-table tbody tr { background: var(--wb-a); scroll-margin-top: 80px; }
+.wb-table tbody tr:nth-child(even) { background: var(--wb-b); }
+/* With the script, the rows in view are striped by it: a search hides rows. */
+.wb-table tbody tr[data-stripe="a"] { background: var(--wb-a); }
+.wb-table tbody tr[data-stripe="b"] { background: var(--wb-b); }
+.wb-table tbody tr:last-child td { border-bottom: 0; }
+.wb-table tr:target td:first-child { box-shadow: inset 4px 0 0 var(--link); }
+.wb-addr { overflow-wrap: anywhere; font-weight: 600; }
+.wb-rule { width: 1%; white-space: nowrap; }
+.wb-remove { width: 1%; white-space: nowrap; text-align: right; }
+.wb-seg { display: inline-flex; border: 1px solid var(--seg-border); border-radius: 6px; overflow: hidden; background: var(--seg-bg); }
+.wb-seg button {
+    min-height: 30px;
+    padding: 0 14px;
+    border: 0;
+    background: none;
+    color: var(--seg-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.wb-seg button[aria-pressed="true"] { cursor: default; }
+.wb-seg button[aria-pressed="true"][data-rule="W"] { background: var(--ok); color: var(--ok-text); }
+.wb-seg button[aria-pressed="true"][data-rule="B"] { background: var(--spam); color: var(--spam-text); }
+.wb-seg button:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.wb-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.wb-chip[data-rule="W"] { background: var(--ok); color: var(--ok-text); }
+.wb-chip[data-rule="B"] { background: var(--spam); color: var(--spam-text); }
+.wb-note { margin: 0; padding: 12px; }
+.wb-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--wb-line); font-size: 14px; }
+.wb-readonly { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.wb-set { display: flex; flex-direction: column; gap: 6px; }
+.wb-set p { margin: 0 0 4px; font-size: 14px; }
+.wb-set .wb-table { border: 1px solid var(--wb-line); }
+.wb-set .wb-table td { padding: 7px 12px; }
+.wb-set .link-button { align-self: flex-start; margin-top: 4px; font-size: 14px; }
+
+/* ---- Settings ------------------------------------------------------------------ */
+
+.set { display: flex; flex-direction: column; gap: 14px; }
+.set-back { font-size: 14px; font-weight: 600; }
+.set .tab[aria-current="page"] { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--primary-text); }
+.set form { display: flex; flex-direction: column; gap: 12px; }
+.set-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.set-card { display: flex; flex-direction: column; gap: 12px; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.set-label { flex: 1 1 220px; font-size: 14px; font-weight: 600; }
+h2.set-label { font-size: 17px; font-weight: 700; }
+.set-row > input[type="text"], .set-row > input[type="password"], .set-row > select { flex: 0 1 300px; width: auto; min-width: 0; }
+.set-row > input.set-short, .set-score input { flex: none; width: 96px; padding: 6px 10px; }
+.set-score { display: inline-flex; align-items: center; gap: 8px; }
+.set-hint { margin: 0; font-size: 13px; }
+.set-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg-plain input:checked + span { background: var(--primary-bg); color: var(--primary-text); }
+.seg-plain span { min-height: 34px; padding: 0 12px; }
+.set-addresses, .set-checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.set-addresses li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--panel-line); }
+.set-addresses li:last-child { border-bottom: 0; }
+.set-address { font-weight: 600; overflow-wrap: anywhere; }
+.set-chip { padding: 2px 10px; border-radius: 999px; background: var(--primary-bg); color: var(--primary-text); font-size: 12px; font-weight: 700; }
+.set-checks li { padding: 4px 0; }
+.set-multi { width: 100%; max-width: 420px; }
+.set-help { font-size: 13px; font-weight: 600; }
+
+/* ---- Statistics ---------------------------------------------------------------- */
+
+.stats { display: flex; flex-direction: column; gap: 14px; }
+.stats-head p { margin: 2px 0 0; font-size: 14px; }
+.stats .tab[aria-current="page"] { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--primary-text); }
+.stats-card { display: flex; flex-direction: column; gap: 12px; padding: 0; overflow: hidden; }
+.stats-card h2, .stats-card .stats-figures, .stats-card .stats-note { margin: 0 18px; }
+.stats-card h2 { margin-top: 16px; }
+.stats-card .stats-figures, .stats-card .stats-note { margin-bottom: 16px; }
+.stats-list { display: flex; flex-direction: column; gap: 10px; }
+.stats-scroll { overflow-x: auto; }
+.stats-table { font-size: 14px; }
+.stats-table th, .stats-table td { padding: 6px 10px; white-space: nowrap; }
+.stats-table tbody th { border-bottom: 1px solid var(--wb-line); background: none; color: inherit; font-size: 14px; font-weight: 600; text-align: left; }
+.stats-table tbody tr:last-child th { border-bottom: 0; }
+.stats-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.stats-table .stats-group { border-left: 1px solid var(--wb-line); }
+.stats-table td:not(.num):not(.stats-share):not(.rule-name) { white-space: normal; min-width: 220px; }
+.stats-table .rule-name { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.stats-share { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.stats-share .num { min-width: 48px; }
+/* The share of a type as a bar, in its mail list's colour. */
+.stats-bar { flex: none; width: 90px; height: 10px; border: 1px solid var(--seg-border); border-radius: 5px; background: var(--seg-bg); overflow: hidden; }
+.stats-bar span { display: block; height: 100%; min-width: 1px; background: var(--muted); }
+[data-list] > .stats-share .stats-bar span { background: var(--cat-bg); box-shadow: inset 0 0 0 5px var(--cat-bg); }
+.stats-chart { text-align: center; background: #FFFFFF; }
+.stats-chart img { max-width: 100%; height: auto; }
+.stats-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.stats-figures div { padding: 10px 12px; border: 1px solid var(--panel-line); border-radius: 8px; }
+.stats-figures dt { color: var(--muted); font-size: 13px; font-weight: 600; }
+.stats-figures dd { margin: 2px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---- Help ------------------------------------------------------------------------ */
+
+.help { display: flex; flex-direction: column; gap: 14px; }
+.help-layout { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 20px; align-items: start; }
+.help-toc { position: sticky; top: 16px; font-size: 14px; font-weight: 600; }
+.help-toc ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.help-toc a { display: block; padding: 6px 10px; border-radius: 6px; text-decoration: none; }
+.help-toc a:hover { background: var(--panel); text-decoration: underline; }
+.help-text { padding: 22px 26px; line-height: 1.6; }
+.help-text > :first-child { margin-top: 0; }
+.help-text > :last-child { margin-bottom: 0; }
+.help-text h2 { margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--panel-line); font-size: 20px; scroll-margin-top: 16px; }
+.help-text h2:first-of-type { margin-top: 18px; }
+.help-text h3 { margin: 20px 0 6px; font-size: 16px; }
+.help-text p { margin: 0 0 12px; }
+/* Admin Help: the contents list's System Configuration groups, and the
+   paragraph a [?] link leads to, marked */
+.help-toc ul ul { margin: 2px 0 4px 10px; font-weight: 500; }
+.adm-help p[id] { scroll-margin-top: 16px; }
+.adm-help > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.adm-help p:target { margin-left: -10px; margin-right: -10px; padding: 8px 10px; border-radius: 6px; background: var(--panel); box-shadow: inset 3px 0 0 var(--primary-bg); }
+
+/* ---- Administration ----------------------------------------------------------- */
+
+.adm { display: flex; flex-direction: column; gap: 14px; }
+.adm .tab[aria-current="page"] { border-color: var(--primary-bg); background: var(--primary-bg); color: var(--primary-text); }
+.adm form { display: flex; flex-direction: column; gap: 12px; }
+.adm-cards { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.adm-card { display: flex; flex-direction: column; gap: 6px; }
+.adm-card a { font-size: 17px; font-weight: 700; }
+.adm-card p { margin: 0; font-size: 14px; }
+.adm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.adm-list { display: flex; flex-direction: column; gap: 10px; }
+.adm-list > p { margin: 0; }
+.adm-find { justify-content: flex-start; }
+.adm-table td { padding: 6px 12px; }
+.adm-table .num { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.adm-tick-cell { width: 1%; white-space: nowrap; }
+.adm-tick { display: inline-flex; width: 26px; vertical-align: middle; }
+.adm-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.adm-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.adm-pick { align-items: flex-start; }
+.adm-pick .set-multi { flex: 1 1 280px; max-width: none; }
+.adm-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.adm-sentence select { width: auto; max-width: 100%; }
+.adm .set-row > select { flex: 0 1 auto; max-width: 100%; }   /* as wide as its longest name */
+
+/* System Configuration: the groups beside their list, one Save button that
+   stays in view at the bottom of the window */
+.sys-layout { display: grid; grid-template-columns: 220px minmax(0, 880px); gap: 20px; align-items: start; }
+.sys-card { scroll-margin-top: 16px; }
+.sys-card h2 { margin: 0; font-size: 18px; }
+.set-row > input.sys-number { flex: none; width: 150px; padding: 6px 10px; }
+.set-row > input.sys-wide { flex: 0 1 440px; }
+.sys-colour { display: inline-flex; align-items: center; gap: 10px; }
+.sys-colour input[type="color"] { width: 52px; height: 34px; padding: 2px; border: 1px solid var(--panel-line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.sys-colour code { font-size: 13px; min-width: 7ch; }
+.sys-invalid .set-label, .sys-invalid .set-label label { color: var(--spam); }
+.sys-invalid input, .sys-invalid select, .sys-invalid .seg { outline: 2px solid var(--spam); outline-offset: 1px; }
+.sys-save { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--panel-line); }
+
+/* ---- Digest link confirmation (rescue.php, confirm.php) ------------------ */
+
+.dc { max-width: 960px; }
+.dc-card { display: flex; flex-direction: column; gap: 14px; }
+.dc-card h1 { font-size: 20px; }
+.dc-table { font-size: 14px; }
+.dc-table td { padding: 6px 12px; vertical-align: top; }
+.dc-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dc-from, .dc-subject { overflow-wrap: anywhere; }
+.dc-counts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.dc-count { display: inline-block; min-width: 3ch; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.dc-card form { display: flex; flex-direction: column; gap: 14px; }
+.dc-wblist { display: flex; align-items: center; gap: 8px; }
+.dc-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- Pages shown before login: login, logout, failed login, setup ---------- */
+
+.auth {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 40px 16px 24px;
+}
+.auth-brand { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.auth-logo {
+    display: block;
+    width: 112px;
+    height: 112px;
+    object-fit: contain;
+    margin-bottom: 8px;
+    border-radius: 50%;
+    background: var(--logo-bg);
+}
+.auth-title { color: var(--banner-title); }
+.auth-about { color: var(--muted); }
+.auth-box { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
+.auth-box form { display: flex; flex-direction: column; gap: 14px; }
+.auth-box .btn { min-height: 44px; }
+.auth-box.auth-wide { max-width: 560px; }
+.auth-langs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; font-size: 14px; }
+.auth-foot { margin-top: auto; padding-top: 12px; }
+
+/* ---- Narrow screens: the banner becomes one bar, the menu opens below ---- */
+
+@media (max-width: 760px) {
+    .app-head { grid-template-columns: 1fr; grid-template-areas: "brand" "menu" "tools"; }
+    .brand { padding: 4px 8px 4px 14px; }
+    .brand-logo img { width: 36px; height: 36px; }
+    .brand-title { font-size: 17px; }
+    .brand-user { display: none; }
+    .menu-toggle { display: inline-flex; align-items: center; }
+    .menu, .tools { display: none; }
+    .app-head[data-menu-open] .menu { display: flex; flex-direction: column; flex-wrap: nowrap; padding: 6px 8px; }
+    .app-head[data-menu-open] .tools {
+        display: flex;
+        flex-wrap: wrap;
+        padding: 10px 14px 12px;
+        background: var(--menu-bg);
+        color: var(--menu-text);
+    }
+    .app-head[data-menu-open] .logout { color: var(--menu-text); min-height: 44px; }
+    .app-head[data-menu-open] .mode { border-color: var(--menu-text); }
+    .app-head[data-menu-open] .mode button { min-height: 44px; padding: 0 14px; color: var(--menu-text); }
+    .app-head[data-menu-open] .mode button[aria-pressed="true"] { background: var(--menu-current-bg); color: var(--menu-current-text); }
+    .menu a { min-height: 44px; }
+    .page { padding: 14px; }
+    .auth { padding-top: 24px; }
+
+    /* Mail lists: the tabs scroll sideways and the buttons grow. */
+    .mail-page { padding-bottom: 0; }
+    .tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+    .tab { flex: none; min-height: 44px; padding: 0 14px; }
+    .mail-filter { width: 100%; }
+    .mail-filter input { flex: 1; width: auto; min-height: 44px; }
+    .mail-band-tools button { min-height: 36px; padding: 4px 12px; }
+    html:has(.confirm-bar) { scroll-padding-bottom: 130px; }
+    .mail-pages { justify-content: center; }
+    .mail-pages a, .mail-pages b { min-width: 44px; padding: 11px 8px; }
+    .confirm-bar { margin: auto -14px 0; padding: 8px 12px 12px; }
+    .confirm-counts { width: 100%; justify-content: center; font-size: 14px; }
+    .confirm-buttons { width: 100%; }
+    .confirm-buttons .btn { min-height: 48px; }
+    .confirm-buttons .btn-primary { flex: 1; }
+
+    .waiting .btn { width: 100%; min-height: 44px; }
+    .welcome-level .seg { display: flex; width: 100%; }
+    .welcome-level .seg label, .welcome-level .seg span { flex: 1; justify-content: center; min-height: 44px; }
+    .welcome-level .btn, .welcome-delete .btn { width: 100%; min-height: 44px; }
+    .welcome-delete summary { padding: 12px 0; }
+    .train-row { grid-template-columns: 1fr auto; gap: 6px 12px; }
+    .train-track { grid-column: 1 / -1; grid-row: 2; }
+    .train-buttons, .train-buttons .btn { width: 100%; min-height: 44px; }
+    .train-status { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
+    .train-text { flex: 1 1 calc(100% - 40px); }
+    .train-status a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0 -10px 34px; }
+    .mail-view { padding: 14px; }
+    .mail-view-nav a, .mail-view-steps span { display: inline-flex; align-items: center; min-height: 44px; }
+    .mail-view-steps { width: 100%; }
+    .mail-subject { font-size: 19px; }
+    .mail-meta-name { width: 100%; font-size: 12px; }
+    .mail-meta-value { width: 100%; }
+    .mail-meta-row .btn { min-height: 44px; flex: 1; }
+    .mail-actions .btn { flex: 1 1 40%; min-height: 48px; }
+    .rules .rule-name { width: 40%; }
+    .mail-headers th { width: 96px; }
+    .paper { padding: 14px; }
+
+    /* Allow/Block list: each rule is a block, the address over its buttons. */
+    .wb-add-row input { flex-basis: 100%; max-width: none; min-height: 44px; }
+    .wb-add-row .btn { flex: 1; min-height: 44px; }
+    .wb-tools, .wb-tools .seg { width: 100%; }
+    .wb-tools label { display: none; }
+    .wb-tools input[type="search"] { width: 100%; min-height: 44px; }
+    .wb-tools .seg { display: flex; }
+    .wb-tools .seg label { display: flex; flex: 1; }
+    .wb-tools .seg span { flex: 1; justify-content: center; min-height: 40px; }
+    .wb-card .wb-table, .wb-card .wb-table tbody { display: block; }
+    .wb-card .wb-table thead { display: none; }
+    .wb-card .wb-table tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--wb-line); }
+    .wb-card .wb-table td { display: block; width: auto; padding: 0; border: 0; }
+    .wb-card .wb-table .wb-addr { grid-column: 1 / -1; }
+    .wb-card .wb-table .wb-remove { text-align: right; }
+    .wb-seg button { min-height: 40px; padding: 0 18px; }
+    .wb-remove .btn { min-height: 40px; padding: 0 14px; }
+    .wb-more { justify-content: center; }
+    .wb-more .link-button, .wb-set .link-button { min-height: 44px; }
+
+    /* Settings: each control under its label, full width. */
+    .set-row > input[type="text"], .set-row > input[type="password"], .set-row > select { flex-basis: 100%; min-height: 44px; }
+    .set-row .seg { display: flex; width: 100%; }
+    .set-row .seg label, .set-row .seg span { flex: 1; justify-content: center; min-height: 40px; }
+    .set-buttons .btn { flex: 1 1 100%; min-height: 44px; }
+    .set .tab { min-height: 44px; }
+
+    .stats .tab { min-height: 44px; }
+    .stats-bar { width: 48px; }
+
+    .help-layout, .sys-layout { grid-template-columns: minmax(0, 1fr); }
+    .help-toc { position: static; }
+    .help-toc ul { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .help-toc a { padding: 10px 12px; border: 1px solid var(--panel-line); background: var(--panel); }
+    .help-toc ul ul { display: none; }   /* on a phone, the main parts only */
+    .help-text { padding: 16px; }
+
+    /* digest confirmation: each mail as a block, date and sender over the subject */
+    .dc-table, .dc-table tbody { display: block; }
+    .dc-table thead { display: none; }
+    .dc-table tbody tr { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--wb-line); background: none; }
+    .dc-table td { display: block; padding: 0; border: 0; }
+    .dc-table .dc-subject { flex-basis: 100%; font-weight: 600; }
+    .dc-buttons .btn { flex: 1 1 100%; min-height: 44px; }
+    .dc-wblist { min-height: 44px; }
+
+    .adm .tab { min-height: 44px; }
+    .adm-sentence select { width: 100%; min-height: 44px; }
+    .adm .set-row > select { flex-basis: 100%; }
+    .set-row > input.sys-wide { flex-basis: 100%; }
+    .sys-save .btn { width: 100%; min-height: 44px; }
+    .adm-actions .btn { width: 100%; min-height: 44px; }
+    /* accounts: the name on its own line, then each count with its column's name */
+    .wb-card .adm-table tbody tr { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    .wb-card .adm-table .wb-addr { flex-basis: 100%; }
+    .wb-card .adm-table td.num { width: auto; text-align: left; white-space: nowrap; }
+    .adm-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 400; }
+    /* aliases: the box, then the alias over the virus it stands for */
+    .adm-stack, .adm-stack tbody { display: block; }
+    .adm-stack thead { display: none; }
+    .adm-stack tbody tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--wb-line); }
+    .adm-stack td { display: block; width: auto; padding: 0; border: 0; }
+    .adm-stack .adm-tick-cell { grid-row: span 2; }
+}

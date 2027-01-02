@@ -408,5 +408,6 @@ if (isset($_POST["button_add"])) {
     $smarty->assign('button', $button);
     $smarty->assign('lang', $lang);
     
+    assign_admin_tabs($smarty, $uid, "users");
     $smarty->display('xadminusers.tpl');
 ?>

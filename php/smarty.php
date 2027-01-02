@@ -85,13 +85,28 @@ if (isset($smarty_path)) {
 class ThemeSmarty extends Smarty
 {
     var $_basedir = '';
+    var $_shared_pages = false;    // (see theme_takes_shared_pages())
         
     // function ThemeSmarty($theme = 'default', $spath = '') {
     function __construct($theme = 'default', $spath = '')
     {
         parent::__construct();
         $this->_basedir = dirname(__FILE__).'/themes/'.$theme.'/';
-        $this->template_dir = $this->_basedir.'templates/';
+        // A page is looked for in the theme's own templates first, then
+        // in the set shared by all themes (themes/common). A theme can
+        // so replace any page, and a theme that brings every page of its
+        // own never uses the shared set. A theme made for the shared set
+        // (it has css/theme.css: see theme_takes_shared_pages()) takes
+        // every page from it, whatever an upgrade left in its templates/.
+        $this->_shared_pages = theme_takes_shared_pages($this->_basedir);
+        $template_dirs = array();
+        if (!$this->_shared_pages && is_dir($this->_basedir.'templates')) {
+            $template_dirs[] = $this->_basedir.'templates/';
+        }
+        if (is_dir(dirname(__FILE__).'/themes/common/templates')) {
+            $template_dirs[] = dirname(__FILE__).'/themes/common/templates/';
+        }
+        $this->setTemplateDir($template_dirs);
         $this->compile_dir = $this->_basedir.'compiled/';
         $this->config_dir = $this->_basedir.'config';
         $this->cache_dir = $this->_basedir.'cached/';
@@ -102,15 +117,21 @@ class ThemeSmarty extends Smarty
             $this->addPluginsDir(array($this->_basedir.'code/'));
         }
         $this->assign('template_dir', 'themes/'.$theme.'/');
+        $this->assign('common_dir', 'themes/common/');
     }
         
     function getBaseDir()
     {
         return $this->_basedir;
     }
+
+    function takesSharedPages()
+    {
+        return $this->_shared_pages;
+    }
     function gettemplate_dir()
     {
-           return $this->template_dir;
+           return $this->getTemplateDir(0);
     }
 }
     
@@ -164,24 +185,13 @@ if ($showmenu) {
     $admin = false;
 }
     
-    $sth = $dbh->prepare(
-        "SELECT maia_users.id, user_name, maia_themes.path ".
-              "FROM maia_users ".
-              "LEFT JOIN maia_themes ON maia_users.theme_id = maia_themes.id ".
-              "WHERE maia_users.id = ? OR maia_users.user_name = '@.' ".
-        "ORDER BY maia_users.id DESC"
-    );
-
-    $sth->execute([$uid]);
-
-    if ($row = $sth->fetch()) {
-        $path = $row['path'];
-    
-    } else { // this really should not be reachable
-        $path = "default";
-    }
-
-    if (! (is_dir(dirname(__FILE__)."/themes/$path") && is_dir(dirname(__FILE__)."/themes/$path/templates") && is_readable(dirname(__FILE__)."/themes/$path/templates"))) {
+    // The account's own theme is tried first, then the default account's
+    // ("@."), then the two themes that come with Maia. A theme whose
+    // folder is gone (it was removed from disk while still chosen) is
+    // passed over, so that the account gets a working page instead of an
+    // error it cannot get past.
+    $path = current_theme_path($uid);
+    if ($path === false) {
         exit($lang['error_themes']);
     }
 
@@ -197,8 +207,10 @@ if ($showmenu) {
         $smarty = new ThemeSmarty($path);
     }
     
+    // (not for a theme made for the shared pages: an old theme's
+    // code/smarty.php, left by an upgrade, set things only its pages used)
     $include = $smarty->getBaseDir()."code/smarty.php";
-    if(file_exists($include) && is_readable($include)) {
+    if (!$smarty->takesSharedPages() && file_exists($include) && is_readable($include)) {
         include_once $include;
     }
     

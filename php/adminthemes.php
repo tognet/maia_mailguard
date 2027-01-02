@@ -112,8 +112,8 @@ if ($uid != $euid) {
 //    $phlist = array();
     $atleastone = false;
 while (($f = $d->read()) !== false) {
-    // A theme is a folder that holds a "name" file. Other folders are
-    // not offered.
+    // A theme is a folder that holds a "name" file. Other folders, such
+    // as "common" with what all themes share, are not offered.
     if (is_dir($theme_dir . "/" . $f) && $f != "." && $f != ".." && $f != ".svn"
         && is_file($theme_dir . "/" . $f . "/name")
     ) {
@@ -149,6 +149,7 @@ while ($row = $sth->fetch()) {
     $smarty->assign("themes_installed", $installed_themes);
     $smarty->assign("atleastone", $atleastone);
 
+    assign_admin_tabs($smarty, $uid, "themes");
     $smarty->display('adminthemes.tpl');
 
 

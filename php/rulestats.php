@@ -79,6 +79,7 @@
     require_once "display.php";
     $display_language = get_display_language($euid);
     require_once "./locale/$display_language/display.php";
+    require_once "./locale/$display_language/stats.php";   // "As of:"; this page's own strings win
     require_once "./locale/$display_language/rulestats.php";
 
     require_once "smarty.php";
@@ -99,6 +100,8 @@ if ($enable_charts) {
     }
 }
     $smarty->assign("enable_charts", $enable_charts);
+    $smarty->assign("stats_tabs", stats_tabs());
+    $smarty->assign("stats_tab", "rules");
    
     $select = "SELECT SUM(rule_count) AS total, COUNT(rule_count) AS rcount FROM maia_sa_rules WHERE rule_count > 0";
     $sth = $dbh->query($select);

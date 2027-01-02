@@ -201,7 +201,8 @@ if (!is_an_administrator($uid)) {
     $lang['adminhelp_reset_stats'] = sprintf($lang['adminhelp_reset_stats'], $lang['header_reset_stats']);
 
     $smarty->assign('lang', $lang);
-    
+
+    assign_admin_tabs($smarty, $uid, "help");
     $smarty->display('adminhelp.tpl');
     
     ?>

@@ -92,6 +92,7 @@
     require_once "./locale/$display_language/db.php";
     require_once "./locale/$display_language/display.php";
     require_once "./locale/$display_language/smtp.php";
+    require_once "./locale/$display_language/login.php";    // (the about text the page shows)
     require_once "./locale/$display_language/internal-init.php";
 
     require_once "./smarty.php";

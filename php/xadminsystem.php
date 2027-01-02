@@ -90,9 +90,9 @@ if (!is_superadmin($uid)) {
 
     // What each setting may hold. A setting the form did not send keeps
     // its value. If anything sent is wrong, nothing is saved: the page is
-    // shown again with what was entered, and says which settings are
-    // wrong (a value the database would refuse used to stop the page with
-    // an error, and save nothing).
+    // shown again with what was entered and the wrong fields marked (a
+    // value the database would refuse used to stop the page with an
+    // error, and save nothing).
     $yes_no = array("enable_user_autocreation", "enable_false_negative_management",
                     "enable_stats_tracking", "enable_virus_scanning", "enable_spam_filtering",
                     "enable_banned_files_checking", "enable_bad_header_checking", "enable_charts",

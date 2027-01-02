@@ -140,6 +140,9 @@
     $lang['text_digest_confirm_report'] = "You are about to report this delivered message as spam.";
     $lang['text_digest_confirm_all'] = "You are about to confirm that the following were classified correctly. They will be removed from your quarantine and from your list of delivered mail.";
     $lang['text_digest_nothing'] = "There is nothing to do for this link. The item has already been dealt with, or the link is no longer valid.";
+
+    // Not translated yet.
+    $lang['button_delete_all_items'] = "Delete ALL Quarantined Items";
     // Missing from this language: in English until translated.
     $lang['text_items'] = 'Items';
     $lang['text_action'] = 'Action?';
@@ -156,5 +159,5 @@
     $lang['text_virus_items'] = 'Virus/Malware Items';
     $lang['text_banned_file_items'] = 'Banned File Attachments';
     $lang['text_bad_header_items'] = 'Corrupt E-mail Items';
-    $lang['button_delete_all_items'] = 'Delete ALL Quarantined Items';
+
 ?>

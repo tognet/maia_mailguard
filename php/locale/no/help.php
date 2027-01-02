@@ -530,15 +530,7 @@
                            "basert på %s og %s.  Virus-scanningen er utført av %s, %s, og %s." .
                  "<br>Systemet er tilpasset og oversatt til norsk av Egroup ASA Ezone ved Erik Weber." ;
 
-    // Missing from this language: in English until translated.
+    // Not translated yet.
     $lang['heading_welcome'] = "Welcome Page";
-    $lang['help_welcome_1'] ="This page is the first page you see when logging into Maia.  It contains a quick overview " .
-                             "of all the activity Maia has done on your behalf.  It also has a simple way to select various " .
-                             "levels of protection for your email account.  <p>These levels have been chosen by your " .
-                             "system administrator for the needs of your own site, but it should be safe to choose \"High\" " .
-                             "and hit Submit.  Once this is done, Maia will begin to filter your email. " .
-                             "Look at the Settings page below for more information on how to check the exact scoring of email.<p> ".
-                             "A list of all the categories of email Maia scans for is listed, along with how many items ".
-                             "are suspected to be in that category. This is where you can help fight against unwanted email. ".
-                             "More information about these categories can be found below.";
+    $lang['help_welcome_1'] = "This page is the first page you see when logging into Maia.  It shows how many items are waiting for you in each of your mail lists, with a button to each list, and how much Maia has blocked so far.  This is where you can help fight against unwanted email.  More information about the lists can be found below. <p>It also has a simple way to select a level of protection for your email account.  These levels have been chosen by your system administrator for the needs of your own site, but it should be safe to choose \"High\" and press the button beside the levels.  Once this is done, Maia will begin to filter your email.  Look at the Settings section below for more information on how to check the exact scoring of email.";
 ?>

@@ -125,6 +125,13 @@
          $domain_name = "";
          $domain_id ="";
     }
+    // An account's own page uses the wording of settings.php where the two
+    // files name the same string (the page's title, "settings updated"):
+    // domainsettings.php, read after it, would give a domain's wording.
+    if (!$domain_user) {
+        include "./locale/$display_language/settings.php";
+        $smarty->assign("lang", $lang);
+    }
     $smarty->assign('domain_user', $domain_user);
     $smarty->assign('domain_name', $domain_name);
     $smarty->assign('domain_id', $domain_id);
@@ -148,11 +155,56 @@
     }
     $smarty->assign('address_id', $address_id);
 
-    if (isset($_GET['tab'])) {
-        $smarty->assign('tab', intval($_GET['tab']));
+    // The part of the page to show. A domain's page has its thresholds,
+    // the miscellaneous settings and, for a superadministrator, its
+    // administrators and transport; an account's own page has its
+    // addresses, the miscellaneous settings and, where Maia keeps the
+    // passwords, the login. Anything else asked for gives the first.
+    if ($domain_user) {
+        $tabs = array('thresholds', 'misc');
+        if ($super && $address_id != 1) {
+            $tabs[] = 'admins';
+        }
+        if ($super) {
+            $tabs[] = 'transport';
+        }
     } else {
-        $smarty->assign('tab', 0);
+        $tabs = array('addresses', 'misc');
+        if ($auth_method == "internal") {
+            $tabs[] = 'login';
+        }
     }
+    $asked = (isset($_GET['tab']) && is_string($_GET['tab'])) ? $_GET['tab'] : '';
+    // The legacy themes' page has the tabs in an order of its own and
+    // opens one by its number: administrators are two tabs there (revoke,
+    // then grant), and "grant" names the second.
+    if ($domain_user) {
+        $legacy_tabs = array('thresholds', 'misc');
+        if ($super && $address_id != 1) {
+            $legacy_tabs[] = 'admins';
+            $legacy_tabs[] = 'grant';
+        }
+        $legacy_tabs[] = 'transport';
+    } else {
+        $legacy_tabs = array('addresses', 'misc', 'login');
+    }
+    if (ctype_digit($asked)) {
+        // a number, as the page was addressed before the tabs had names
+        $tab_index = (int) $asked;
+        $asked = isset($legacy_tabs[$tab_index]) ? $legacy_tabs[$tab_index] : '';
+    } else {
+        $tab_index = array_search($asked, $legacy_tabs, true);
+        $tab_index = ($tab_index === false) ? 0 : $tab_index;
+    }
+    if ($asked == 'grant') {
+        $asked = 'admins';
+    }
+    $tab = in_array($asked, $tabs, true) ? $asked : $tabs[0];
+    $smarty->assign('tabs', $tabs);
+    // (tab is the number, as it was before the redesign: the legacy themes'
+    // Settings page reads it, and so does that of a theme a site made)
+    $smarty->assign('tab', $tab_index);
+    $smarty->assign('tab_name', $tab);
 
     if ($address_id == 0) {  // for user addresslist display only - domains now have this set nonzero, ie, this also means domain_user == false
         $smarty->assign("auth_method", $auth_method);
@@ -266,6 +318,7 @@
             $opt_lang[$row['abbreviation']] = $row['language_name'];
         }
         $smarty->assign('opt_lang', $opt_lang);
+        $smarty->assign('opt_lang_labels', array_map('language_label', $opt_lang));
     }
 
 
@@ -404,7 +457,7 @@
                 $smarty->assign('s_q_checked', "");
                 $smarty->assign('s_d_checked', "");
             } else {
-                $smarty->assign('s_l_checked', "checked");
+                $smarty->assign('s_l_checked', "");
                 if ($row["discard_spam"] == 'Y') {
                     $smarty->assign('s_q_checked', "");
                     $smarty->assign('s_d_checked', "checked");
@@ -418,7 +471,7 @@
                 $smarty->assign('b_q_checked', "");
                 $smarty->assign('b_d_checked', "");
             } else {
-                $smarty->assign('b_l_checked', "checked");
+                $smarty->assign('b_l_checked', "");
                 if ($row["discard_banned_files"] == 'Y') {
                     $smarty->assign('b_q_checked', "");
                     $smarty->assign('b_d_checked', "checked");
@@ -432,7 +485,7 @@
                 $smarty->assign('h_q_checked', "");
                 $smarty->assign('h_d_checked', "");
             } else {
-                $smarty->assign('h_l_checked', "checked");
+                $smarty->assign('h_l_checked', "");
                 if ($row["discard_bad_headers"] == 'Y') {
                     $smarty->assign('h_q_checked', "");
                     $smarty->assign('h_d_checked', "checked");

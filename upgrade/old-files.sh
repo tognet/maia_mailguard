@@ -11,7 +11,8 @@
 #   - a PHP file outside themes/ moves, changed here or not, as an upgrade
 #     replaces the PHP files that this version has;
 #   - any other file moves when it is as Maia shipped it. A theme's file that
-#     was changed here stays, and is named at the end of the upgrade;
+#     was changed here stays, and is named at the end of the upgrade, unless
+#     it goes on in the legacy theme (legacy-themes.sh): then it moves too;
 #   - a file Maia never had at its place is the site's own: it is not touched.
 #
 # A theme that this version does not have at all is not looked into: see
@@ -35,7 +36,11 @@ old_web_files() {
         themes/*/*)
             _theme=${_old#themes/}
             [ -d "php/themes/${_theme%%/*}" ] || continue
-            [ "$_ours" = 1 ] || { echo "$_old" >>"$tmp/web-old-kept"; continue; }
+            if [ "$_ours" = 0 ] \
+                    && ! grep -q -s -x -F "themes/${_theme%%/*}_legacy/${_theme#*/}" "$tmp/legacy-carried"; then
+                echo "$_old" >>"$tmp/web-old-kept"
+                continue
+            fi
             ;;
         *.php) ;;
         *) [ "$_ours" = 1 ] || continue ;;

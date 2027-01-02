@@ -83,6 +83,11 @@
     $lang['menu_admin'] =  "Admin";
     $lang['menu_help'] =  "Aiuto";
     $lang['menu_logout'] =  "Esci";
+    $lang['text_color_mode'] = "Color mode";
+    $lang['text_mode_light'] = "Light";
+    $lang['text_mode_dark'] = "Dark";
+    $lang['text_mode_auto'] = "Auto";
+    $lang['button_menu'] = "Menu";
 
     // Text messages
     $lang['text_version'] =  "Versione";
@@ -282,11 +287,22 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
+
+    // Not translated yet
+    $lang['text_no_description'] = "(No description provided)";
+
+    // The redesigned statistics pages. Not translated yet.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
+
     
 
     // Missing from this language: in English until translated.
     $lang['text_activate_javascript'] = 'Please activate javascript.';
     $lang['text_truncate_subject'] = 'Trim non-email lines to: (characters)';
     $lang['text_truncate_email'] = 'Trim email lines to: (characters)';
-    $lang['text_no_description'] = '(No description provided)';
 ?>

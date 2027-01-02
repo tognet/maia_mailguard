@@ -107,6 +107,7 @@ if ($uid != $euid) {
     exit();
 }
     
+    assign_admin_tabs($smarty, $uid, "statistics");
     $smarty->display("adminstats.tpl");
 
 ?>

@@ -103,6 +103,7 @@ if ($uid != $euid) {
 
     $smarty->assign('enable_stats_tracking', get_config_value("enable_stats_tracking")=='Y');
     
+    assign_admin_tabs($smarty, $uid, "index");
     $smarty->display('adminindex.tpl');
     
 ?>

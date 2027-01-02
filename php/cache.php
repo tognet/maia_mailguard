@@ -91,6 +91,7 @@ class MessageCache
     var $deleted = 0;
     var $rescued = 0;
     var $resent = 0;
+    var $failed = 0;    // rescues that could not be delivered
     
     // function MessageCache($type, & $dbh, $dbtype, & $smarty) {
     function __construct($type, & $dbh, $dbtype, & $smarty)
@@ -314,6 +315,7 @@ class MessageCache
                         } else {
                             // (the mail server's own words can be in it)
                             $message .= html_text($result, true) . "\n";
+                            $this->failed++;
                         }                      
                     }              
                     //delete item.
@@ -410,6 +412,8 @@ class MessageCache
             return $this->deleted;
         case 'resent':
             return $this->resent;
+        case 'failed':
+            return $this->failed;
         }
         
     }
@@ -586,9 +590,9 @@ class MessageCache
                     $subject = "(" . $lang['text_no_subject'] . ")";
                 }else{
                     if (preg_match('/=\?.+\?=/', $subject)) {
-                        $subject = htmlspecialchars(iconv_mime_decode($subject, 2, 'utf-8'), ENT_NOQUOTES, 'UTF-8');
+                        $subject = html_text(iconv_mime_decode($subject, 2, 'utf-8'));
                     } else {
-                        $subject = htmlspecialchars($subject);
+                        $subject = html_text($subject);
                     }
                 }
                   $rows[$count]['subject'] = $subject;
@@ -599,13 +603,93 @@ class MessageCache
               $this->smarty->assign("maxid", $maxid);
 
               $this->smarty->assign("links", $paged_data['links']);
+              // which of the list's items this page shows: "51-100 of 163"
+              $this->smarty->assign("page_from", $paged_data['from']);
+              $this->smarty->assign("page_to", $paged_data['to']);
+              $this->smarty->assign("page_total", $paged_data['totalItems']);
         } else {
-            $_SESSION["message"] = $message;
-            header("Location: welcome.php" . $sid);
-            exit;
+            // Nothing in this list. The page is shown all the same, saying
+            // so: its tabs are the way to the other lists.
+            // (A theme with a list page of its own, a legacy theme, goes
+            // to the Welcome page with the message instead, as before.)
+            if (theme_has_own_page('list-cache.tpl')) {
+                $_SESSION["message"] = $message;
+                header("Location: welcome.php" . $sid);
+                exit;
+            }
+            $nothing_to_show = true;
+            $this->smarty->assign("need_to", false);
+            $this->smarty->assign("row", array());
+            $this->smarty->assign("pages", array('current' => 1, 'total' => 1));
+            $this->smarty->assign("links", '');
         } 
         $this->smarty->assign("nothing_to_show", $nothing_to_show);   
         $this->smarty->display("list-cache.tpl");
+    }
+
+    /*
+     * place_in_list(): Where one item stands in this list, as the user
+     *                  has it sorted, for the mail viewer: its position
+     *                  and the number of items, the items before and
+     *                  after it, and the rows of the list page it is on
+     *                  (id, sender, date and subject, ready to show).
+     *                  Returns false if the item is not in the list.
+     */
+    function place_in_list($euid, $mail_id, $per_page)
+    {
+        global $lang;
+
+        $per_page = (int) $per_page;
+        if ($per_page < 1) {
+            $per_page = 50;
+        }
+        $this->get_sort_order($euid);
+        $this->set_select();
+        $order_by = substr($this->select_stmt, strrpos($this->select_stmt, " ORDER BY "));
+
+        $sth = $this->dbh->prepare(
+            "SELECT maia_mail.id " .
+            "FROM maia_mail_recipients " .
+            "LEFT JOIN maia_mail " .
+            "ON maia_mail.id = maia_mail_recipients.mail_id " .
+            "WHERE " . $this->get_sort_stmt() .
+            "AND maia_mail_recipients.recipient_id = ? " .
+            $order_by
+        );
+        $sth->execute(array($euid));
+        $ids = array_map('intval', $sth->fetchAll(PDO::FETCH_COLUMN));
+        $at = array_search((int) $mail_id, $ids, true);
+        if ($at === false) {
+            return false;
+        }
+
+        $first = $at - ($at % $per_page);
+        $sth = $this->dbh->prepare($this->select_stmt . " LIMIT " . $per_page . " OFFSET " . $first);
+        $sth->execute(array($euid));
+        $rows = array();
+        while ($row = $sth->fetch(PDO::FETCH_ASSOC)) {
+            $subject = $row['subject'];
+            if ($subject == "") {
+                $subject = "(" . $lang['text_no_subject'] . ")";
+            } elseif (preg_match('/=\?.+\?=/', $subject)) {
+                $subject = html_text(iconv_mime_decode($subject, 2, 'utf-8'));
+            } else {
+                $subject = html_text($subject);
+            }
+            $rows[] = array('id' => (int) $row['id'],
+                            'sender_email' => $row['sender_email'],
+                            'received_date' => $row['received_date'],
+                            'subject' => $subject);
+        }
+
+        return array('position' => $at + 1,
+                     'total'    => count($ids),
+                     'previous' => $at > 0 ? $ids[$at - 1] : false,
+                     'next'     => $at + 1 < count($ids) ? $ids[$at + 1] : false,
+                     'page'     => intdiv($first, $per_page) + 1,
+                     'from'     => $first + 1,
+                     'to'       => $first + count($rows),
+                     'rows'     => $rows);
     }
 
     function get_virus_names($mail_id)

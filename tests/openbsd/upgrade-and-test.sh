@@ -23,7 +23,8 @@ installer=installers/openbsd.sh
 templates=/var/lib/maia/templates
 scripts=/var/lib/maia/scripts
 web=/var/www/maia
-theme_file=themes/ocean_surf/templates/login.tpl
+# (one of the few files of the theme that the redesign still has)
+theme_file=themes/ocean_surf/name
 
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
 [ -f "$installer" ] || { echo "run this from the top of the source tree" >&2; exit 2; }

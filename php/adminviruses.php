@@ -127,6 +127,7 @@ if ($uid != $euid) {
     $sth->execute();
     $smarty->assign('rows', $sth->fetchAll(PDO::FETCH_ASSOC));
 
+    assign_admin_tabs($smarty, $uid, "viruses");
     $smarty->display('adminviruses.tpl');
     
     ?>

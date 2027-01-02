@@ -121,6 +121,12 @@ if (is_a_domain_default_user($euid)) {
 }
 
     // make sure the posted data fits the session data
+    // An account's own page uses the wording of settings.php where the two
+    // files name the same string (the page's title, "settings updated"):
+    // domainsettings.php, read after it, would give a domain's wording.
+    if (!$domain_user) {
+        include "./locale/$display_language/settings.php";
+    }
 if (isset($_POST['domain_id']) && $_POST['domain_id'] != $domain_id) {
     $logger->err("xsettings.php: domain_id doesn't match.  Expected $domain_id but got {$_POST['domain_id']}");
     header("Location: index.php$msid");
@@ -274,7 +280,10 @@ if (isset($_POST["upone"])
     if (isset($_POST["level3"])) {
         $level3 = trim($_POST["level3"]);
     } else {
-        $level3 = $default_score_level_3;
+        // The form no longer sends a third score: spam is quarantined or
+        // discarded from the second one (see below). The stored third
+        // score must not cap a second score that was raised.
+        $level3 = $level2;
     }
 
     $bypass_virus_checks = ($viruses == "yes" ? "N" : "Y");
@@ -397,7 +406,14 @@ if (isset($_POST["upone"])
     }
 
     $_SESSION['message'] = $lang['text_settings_updated'];
-    header("Location: settings.php$msid");
+    // Back to the page the form was on: the address's own page, or the
+    // domain's thresholds.
+    // (The legacy themes' page went back to the list of addresses.)
+    if ($domain_user || theme_has_own_page('settings.tpl')) {
+        header("Location: settings.php$msid");
+    } else {
+        header("Location: settings.php{$msid}addid=" . intval($address_id));
+    }
     exit();
     /*
     *  Pressed the "Update Miscellaneous Settings" button
@@ -507,7 +523,7 @@ if (isset($_POST["upone"])
     }
 
     $_SESSION['message'] = $lang['text_settings_updated'];
-    header("Location: settings.php{$msid}tab=1");
+    header("Location: settings.php{$msid}tab=misc");
     exit();
 
     /*
@@ -581,7 +597,7 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=0");
+    header("Location: settings.php{$msid}tab=addresses");
     exit();
 
     /*
@@ -644,7 +660,8 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=1");
+    // (The legacy themes' page showed the miscellaneous settings after this form.)
+    header("Location: settings.php{$msid}tab=" . (theme_has_own_page('settings.tpl') ? "misc" : "login"));
     exit();
 
     /*
@@ -682,7 +699,7 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=0");
+    header("Location: settings.php{$msid}tab=addresses");
     exit();
      */
      $message = "";
@@ -706,7 +723,7 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=0");
+    header("Location: settings.php{$msid}tab=addresses");
     exit();
 
 
@@ -740,7 +757,7 @@ if (isset($_POST["upone"])
         $message =  sprintf($lang['text_transport_error'], $lang['text_invalid_transport_form']);
     }
         $_SESSION['message'] = $message;
-        header("Location: settings.php{$msid}tab=4");
+        header("Location: settings.php{$msid}tab=transport");
         exit();
 
         /*
@@ -768,7 +785,8 @@ if (isset($_POST["upone"])
     }
 
     $_SESSION['message'] = $message;
-    header("Location: settings.php{$msid}tab=3");
+    // ("grant" is the administrators tab; on the legacy themes' page, where they are two tabs, the second)
+    header("Location: settings.php{$msid}tab=grant");
     exit();
 
     /*
@@ -796,7 +814,7 @@ if (isset($_POST["upone"])
         }
     }
     $_SESSION['message'] = $lang['text_admins_revoked'];
-    header("Location: settings.php{$msid}tab=2");
+    header("Location: settings.php{$msid}tab=admins");
     exit();
 
 }

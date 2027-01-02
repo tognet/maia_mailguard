@@ -71,7 +71,7 @@
 <td align="left">
 <a id="link_{$row[hamloop].id}" class="thickbox HelpTipAnchor" href="view.php{$msid}mail_id={$row[hamloop].id}&amp;cache_type={$cache_type}">
 {$row[hamloop].subject|mb_truncate:$truncate_subject:"...":'UTF-8':true}
-</a><span id="tip_link_{$row[hamloop].id}"  class="HelpTip">{$row[hamloop].subject|escape:'htmlall':'UTF-8'}</span></td>
+</a><span id="tip_link_{$row[hamloop].id}"  class="HelpTip">{$row[hamloop].subject}</span></td>
 <td align="center">
 <span class="HelpTipAnchor" id="received_date{$row[hamloop].id}">{$row[hamloop].received_date|truncate:$truncate_subject:"...":true|escape:'html':'UTF-8'}</span>
 <span class="HelpTip" id="tip_received_date{$row[hamloop].id}">{$row[hamloop].received_date|escape:"javascript"|escape:'html':'UTF-8'}</span>

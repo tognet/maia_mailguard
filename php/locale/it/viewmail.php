@@ -81,17 +81,25 @@
     $lang['link_delete'] =  "Cancella questo oggetto";
     $lang['link_rescue'] =  "Recupera questa mail";
     $lang['link_confirm_ham'] =  "Conferma questo Non-spam";
-    $lang['link_view_raw'] =  "View Raw";
+    $lang['link_view_raw'] =  "View raw source";
     $lang['link_view_decoded'] =  "Visualizza Decodificato";
 
     // Error messages
     $lang['error_unauthorized'] =  "Non hai il permesso di vedere questa mail.";
 
-    // Not translated yet.
-    $lang['link_blacklist'] = "Block this address";
-    $lang['link_whitelist'] = "Allow this address";
-    $lang['link_toggle_header'] = "Toggle Header Detail";
-    $lang['link_toggle_smtp_sender'] = "Toggle SMTP sender";
+    // The mail viewer in the redesigned themes
+    $lang['link_back_to_list'] = "Back to the list";
+    $lang['header_why_flagged'] = "Why was this flagged?";
+    $lang['header_how_scored'] = "How this message scored";
+    $lang['text_your_spam_level'] = "Your limit for spam is %s.";
+    $lang['link_more_rules'] = "Show %d more rules";
+
+    // Not translated yet
+    $lang['link_blacklist'] = 'Always block sender';
+    $lang['link_whitelist'] = 'Always allow sender';
+    $lang['link_toggle_header'] = "Full Headers";
     $lang['text_smtp_sender'] = "SMTP sender";
+    $lang['link_toggle_smtp_sender'] = "Toggle SMTP sender";
     $lang['link_resend'] = "(Re)Deliver this mail";
+
 ?>

@@ -88,6 +88,11 @@
     $lang['menu_admin'] =  "システム管理";
     $lang['menu_help'] =  "ヘルプ";
     $lang['menu_logout'] =  "ログアウト";
+    $lang['text_color_mode'] = "Color mode";
+    $lang['text_mode_light'] = "Light";
+    $lang['text_mode_dark'] = "Dark";
+    $lang['text_mode_auto'] = "Auto";
+    $lang['button_menu'] = "Menu";
 
     // Text messages
     $lang['text_version'] =  "バージョン";
@@ -293,4 +298,13 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
-    ?>
+    
+
+    // The redesigned statistics pages. Not translated yet.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
+?>

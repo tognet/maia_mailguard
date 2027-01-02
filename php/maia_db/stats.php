@@ -252,6 +252,39 @@ function mail_list_types()
 
 
     /*
+     * mail_lists(): Returns the mail lists to offer a user, in the order
+     *               they are shown. Each entry has the list's type (as in
+     *               mail_list_types()), its title and the number of items
+     *               the user has in it. A list is offered if its check is
+     *               switched on for the system, or it still holds items,
+     *               or it is the list being looked at ($current).
+     */
+function mail_lists($euid, $current = "")
+{
+    global $lang;
+
+    $counts = count_cache_items($euid);
+    $known = array(
+        "ham"        => array("H", "enable_spam_filtering", "header_suspected_ham"),
+        "spam"       => array("S", "enable_spam_filtering", "header_spam"),
+        "virus"      => array("V", "enable_virus_scanning", "header_viruses"),
+        "attachment" => array("F", "enable_banned_files_checking", "header_banned_files"),
+        "header"     => array("B", "enable_bad_header_checking", "header_bad_headers"),
+    );
+    $lists = array();
+    foreach ($known as $type => $list) {
+        $count = isset($counts[$list[0]]) ? (int) $counts[$list[0]]['count'] : 0;
+        if ($count > 0 || $type == $current || get_config_value($list[1]) == "Y") {
+            $lists[] = array("type"  => $type,
+                             "title" => isset($lang[$list[2]]) ? $lang[$list[2]] : $type,
+                             "count" => $count);
+        }
+    }
+    return $lists;
+}
+
+
+    /*
      * count_total_mail(): Returns the total number of mail items received
      *                     by the specified user, or by all users if $user_id == 0.
      */
@@ -785,4 +818,31 @@ function get_filter_stats($user_id)
 
     return array($ppv_pct, $npv_pct, $sensitivity_pct, $specificity_pct,
                       $efficiency_pct, $fp_pct, $fn_pct);
+}
+
+    /*
+     * stats_tabs(): The statistics pages as tabs, for the redesigned themes:
+     *               the account's own figures, everyone's, and the virus
+     *               and SpamAssassin rule tables where those checks are
+     *               switched on. Each is array(name, href, label).
+     */
+function stats_tabs()
+{
+    global $dbh, $lang, $sid, $msid;
+
+    $tabs = array(
+        array('name' => 'personal', 'href' => "stats.php$sid", 'label' => $lang['link_personal']),
+        array('name' => 'system', 'href' => "stats.php{$msid}id=0", 'label' => $lang['link_systemwide'])
+    );
+    $sth = $dbh->prepare("SELECT enable_virus_scanning, enable_spam_filtering FROM maia_config WHERE id = 0");
+    $sth->execute();
+    if ($row = $sth->fetch()) {
+        if ($row["enable_virus_scanning"] == 'Y') {
+            $tabs[] = array('name' => 'viruses', 'href' => "virusstats.php$sid", 'label' => $lang['link_viruses']);
+        }
+        if ($row["enable_spam_filtering"] == 'Y') {
+            $tabs[] = array('name' => 'rules', 'href' => "rulestats.php$sid", 'label' => $lang['link_rules']);
+        }
+    }
+    return $tabs;
 }

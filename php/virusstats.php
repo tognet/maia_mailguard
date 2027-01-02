@@ -81,6 +81,7 @@
     $display_language = get_display_language($euid);
     require_once "./locale/$display_language/db.php";
     require_once "./locale/$display_language/display.php";
+    require_once "./locale/$display_language/stats.php";   // "As of:"; this page's own strings win
     require_once "./locale/$display_language/virusstats.php";
 
     require_once "smarty.php";
@@ -101,6 +102,8 @@ if ($enable_charts) {
     }
 }
     $smarty->assign("enable_charts", $enable_charts);
+    $smarty->assign("stats_tabs", stats_tabs());
+    $smarty->assign("stats_tab", "viruses");
    
     $select = "SELECT SUM(count) AS total, COUNT(count) AS vcount FROM maia_viruses WHERE count > 0";
     $sth = $dbh->query($select);

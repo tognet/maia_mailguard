@@ -87,8 +87,28 @@
     $lang['button_delete'] = 'Delete';
     $lang['button_rescue']   = 'Rescue Message';
     $lang['button_ns_delete'] = 'Not sure - Delete';
-    $lang['button_resend'] = 'Redeliver';
+    $lang['button_resend'] = 'Deliver to my inbox';
 
     $lang['text_messages_confirmed'] = "%d items were confirmed as spam";
+
+    // The mail lists in the redesigned themes
+    $lang['text_mark_as'] = "Mark as";
+    $lang['text_set_all'] = "Set all to";
+    $lang['text_filter'] = "Filter";
+    $lang['text_filter_hint'] = "Sender or subject";
+    $lang['text_filter_note'] = "Only the items shown will be confirmed.";
+    $lang['text_list_hint'] = "Every item starts as \"%s\". Change the ones that should be something else, then confirm the page.";
+    $lang['text_on_this_page'] = "On this page:";
+    $lang['text_list_empty'] = "There is nothing in this list.";
+    $lang['button_reset'] = "Reset";
+    $lang['button_deliver'] = "Release";
+    $lang['button_confirm_items'] = "Confirm these %s items";
+
+    // Personalized filter training, after confirming a list in the
+    // redesigned themes (a Bayes database for each account)
+    $lang['text_training_note'] = "Personalized filter training: %s.";
+    $lang['text_training_note_ham'] = "%d of %d non-spam (%d to go)";
+    $lang['text_training_note_spam'] = "%d of %d spam (%d to go)";
+    $lang['text_training_note_ready'] = "Personalized filter training reaches its minimums of %d non-spam and %d spam at the next learning run.";
 
 ?>

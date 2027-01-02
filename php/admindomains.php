@@ -177,6 +177,7 @@ if ($sth->rowcount() > 0) {
     $smarty->assign("domains", $domains);
     $smarty->assign("atleastone", $atleastone);
 
+    assign_admin_tabs($smarty, $uid, "domains");
     $smarty->display('admindomains.tpl');
     
 ?>

@@ -37,6 +37,7 @@ netbsd-*	install	^MariaDB's server here is [0-9.]+ and its client [0-9.]+: toget
 
 # What the upgrade tests set up on purpose, and the upgrade explains
 *	upgrade	^warning: These theme files in [^ ]+ were changed here, and this version no longer has them:$	the upgrade tests change one first, and take it out of this version; the upgrade keeps the site's
+*	upgrade	^warning: These changes of this site's own do not show until the old pages are turned on:$	the upgrade tests change a template of an old theme first; the upgrade carries it to the legacy theme
 *	upgrade	^warning: These files in [^ ]+ are not part of this version; they were left there:$	the upgrade tests add a page of the site's own first; the upgrade leaves it
 *	upgrade	^warning: (SpamAssassin's new rules are fetched here by .*,|and maiad is not restarted then: it goes on with the old ones until it is\.|To have it restarted for them, by a line in root's crontab:)$	the job that an earlier installer set up for the rules did not restart maiad, and an unattended upgrade says so
 *	upgrade	^warning: (Nothing on this host updates SpamAssassin's rules: there is no nightly job for|it, by cron or as a timer\. To have one, in root's crontab:)$	an install from before 1.0.6 has no nightly job for the rules, and an unattended upgrade says so

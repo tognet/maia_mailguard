@@ -135,7 +135,7 @@
                                   "that user, as if you had just logged in with their credentials. " .
                                   "This enables you to see Maia through a user's eyes, to help him " .
                                   "troubleshoot problems.  To end the impersonation, click on the " .
-                                  "%s item in the toolbar and your identity will be restored.";
+                                  "%s item in the menu and your identity will be restored.";
 
     // Domains
     $lang['adminhelp_domain_administration'] =  "<b>%s</b> lists the domains that you have " .
@@ -309,7 +309,7 @@
     $lang['adminhelp_enable_address_linking'] =  "<b>%s</b> lets you control whether users can link multiple " .
                                              "e-mail addresses together under a single account.  Even if " .
                                              "this is disabled, however, administrators can still link " .
-                                             "addresses for users from the User Administration page.";
+                                             "addresses for users from the Users page.";
 
     $lang['adminhelp_enable_username_changes'] =  "<b>%s</b> lets you control whether users can change their " .
                                               "usernames.  This only applies when Maia's internal " .
@@ -429,8 +429,8 @@
                                          "manage their quarantine/cache.  Typically this is your site's " .
                                          "Maia login page.";
 
-    $lang['adminhelp_banner_title'] =  "<b>%s</b> sets the large-font text that appears on the top row " .
-                                   "of the banner on all of Maia's pages.";
+    $lang['adminhelp_banner_title'] =  "<b>%s</b> sets the title that appears at the top of all of " .
+                                   "Maia's pages.";
 
     $lang['adminhelp_use_icons'] =  "<b>%s</b> lets you enable or disable the display of graphic icons " .
                                 "on the toolbar of all of Maia's pages.  If you disable these icons, " .
@@ -538,10 +538,7 @@
 
     $lang['adminhelp_enable_charts'] =  "<b>%s</b> lets you enable or disable Maia's graphical chart " .
                                     "facilities.  For the charts to work, of course you must also " .
-                                    "enable the <b>%s</b> setting.  You can choose to have the charts be " .
-                                    "generated dynamically every time they are requested, or you " .
-                                    "can have them generated on a scheduled basis and delivered to " .
-                                    "users as static pages.  See <b>%s</b> for more details.";
+                                    "enable the <b>%s</b> setting.";
 
     $lang['adminhelp_chart_ham_colour'] =  "<b>%s</b> specifies the colour to use to represent confirmed " .
                                        "non-spam items (i.e. legitimate mail) in charts.";

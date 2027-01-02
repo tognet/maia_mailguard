@@ -77,12 +77,17 @@
     $lang['menu_welcome'] = "Welcome";
     $lang['menu_stats'] =  "Stats";
     $lang['menu_settings'] =  "Settings";
-    $lang['menu_whiteblacklist'] =  "W/B List";
+    $lang['menu_whiteblacklist'] =  "Allow/Block list";
     $lang['menu_quarantine'] =  "Quarantine";
     $lang['menu_report'] =  "Report Spam";
     $lang['menu_admin'] =  "Admin";
     $lang['menu_help'] =  "Help";
-    $lang['menu_logout'] =  "Logout";
+    $lang['menu_logout'] =  "Log out";
+    $lang['text_color_mode'] = "Color mode";
+    $lang['text_mode_light'] = "Light";
+    $lang['text_mode_dark'] = "Dark";
+    $lang['text_mode_auto'] = "Auto";
+    $lang['button_menu'] = "Menu";
 
     // Text messages
     $lang['text_version'] =  "Version";
@@ -287,4 +292,13 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
-    ?>
+    
+
+    // The redesigned statistics pages.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
+?>

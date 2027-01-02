@@ -78,7 +78,7 @@
 
     // Table headers
     $lang['header_spam'] =  "Sospetto Spam";
-    $lang['header_viruses'] =  "Viruses/Malware";
+    $lang['header_viruses'] =  "Viruses";
     $lang['header_banned_files'] =  "File Allegati Vietati";
     $lang['header_bad_headers'] =  "Intestazioni Mail Invalide";
     $lang['header_quarantine_contents'] =  "Quarantine Contents";
@@ -140,6 +140,7 @@
     $lang['text_digest_confirm_report'] = "You are about to report this delivered message as spam.";
     $lang['text_digest_confirm_all'] = "You are about to confirm that the following were classified correctly. They will be removed from your quarantine and from your list of delivered mail.";
     $lang['text_digest_nothing'] = "There is nothing to do for this link. The item has already been dealt with, or the link is no longer valid.";
+
     // Missing from this language: in English until translated.
     $lang['text_action'] = 'Action?';
     $lang['text_rescue_error'] = 'Could not rescue email: ';

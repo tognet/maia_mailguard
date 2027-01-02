@@ -82,6 +82,6 @@
     // Links
     $lang['link_login'] =  "Logg inn";
 
-    // Not translated yet.
-    $lang['about'] = "A Virus and Spam Management Solution for Email";
+    // Missing from this language: in English until translated.
+    $lang['about'] = 'A Virus and Spam Management Solution for Email';
 ?>

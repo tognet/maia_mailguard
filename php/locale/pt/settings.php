@@ -167,4 +167,7 @@
     $lang['text_transport'] = "Transport Host (format: smtp:[domain])";
     $lang['text_transport_error'] = "Error setting transport: %s";
     $lang['text_transport_set'] = "Transport has been updated";
+
+    // The redesigned page. Not translated yet.
+    $lang['text_spam_level_hint'] = "From this score up, mail is spam and is handled as chosen above.";
 ?>

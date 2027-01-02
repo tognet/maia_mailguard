@@ -83,6 +83,11 @@
     $lang['menu_admin'] =  "Admin";
     $lang['menu_help'] =  "Hjælp";
     $lang['menu_logout'] =  "Log af";
+    $lang['text_color_mode'] = "Color mode";
+    $lang['text_mode_light'] = "Light";
+    $lang['text_mode_dark'] = "Dark";
+    $lang['text_mode_auto'] = "Auto";
+    $lang['button_menu'] = "Menu";
 
     // Text messages
     $lang['text_version'] =  "Version";
@@ -285,17 +290,36 @@
     $lang['text_cannot_decrypt'] = "This message is stored encrypted and cannot be decrypted here. " .
                                    "The administrator can check the encryption key file in the system settings " .
                                    "and PHP's mcrypt support on the configuration test page.";
+
+    // Not translated yet
+    $lang['text_no_description'] = "(No description provided)";
+
+    // Not translated yet.
+    $lang['header_bandwidth'] = "Bandwidth";
+    $lang['header_cost'] = "Cost";
+    $lang['header_items'] = "Items";
+    $lang['header_size'] = "Size";
+    $lang['text_false_negative'] = "False Negative";
+    $lang['text_false_positive'] = "False Positive";
+
+    // The redesigned statistics pages. Not translated yet.
+    $lang['header_filter_accuracy'] = "Filter accuracy";
+    $lang['text_chart_larger'] = "Open the chart at full size";
+    $lang['text_find'] = "Find";
+    $lang['text_showing'] = 'Showing %1$d of %2$d';
+    $lang['link_show_more'] = "Show more";
+    $lang['text_no_match'] = "Nothing matches.";
+
+    // Mail types this language's list lacked. Not translated yet.
+    $lang['array_header']['suspected_ham'] = 'Unconfirmed Non-spam';
+    $lang['array_header']['suspected_spam'] = 'Suspected Spam';
+    $lang['array_header']['banned_file'] = 'Banned Attachments';
+    $lang['array_header']['oversized'] = 'Oversized Items';
+
     
 
     // Missing from this language: in English until translated.
-    $lang['text_false_positive'] = 'False Positive';
-    $lang['text_false_negative'] = 'False Negative';
     $lang['text_activate_javascript'] = 'Please activate javascript.';
-    $lang['text_no_description'] = '(No description provided)';
-    $lang['header_size'] = 'Size';
-    $lang['header_bandwidth'] = 'Bandwidth';
-    $lang['header_cost'] = 'Cost';
-    $lang['header_items'] = 'Items';
     $lang['array_largest_size'] = array (
   'ham' => 'Largest non-spam size',
   'suspected_ham' => 'Largest unconfirmed non-spam size',

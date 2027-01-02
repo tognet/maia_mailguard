@@ -136,22 +136,22 @@ for kind in mysql pgsql; do
     for want in username email; do
         config auth_method internal auth_internal_login "$want"
         [ "$want" = email ] && label="E-mail Address:" || label="Username:"
-        for theme in 1 2; do
+        for theme in 1 2 3 4; do    # (3 and 4 are the legacy themes)
             db_do "UPDATE maia_users SET theme_id = $theme"
             page=$(curl -s "http://127.0.0.1:$port/login.php")
-            case "$page" in *"<td width=\"30%\" align=\"right\">$label</td>"*'name="username"'*) ok "$db_kind: \$auth_internal_login = \"$want\" asks for \"$label\" (theme $theme)" ;;
+            case "$page" in *">$label</label>"*'name="username"'* | *"<td width=\"30%\" align=\"right\">$label</td>"*'name="username"'*) ok "$db_kind: \$auth_internal_login = \"$want\" asks for \"$label\" (theme $theme)" ;;
             *) fail "$db_kind: \$auth_internal_login = \"$want\", theme $theme: $(printf '%s' "$page" | grep -B 1 'name="username"')" ;; esac
             login username short two >/dev/null
             page=$(curl -s -b "$work/jar" "http://127.0.0.1:$port/settings.php")
             [ "$want" = email ] && other="E-mail address:" || other="Username:"
-            case "$page" in *">$other</"*'name="login"'*) ok "$db_kind: and so does the settings page" ;;
+            case "$page" in *">$other</"*'name="login"'* | *">${other%:}</label>"*'name="login"'*) ok "$db_kind: and so does the settings page" ;;
             *) fail "$db_kind: the settings page, \"$want\", theme $theme: $(printf '%s' "$page" | grep -i -B 3 'name="login"')" ;; esac
         done
     done
     # a config.php that does not have the setting yet
     config auth_method internal
     sed '/\$auth_internal_login/d' "$work/web/config.php" >"$work/c" && cat "$work/c" >"$work/web/config.php"
-    case "$(curl -s "http://127.0.0.1:$port/login.php")" in *'">Username:</td>'*) ok "$db_kind: without the setting it is \"Username:\"" ;;
+    case "$(curl -s "http://127.0.0.1:$port/login.php")" in *'">Username:</label>'* | *'">Username:</td>'*) ok "$db_kind: without the setting it is \"Username:\"" ;;
     *) fail "$db_kind: the login page without the setting" ;; esac
 
     # the settings page: an address of one's own, and another name
