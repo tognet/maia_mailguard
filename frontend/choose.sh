@@ -10,9 +10,8 @@
 #
 # Run from the top of the source tree.
 . ./frontend/ui.sh
+ui_screen_on
 
 chosen=$(ui_checklist "$@") || exit 1
-if [ "$mode" = menus ]; then
-    clear >/dev/tty 2>/dev/null || true
-fi
+ui_screen_off
 printf '%s\n' "$chosen"

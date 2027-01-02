@@ -20,6 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/centos-10.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/centos-10.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for CentOS Stream 10"
 
@@ -46,6 +49,13 @@ export PATH
 # the questions, and their summary's yes, before anything is installed or
 # changed here: get the info, write params to file (frontend/questions.sh)
 get-info.sh || exit 1
+# installer.tmpl's SPAMASSASSIN line is one that can be used here
+# (frontend/sa-source.sh)
+sa_tmpl_check || exit 1
+
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
 
 # set selinux to warn mode (where there is SELinux: a container, say, has
 # no setenforce)
@@ -81,25 +91,17 @@ systemctl enable postfix
 systemctl restart postfix
 
 # apply changes to config files
-process-changes.sh
-
-# set up conditions for maia to operate
-yum install -y firewalld
-systemctl enable firewalld
-if has_part scan; then
-firewall-cmd --permanent --add-service smtp
-firewall-cmd --permanent --add-service smtps
-fi
-if has_part web; then
-firewall-cmd --permanent --add-service http
-fi
-firewall-cmd --reload
+process-changes.sh || exit 1
 
 # For a host with Maia's scripts: one with the scanner, or with the
 # maintenance jobs (wants_scripts, installer-lib.sh):
 # The Perl modules and SpamAssassin
 if wants_scripts; then
 install_scanner_packages
+# SpamAssassin's release that files/spamassassin.pin names, in place of the
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else
@@ -214,7 +216,6 @@ fi
 if has_part scan; then
 systemctl enable maiad.service
 systemctl enable clamd@scan.service
-systemctl enable clamav-freshclam.service
 fi
 
 # install mysql client to begin with - 
@@ -225,26 +226,16 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for - 
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
+  stage "Creating Maia's database"
   yum install -y mariadb-server
   systemctl enable mariadb.service
   # rows as large as the messages maiad keeps (installer-lib.sh)
   db_packet_conf /etc/my.cnf.d/maia.cnf
   systemctl start mariadb.service
-  db_admin create maia
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - db needs attention"
-    needs_attention
-  fi
-  db_client maia < files/maia-mysql-linux.sql 
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - db needs attention"
-    needs_attention
-  fi
-  db_packet_check db_client
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"
@@ -252,22 +243,30 @@ ok "stage 1 complete"
 #
 # the database should be working at this point.
 #
+
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database, on a host that
+# has SpamAssassin (frontend/sa-sql.sh): before maiad starts, and reads the
+# settings
+if wants_scripts; then
+. ./frontend/sa-sql.sh
+sa_sql_setup
+fi
 # For a host with the mail server and its scanner (PARTS in installer.tmpl;
 # has_part, installer-lib.sh):
 # maiad, ClamAV and the SpamAssassin rules
 if has_part scan; then
-# start maiad 
-systemctl start maiad.service
-# run freshclam
-echo "running freshclam..."
-quietly "ClamAV's signatures (freshclam)" freshclam
 stage "Starting ClamAV and maiad"
-# start clamd
+# ClamAV's signatures first, as clamd does not start without them, and then
+# freshclam's service, which keeps them up to date from now on. (An install that
+# runs again: the service would hold freshclam's log.)
+systemctl stop clamav-freshclam.service 2>/dev/null
+quietly "ClamAV's signatures (freshclam)" freshclam
+systemctl enable --now clamav-freshclam.service
 systemctl start clamd@scan.service
 
-# load the spamassassin rulesets -
-#
+# Maia's own rules for SpamAssassin, before maiad starts, which reads them then
 cp files/*.cf /etc/mail/spamassassin/
+systemctl restart maiad.service || fail "maiad did not start: journalctl -u maiad may say why"
 fi
 # /var/lib/maia/scripts/load-sa-rules.pl
 
@@ -305,21 +304,37 @@ stage "Setting up Postfix"
 # (the web interface alone: Postfix only sends its mail, with no
 # content_filter, and listens on this host alone)
 if has_part scan; then
-postfix-setup.sh
+postfix-setup.sh || exit 1
 else
-postfix-setup.sh --web-only
+postfix-setup.sh --web-only || exit 1
 fi
 systemctl restart postfix
 
-host=$(tmpl HOST)
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name): the short name is seldom one a browser elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
 
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
 # that has that part; sa-update, in root's, where this host has
 # SpamAssassin's rules (cron_install, in installer-lib.sh)
 cron_install
+# rules from channels that others publish, where the install is to have some
+# (--sa-add-channel, or SA_CHANNELS in installer.tmpl: frontend/sa-channels.sh)
+. ./frontend/sa-channels.sh
+sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -333,38 +348,43 @@ echo
 echo 	"at this point, a good sanity check would be to run"
 echo	" su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl" 
 echo 
-echo	"You may now need to edit firewall to allow http access"
-echo	"and set selinux to permissive to allow maia to operate"
-echo	"Until appropriate selinux policies can be developed"
-echo
 echo	"If configtest.pl passes, check the web configuration at"
-echo	" http://$host/maia/admin/configtest.php"
+echo	" $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
-if [ "$(delivery)" = local ]; then
+# (a host that took over an earlier Maia has its administrators)
+if import_admins "$web_scheme://$host/maia/"; then :
+elif [ "$(delivery)" = local ]; then
 echo    "if everything passes, register the first administrator by logging in at"
-echo	" http://${host}/maia/login.php?super=register"
+echo	" $web_scheme://${host}/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
 echo	"if everything passes, and you are creating a database for the"
 echo	"first time, (no existing database) create the initial maia user" 
-echo	"by visiting http://$host/maia/internal-init.php"
+echo	"by visiting $web_scheme://$host/maia/internal-init.php"
 echo
 echo	"maia will send your login credentials to the email addess you"
 echo	"supplied in the internal-init form. Use those credentials to"
 echo	"log into the url below (note the "super=register" arg)"
-echo	" http://${host}/maia/login.php?super=register"
+echo	" $web_scheme://${host}/maia/login.php?super=register"
 fi
+echo
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
-echo
-echo    "Note that if selinux is enabled, you may need to remediate a"
-echo    "number of selinux violations preventing maia components from running."
-echo    "The script "fix-selinux-errors.pl" can be run repeatedly until"
-echo    "all violations have been remediated."
 else
 next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
 fi
 
+# last, so that they are not missed: what is left to do about SELinux, and the
+# ports that have to be open (frontend/firewall.sh)
+. ./frontend/firewall.sh
+selinux_summary
+firewall_summary
+
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends

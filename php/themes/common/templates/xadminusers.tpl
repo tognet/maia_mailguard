@@ -2,7 +2,7 @@
    accounts found. $button names the form. *}
 {include file="admin_head.tpl"}
 {if $button == "add"}
-<div class="notice" role="status">{if $new_email && ($super || !$bad_domain) && !$bad_user && $succeeded}{$lang.text_address_added|escape:'html':'UTF-8'}{else}{$lang.text_address_not_added|escape:'html':'UTF-8'}{/if}</div>
+<div class="notice" role="status">{if $new_email && ($super || !$bad_domain) && !$bad_user && $succeeded}{$lang.text_address_added}{else}{$lang.text_address_not_added}{/if}</div>
 {if $mail_failed}<div class="notice notice-error" role="alert">{$lang.text_newuser_mail_failed|escape:'html':'UTF-8'}</div>{/if}
 {elseif $button == "delete_email"}
 <div class="notice" role="status">{if $delete_email && !$delete_failed}{$lang.text_address_deleted}{else}{$lang.text_address_not_deleted}{/if}</div>
@@ -11,7 +11,7 @@
 {elseif $button == "link"}
 {if $email && $user}
 {foreach from=$lang.text_address_linked_array item=text_address_linked}
-<div class="notice" role="status">{$text_address_linked|escape:'html':'UTF-8'}</div>
+<div class="notice" role="status">{$text_address_linked}</div>
 {/foreach}
 {else}
 <div class="notice" role="status">{$lang.text_address_not_linked}</div>

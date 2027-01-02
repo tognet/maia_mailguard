@@ -85,14 +85,7 @@
 
     require_once "smarty.php";
 
-if (isset($_GET["id"])) {
-    $id = trim($_GET["id"]);
-    if (($id != 0) && (!is_an_administrator($uid))) {
-        $id = $euid;
-    }
-} else {
-    $id = $euid;
-}
+$id = stats_account($uid, $euid);
     $smarty->assign("user_id", $id);
 
     $select = "SELECT currency_label, enable_false_negative_management, " .
@@ -128,7 +121,7 @@ if ($enable_charts) {
     $showmail = ok_to_impersonate($euid, $uid);
 
 if ($id > 0) {
-    $header = sprintf($lang['header_user'], get_user_name($id));
+    $header = sprintf($lang['header_user'], html_text(get_user_name($id)));
 } else {
     $header = $lang['header_systemwide'];
 }

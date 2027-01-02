@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests the FreeBSD installer's --rescue (upgrade/rescue.sh, "Starting over" in
+# Tests the FreeBSD installer's --rescue (upgrade/rescue.sh, "Rescue mode" in
 # docs/upgrade.txt), and its stop where MariaDB is installed. With a MariaDB
 # server from the packages, and another application's database in it:
 #
@@ -63,6 +63,25 @@ MAIAPASS=$1
 WEBSRV=$fqdn
 DB_INSTALL
 TMPL
+    [ -z "$unlock" ] || echo UPGRADE_UNLOCK >>installer.tmpl
+}
+unlock=
+locked() { pkg query -a '%k %n' | sed -n 's/^1 //p' | sort | tr '\n' ' '; }
+# refused_for_locks LOG NAME...: --rescue, unattended and without
+# UPGRADE_UNLOCK: it has to stop, and name these packages
+refused_for_locks() {
+    _log=$1
+    shift
+    if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_DBSERVER=erase sh "$installer" --rescue </dev/null >"$_log" 2>&1; then
+        fail "the installer went on"
+    else
+        ok "the installer stopped"
+    fi
+    sed -n '/What --rescue does/,$p' "$_log"
+    _named=1
+    for _p in "$@"; do sed -n '/^error: unattended: these packages are locked/,$p' "$_log" | grep -q -w -e "$_p" || _named=0; done
+    [ "$_named" = 1 ] && grep -q 'UPGRADE_UNLOCK' "$_log" && ! grep -q '^==> Rescue mode$' "$_log" \
+        && ok "it named what is locked ($*), and the line that lets it go on" || fail "it did not name what is locked"
 }
 newpass() { echo "test-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"; }
 backups() { ls -d /var/backups/maia-rescue-* 2>/dev/null | wc -l | tr -d ' '; }
@@ -106,12 +125,20 @@ if MAIA_INSTALL_UNATTENDED=1 sh "$installer" --rescue </dev/null >/tmp/rescue-re
 else
     ok "the installer stopped"
 fi
-sed -n '/Starting over (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
+sed -n '/Rescue mode (--rescue): what is here/,$p' /tmp/rescue-refused.log | head -n 40
 grep -q 'other_app' /tmp/rescue-refused.log && grep -q 'needs MAIA_INSTALL_RESCUE_DBSERVER=erase' /tmp/rescue-refused.log \
     && ok "it listed the databases, and asked for MAIA_INSTALL_RESCUE_DBSERVER=erase" \
     || fail "it did not list the databases, or did not ask for the setting"
 pkg info -e "$mariadb_server" && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
     && ok "nothing changed" || fail "something changed"
+
+note "MariaDB's packages are locked: without UPGRADE_UNLOCK, --rescue stops"
+for p in $(mariadb_pkgs); do pkg lock -y "$p"; done
+# shellcheck disable=SC2046
+refused_for_locks /tmp/rescue-locked-3.log $(mariadb_pkgs)
+pkg info -e "$mariadb_server" && [ "$(sql 'SELECT id FROM other_app.t')" = 7 ] && [ "$(backups)" = 0 ] \
+    && ok "nothing changed" || fail "something changed"
+unlock=1
 
 note "3. --rescue with MAIA_INSTALL_RESCUE_DBSERVER=erase: MariaDB goes, MySQL 8.4 and Maia come"
 pass3=$(newpass)
@@ -143,12 +170,24 @@ note "4. --rescue once more, with MySQL 8.4 usable: Maia's database is dropped, 
 # a certificate in Maia's tls/ (mailboxes on this host), which may be a real
 # one put there: --rescue leaves it where it is
 install -d -m 755 "$conf/tls"
-echo "rescue-test certificate" >"$conf/tls/mail.crt"
-echo "rescue-test key" >"$conf/tls/mail.key"
+printf '[req]\nprompt = no\ndistinguished_name = dn\n[dn]\nCN = rescue-test certificate\n' >/tmp/rescue-test.cnf
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -config /tmp/rescue-test.cnf -keyout "$conf/tls/mail.key" -out "$conf/tls/mail.crt" 2>/dev/null
 chmod 600 "$conf/tls/mail.key"
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" >/tmp/rescue-test.tls
 sql "CREATE TABLE maia.rescue_marker (id INT); INSERT INTO maia.rescue_marker VALUES (1);"
 echo "# rescue-test marker" >>"$conf/maia.conf"
 n=$(backups)
+# (locked: two that --rescue removes, and one that only the install after it
+# names, among others on its line)
+locks="clamav p5-DBD-Pg postfix-mysql"
+for p in $locks; do pkg lock -y "$p"; done
+unlock=
+tmpl "$(newpass)"
+# shellcheck disable=SC2086
+refused_for_locks /tmp/rescue-locked-4.log $locks
+[ "$(sql 'SELECT id FROM maia.rescue_marker')" = 1 ] && [ "$(backups)" = "$n" ] && [ "$(locked)" = "$locks " ] \
+    && ok "nothing changed" || fail "something changed: locked now: $(locked)"
+unlock=1
 pass4=$(newpass)
 tmpl "$pass4"
 # (what the removal of the packages is not to take with it)
@@ -156,7 +195,7 @@ echo "rescue-test marker" >/var/db/clamav/rescue-test.marker
 echo "rescue-test marker" >/var/db/spamassassin/rescue-test.marker
 echo "rescue-test marker" >/var/spool/postfix/rescue-test.marker
 sigs_before=$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)
-if MAIA_INSTALL_UNATTENDED=1 sh "$installer" --rescue </dev/null >/tmp/install-again.log 2>&1; then
+if MAIA_INSTALL_UNATTENDED=1 MAIA_INSTALL_RESCUE_MAIADB=wipe sh "$installer" --rescue </dev/null >/tmp/install-again.log 2>&1; then
     ok "the installer ran to its end"
 else
     fail "the installer stopped with status $?"
@@ -175,19 +214,27 @@ _b=$(ls -d /var/backups/maia-rescue-* | tail -n 1)
     && [ -d "$_b/moved/usr/local/etc/mail/spamassassin" ] && [ -d /usr/local/etc/mail/spamassassin ] \
     && [ -f "$_b/moved/usr/local/etc/clamd.conf" ] && [ -f /usr/local/etc/clamd.conf ] \
     && [ ! -e "$_b/moved/usr/local/etc/apache24" ] \
-    && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and their packages' own in place; the web server's stay" \
+    && ok "Postfix's, ClamAV's and SpamAssassin's settings are in the backup folder, and new ones in place; the web server's stay" \
     || fail "Postfix, ClamAV or SpamAssassin was not cleared as expected, or the web server's settings were moved"
 _first=$(grep -n -e 'its packages are downloaded' -e '^ok: moved ' /tmp/install-again.log | head -n 1)
 case "$_first" in
 *'its packages are downloaded'*) ok "the packages were downloaded before anything changed" ;;
 *) fail "the packages were not downloaded before anything changed: the first of it is \"$_first\"" ;;
 esac
-for _name in Postfix ClamAV SpamAssassin; do
+grep -q '^ok: SpamAssassin: [0-9.]*-maia[0-9]*, patched (.*), is installed as on a new host' /tmp/install-again.log \
+    && grep -q '^ok: SpamAssassin: [0-9.]*-maia[0-9]*, patched (.*), is downloaded and built' /tmp/install-again.log \
+    && ok "Maia's patched SpamAssassin was installed as on a new host" || fail "Maia's patched SpamAssassin was not installed again"
+for _name in Postfix ClamAV; do
     grep -q "^ok: $_name: its packages are removed" /tmp/install-again.log \
         && grep -q "^ok: $_name: installed as on a new host" /tmp/install-again.log \
         && ok "$_name's packages were removed, and installed as on a new host" \
         || fail "$_name's packages were not removed and installed"
 done
+grep 'locked' /tmp/install-again.log
+grep -q '^  locked (pkg lock): postfix-mysql$' /tmp/install-again.log && [ "$(locked)" = "$locks " ] \
+    && ok "it said what is locked, and it is locked again: $locks" || fail "it did not say what is locked, or not all is locked again: $(locked)"
+grep -q '^ok: locked (pkg lock), and unlocked for this:.* p5-DBD-Pg' /tmp/install-again.log && ! grep -q 'may not be modified' /tmp/install-again.log \
+    && ok "the installer unlocked p5-DBD-Pg for its line of modules, and pkg refused none" || fail "a locked package was in the installer's way"
 grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ -n "$sigs_before" ] \
     && [ "$(ls -i /var/db/clamav/main.c[vl]d 2>/dev/null)" = "$sigs_before" ] \
     && grep -q 'rescue-test marker' /var/db/spamassassin/rescue-test.marker 2>/dev/null \
@@ -196,7 +243,7 @@ grep -q 'rescue-test marker' /var/db/clamav/rescue-test.marker 2>/dev/null && [ 
     && ok "ClamAV's signatures (the same files), SpamAssassin's rules and Postfix's queue are kept" \
     || fail "ClamAV's signatures, SpamAssassin's rules or Postfix's queue were not kept"
 rm -f /var/db/clamav/rescue-test.marker /var/db/spamassassin/rescue-test.marker /var/spool/postfix/rescue-test.marker
-_said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/install-again.log \
+_said=$(sed -n '/^==> Rescue mode$/,/Ready for a new install/p' /tmp/install-again.log \
     | grep -e '^mv: ' -e '^cp: ' -e '^warning: ' -e '^pkg: ' -e '[Nn]o such file' -e 'missing file' -e 'can be removed' -e 'should manually remove')
 [ -z "$_said" ] && ok "--rescue moved, removed and installed without a complaint" \
     || { fail "--rescue said, while clearing:"; echo "$_said" | head -n 20; }
@@ -204,7 +251,7 @@ _said=$(sed -n '/^==> Starting over$/,/Ready for a new install/p' /tmp/install-a
     && ok "the old configuration is in the backup folder" || fail "the old configuration is not in the backup folder"
 [ -z "$(sql "SHOW TABLES FROM maia LIKE 'rescue_marker'")" ] && grep -q "$pass4" "$conf/maia.conf" \
     && ok "the new install has neither marker, and the new password" || fail "the new install is not a new one"
-grep -q 'rescue-test certificate' "$conf/tls/mail.crt" 2>/dev/null && grep -q 'rescue-test key' "$conf/tls/mail.key" 2>/dev/null \
+cat "$conf/tls/mail.crt" "$conf/tls/mail.key" 2>/dev/null | cmp -s - /tmp/rescue-test.tls \
     && [ ! -e "$(ls -d /var/backups/maia-rescue-* | tail -n 1)/moved$conf/tls" ] \
     && ok "the TLS certificate and key in $conf/tls stayed where they were" \
     || fail "the TLS certificate and key in $conf/tls did not stay where they were"
@@ -221,6 +268,9 @@ fi
 
 note "5. a server that cannot be used, and that its rc.d script cannot stop"
 pid_file=/var/db/mysql/$(hostname).pid
+for u in $(sql "SELECT CONCAT(User, '@', QUOTE(Host)) FROM mysql.user WHERE User = 'maia'"); do
+    sql "ALTER USER $u IDENTIFIED BY '$(newpass)'"
+done
 sql "ALTER USER 'root'@'localhost' IDENTIFIED BY '$(newpass)'"
 sql 'SELECT 1' | grep -q -x 1 && fail "root still logs in without a password" || ok "root needs a password now"
 mv "$pid_file" "$pid_file.elsewhere" && ok "its pid file is not where the rc.d script looks" \
@@ -291,7 +341,7 @@ fi
 
 echo
 if [ "$failures" -gt 0 ]; then
-    echo "$failures check(s) failed starting over with $installer --rescue"
+    echo "$failures check(s) failed in rescue mode with $installer --rescue"
     exit 1
 fi
-echo "all checks passed starting over with $installer --rescue"
+echo "all checks passed in rescue mode with $installer --rescue"

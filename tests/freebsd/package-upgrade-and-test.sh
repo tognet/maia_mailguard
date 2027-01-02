@@ -198,6 +198,13 @@ echo "# this site's own setting" >>/usr/local/etc/maia/maiad.conf
 cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
 cp /usr/local/sbin/maiad /tmp/maiad.before
 echo "changed digest.tpl and maiad.conf"
+# a list of the site's own, which maiad.conf names, and a script of its own
+echo "friend@example.com" >/usr/local/etc/maia/whitelist_sender
+echo 'my $our_list = read_hash("/usr/local/etc/maia/whitelist_sender");' >>/usr/local/etc/maia/maiad.conf
+echo '1;' >>/usr/local/etc/maia/maiad.conf
+cp /usr/local/etc/maia/maiad.conf /tmp/maiad.conf.before
+printf '#!/bin/sh\nid -un\n' >/usr/local/share/maia/scripts/my-report.sh
+chmod 755 /usr/local/share/maia/scripts/my-report.sh
 pkg lock -y maia >/dev/null && [ "$(pkg query '%k' maia)" = 1 ] && ok "the package is locked, as a site may have it" \
     || fail "the package could not be locked"
 # p5-DBD-Pg, which pkg install will upgrade, and postfix, which the package
@@ -280,22 +287,26 @@ grep -q '^The database is .* on localhost, as /usr/local/etc/maia/maia.conf says
 note "what the upgrade did"
 pkg info -e maia && fail "the maia package is still installed" || ok "the maia package is removed"
 [ -f "$backup/maia-1.0.4_12.pkg" ] && ok "it is saved in $backup" || fail "it is not saved in $backup"
-for d in postfix clamav spamassassin; do
+for d in postfix clamav; do
     if pkg info -e "$d" && [ "$(pkg query '%a' "$d")" = 0 ]; then
         ok "$d is installed, and marked as wanted"
     else
         fail "$d is not installed, or not marked as wanted"
     fi
 done
-[ -z "$(pkg autoremove -n 2>/dev/null | grep -e postfix -e clamav -e spamassassin)" ] \
-    && ok "pkg autoremove would not remove Postfix, ClamAV or SpamAssassin" || fail "pkg autoremove would remove some of them"
+[ -z "$(pkg autoremove -n 2>/dev/null | grep -e postfix -e clamav)" ] \
+    && ok "pkg autoremove would not remove Postfix or ClamAV" || fail "pkg autoremove would remove some of them"
 for pair in "/usr/local/etc/maia $conf" "/usr/local/share/maia /usr/local/share/maia-mailguard"; do
     set -- $pair
     [ "$(readlink "$1")" = "$2" ] && ok "$1 is a link to $2" || fail "$1 is not a link to $2"
 done
-cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" \
-    || fail "maiad.conf did not move as it was"
-[ -f "$conf/maiad.conf.pkgnew" ] && ok "this version's maiad.conf is beside it as .pkgnew" || fail "no maiad.conf.pkgnew"
+conf_moved() {
+    [ -z "$(diff /tmp/maiad.conf.before "$conf/maiad.conf" | grep '^<' | grep -v -e X_HEADER_LINE -e 'enable_db = ' -e 'enable_global_cache = ')" ] \
+        && ok "maiad.conf moved to $conf, and what the site set in it is there" || { fail "maiad.conf has lost something as it moved:"; diff /tmp/maiad.conf.before "$conf/maiad.conf"; }
+}
+conf_moved
+[ ! -e "$conf/maiad.conf.pkgnew" ] && grep -q '^\$sevenzip' "$conf/maiad.conf" && ! grep -q '^\$enable_db' "$conf/maiad.conf" \
+    && ok "maiad.conf is brought up to date, and there is no .pkgnew to merge" || { fail "maiad.conf is not brought up to date:"; ls -l "$conf"; grep -n -e sevenzip -e enable_ "$conf/maiad.conf"; }
 grep -q "this site's own change" "$conf/templates/digest.tpl" && cmp -s maia_templates/digest.tpl "$conf/templates/digest.tpl.pkgnew" \
     && ok "the changed digest.tpl is kept, with this version beside it as .pkgnew" || fail "the changed digest.tpl is not kept with a .pkgnew"
 for t in newuser.tpl reminder.tpl digest-text.tpl; do
@@ -306,6 +317,13 @@ cmp -s freebsd/etc/maiad.rc /usr/local/etc/rc.d/maiad && ok "the rc script is th
 differ=0
 for f in freebsd/maia_scripts/*; do cmp -s "$f" "/usr/local/share/maia-mailguard/scripts/$(basename "$f")" || differ=$((differ + 1)); done
 [ "$differ" = 0 ] && ok "every script is this version's" || fail "$differ scripts are not this version's"
+[ "$(cat "$conf/whitelist_sender" /usr/local/etc/maia/whitelist_sender 2>&1 | sort -u)" = friend@example.com ] \
+    && ok "the list that maiad.conf names is carried over, and its old path leads there" || fail "the list that maiad.conf names is not carried over"
+sed -n '/^\*\*\*/p' /tmp/upgrade.log
+grep -q "YOUR OWN FILES WERE FOUND" /tmp/upgrade.log && grep -q "named in $conf/maiad.conf" /tmp/upgrade.log \
+    && ok "the last words of the upgrade are about the site's own files" || fail "the last words of the upgrade are not about the site's own files"
+try=$(sed -n "s/^\*\*\* *try it: //p" /tmp/upgrade.log | head -n 1)
+[ "$(sh -c "$try" 2>&1)" = vscan ] && ok "the command to try the script with runs it, as maiad's account" || fail "the command to try the script with does not run it as vscan: $try"
 [ ! -e /usr/local/www/maia ] && ok "the unused web interface went with the package" || fail "/usr/local/www/maia is still there"
 [ -f "$backup/files/usr/local/etc/maia/maia.conf.bak" ] && ok "maia.conf.bak is in the backup folder" \
     || fail "maia.conf.bak is not in the backup folder"
@@ -329,6 +347,10 @@ pkg info -e "$pg_old" && fail "$pg_old is installed" || ok "$pg_old is not insta
 grep -q 'which its dry run had not shown' /tmp/upgrade.log && fail "pkg install removed other packages" \
     || ok "pkg install removed no other package"
 
+grep -q "SpamAssassin [0-9.]*-maia[0-9]*, patched ([0-9]* fix.*), replaces the system's" /tmp/upgrade.log \
+    && ok "it said it would put Maia's patched SpamAssassin in the package's place" \
+    || fail "it did not say what it would do with SpamAssassin"
+
 note "the upgraded host, tested as a new one is, without the web interface"
 MAIA_TEST_INSTALLED=1 MAIA_TEST_NO_WEB=1 sh tests/freebsd/install-and-test.sh || fail "install-and-test.sh found problems, above"
 
@@ -343,7 +365,12 @@ grep -q 'nothing needed changing' /tmp/upgrade-again.log && [ "$(backups)" = 1 ]
     && ok "nothing was changed" || fail "the second upgrade changed something"
 
 note "rollback.sh puts the package back"
-sh "$backup/rollback.sh" && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sh "$backup/rollback.sh" >/tmp/rollback.log 2>&1 && ok "rollback.sh ran to its end" || fail "rollback.sh stopped with status $?"
+sed 's/^/  /' /tmp/rollback.log
+sh tests/sa-release-test.sh is-back /tmp/rollback.log
+failures=$((failures + $?))
+[ -z "$(pkg check -d -n maia 2>&1 </dev/null | grep -i spamassassin)" ] && ok "the maia package has the SpamAssassin it depends on" \
+    || fail "the maia package misses SpamAssassin's"
 pkg info -e maia && ok "$(pkg query '%n-%v' maia) is installed again" || fail "the maia package is not installed"
 [ -d /usr/local/etc/maia ] && [ ! -L /usr/local/etc/maia ] && cmp -s /tmp/maiad.conf.before /usr/local/etc/maia/maiad.conf \
     && ok "/usr/local/etc/maia is a folder again, with maiad.conf as it was" || fail "/usr/local/etc/maia is not as it was"
@@ -439,7 +466,7 @@ grep -q 'The maia package is no longer installed' /tmp/upgrade-gone.log && ok "i
     || fail "it does not say the package is no longer installed"
 role_shown /tmp/upgrade-gone.log scan 'in use' '/usr/local/etc/maia/maiad.conf: set to start at boot, not running now'
 [ "$(readlink /usr/local/etc/maia)" = "$conf" ] && ok "/usr/local/etc/maia is a link to $conf" || fail "/usr/local/etc/maia is not a link to $conf"
-cmp -s /tmp/maiad.conf.before "$conf/maiad.conf" && ok "maiad.conf moved to $conf as it was" || fail "maiad.conf did not move as it was"
+conf_moved
 grep -q "this site's own change" "$conf/templates/digest.tpl" && ok "the changed digest.tpl is kept" || fail "the changed digest.tpl is not kept"
 cmp -s freebsd/sbin/maiad /usr/local/sbin/maiad && ok "maiad is this version's" || fail "maiad is not this version's"
 service maiad onestatus >/dev/null 2>&1 && ok "maiad runs" || fail "maiad does not run"

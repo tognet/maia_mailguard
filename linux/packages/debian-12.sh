@@ -10,6 +10,11 @@
 # Read from the top of the source tree, after installer-lib.sh, with
 # linux/scripts in PATH.
 
+# (sa_no_package)
+. ./frontend/sa-pin.sh
+# (mail_dmarc_install)
+. ./frontend/mail-dmarc.sh
+
 install_scanner_packages() {
   stage "Installing packages"
   apt-get install -y make gcc patch
@@ -39,9 +44,11 @@ install_scanner_packages() {
   apt-get install -y razor
   apt-get install -y libmail-spf-perl
   # (not beside SpamAssassin's own release, where that is installed in the
-  # package's place, under /usr/local: linux/scripts/spamassassin-source.sh)
-  perl -MMail::SpamAssassin -e 'exit($INC{"Mail/SpamAssassin.pm"} =~ m{^/usr/local/} ? 0 : 1)' 2>/dev/null \
-    || apt-get install -y spamassassin
+  # package's place: frontend/sa-source.sh)
+  sa_no_package || apt-get install -y spamassassin
+  # gpg, with which sa-update checks the rules it fetches: that package
+  # brings it, but Maia's SpamAssassin needs it without the package
+  apt-get install -y gnupg
   stage "Installing Perl modules from CPAN"
   #
   #
@@ -56,6 +63,10 @@ install_scanner_packages() {
     LWP \
     Net::LDAP::LDIF \
     Crypt::Blowfish
+
+  # for SpamAssassin's DMARC checks
+  mail_dmarc_install
+
   #cpanm Razor2::Client::Agent
 }
 

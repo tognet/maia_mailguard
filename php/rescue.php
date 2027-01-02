@@ -104,6 +104,13 @@ if (array_key_exists('token', $_GET)
     require_once "maia_db.php";
     require_once "display.php";
     require_once "authcheck.php";
+
+    // Admins (including the superadmin) have no business with other people's
+    // mail, unless the system configuration lets them read it.
+if (!ok_to_impersonate($euid, $uid)) {
+    header("Location: stats.php" . $sid);
+    exit;
+}
     require_once "smtp.php";
     require_once "mailtools.php";
     require_once "encrypt.php";
@@ -191,7 +198,7 @@ if (array_key_exists('token', $_GET)
         }
         // (the error can hold the mail server's own words; the language
         // files' entities are kept)
-        $message .= htmlspecialchars($result, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . "<br>";
+        $message .= html_text($result, true) . "<br>";
         return false;
     }
 

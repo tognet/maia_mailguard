@@ -11,7 +11,7 @@
 
 {if ($auth_method=="pop3" && $routing_domain) || $auth_method=="ldap" || $auth_method=="sql" || $auth_method=="internal" || $auth_method == "external"}
 <div class="field">
-<label for="login">{$lang.label_username}</label>
+<label for="login">{if $auth_method == "internal" && $auth_internal_login == "email"}{$lang.label_email}{else}{$lang.label_username}{/if}</label>
 <input type="text" id="login" name="username" value="" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
 </div>
 {else}

@@ -56,7 +56,11 @@ What goes where
                                     its mcrypt_compat
   /usr/share/php/Smarty             Smarty 3
   /etc/mail/spamassassin            SpamAssassin's configuration, with
-                                    Maia's clamav.cf and sanesecurity.cf
+                                    Maia's clamav.cf, sanesecurity.cf
+                                    and kam_maia_scores.cf,
+                                    and the settings that keep Bayes and
+                                    TxRep in Maia's database
+                                    (bayes-txrep-sql.txt)
   /etc/clamd.d/scan.conf            clamd's configuration, replaced by the
                                     installer (see below)
 
@@ -100,6 +104,9 @@ What neither has comes from elsewhere:
   Convert::TNEF, Convert::UUlib, Data::UUID, IO::Stringy, MIME::Parser,
   Template and Crypt::Blowfish; on the 10 releases also Digest::SHA1 and
   IO::Socket::INET6. make and gcc are installed for building them.
+- Mail::DMARC 1.20260306, for SpamAssassin's DMARC checks: from CPAN too,
+  with the modules it needs from the repositories above where they have
+  them. It is this release because newer ones need Perl 5.40.
 - The PEAR modules the web interface loads, with Composer, from
   files/composer/composer.lock (files/composer/README.txt), in
   /usr/share/maia/vendor: Mail_mimeDecode (Maia's own copy, fixed for PHP
@@ -152,22 +159,38 @@ nothing is left. It needs sealert, from the setroubleshoot-server package.
 The firewall
 ------------
 
-The installer installs and enables firewalld, and opens the smtp, smtps
-and http services, permanently. HTTPS is not opened, and not set up:
-that is yours to add.
+Where firewalld runs already, the installer lets in what Maia needs, now and
+from the next boot on: the services smtp, http and https, and with mailboxes
+on this host (DELIVERY=local) smtp-submission, smtps, imap, imaps, pop3 and
+pop3s. It closes nothing.
+
+Where firewalld does not run, the installer neither installs nor starts it,
+out of caution: it would close every port that it has no rule for, SSH's too
+when that is not 22, and lock you out of the host. The installer ends with
+the ports that have to be open, and the command that opens them in
+firewalld, for when you turn it on:
+
+  25/tcp    mail from other mail servers
+  80/tcp    the web interface
+  443/tcp   the same with HTTPS
+  587/tcp   mail that mail programs send        (with mailboxes here)
+  465/tcp   the same, with TLS from the start   (with mailboxes here)
+  143, 993, 110 and 995/tcp   IMAP and POP3     (with mailboxes here)
+
+A firewall in front of the host (a router's, a cloud provider's security
+group) has to let them in too. ./install --check looks at firewalld, later on (check.txt).
 
 
 SpamAssassin
 ------------
 
-On the 9 releases, the distribution's package of SpamAssassin is behind
-SpamAssassin's releases. (On the 10 releases it comes from EPEL, which
-follows them, and is what the installer installs.) The install with
-questions offers to install the current release itself, from Apache's own
-download, under /usr/local, in place of the package; an unattended install
-does so with SPAMASSASSIN=source in installer.tmpl, and keeps the package
-without it. What that does and what it changes for the host is in
-spamassassin-source.txt.
+The installer installs a patched SpamAssassin: Apache's release, with fixes
+that its developers have made since and that no release has yet, in place of
+the package. An install with questions asks, with yes as the answer offered,
+and an unattended one does so unless installer.tmpl has
+SPAMASSASSIN=package. The system's updates do not cover it: newer ones come
+with a newer Maia Mailguard. What that does and what it changes for the host
+is in spamassassin-source.txt.
 
 
 The services
@@ -180,7 +203,6 @@ The services
   httpd              the web interface
   php-fpm            runs its PHP pages; systemd starts it with httpd
   mariadb            when the database was installed here
-  firewalld
 
 All are enabled at boot.
 
@@ -197,7 +219,7 @@ All are enabled at boot.
 - With the answer "l" (DELIVERY=local), mail for the domain is delivered
   to mailboxes on this host: its system accounts, each one's mail in
   ~/Maildir. The installer installs Dovecot (dovecot) for IMAP and POP3,
-  and sets up Postfix's port 587 for mail programs, with a TLS certificate
+  and sets up Postfix's ports 587 and 465 for mail programs, with a TLS certificate
   signed by itself in /etc/maia/tls, for you to replace with a real one.
   See mail-routing.txt.
 - clamd: the installer replaces /etc/clamd.d/scan.conf with its own
@@ -226,6 +248,9 @@ All are enabled at boot.
 The web interface
 -----------------
 
+It has HTTPS, at https://HOST/maia/, with the certificate for mail, signed by
+itself until you put a real one in its place, and http beside it: https.txt.
+
 Apache serves it from /var/www/html/maia, at http://HOST/maia/. PHP is the
 release's own, run by PHP-FPM as the distribution sets it up with Apache,
 with php-pdo, php-gd, php-process, php-xml, php-mbstring, php-mysqlnd,
@@ -245,11 +270,11 @@ configtest.pl checks what maiad and the scripts need:
 
 and admin/configtest.php what the web interface needs:
 
-  http://HOST/maia/admin/configtest.php
+  https://HOST/maia/admin/configtest.php
 
-Then set up the web interface at http://HOST/maia/internal-init.php, and
+Then set up the web interface at https://HOST/maia/internal-init.php, and
 register its first administrator at
-http://HOST/maia/login.php?super=register.
+https://HOST/maia/login.php?super=register.
 
 Cron jobs keep the quarantine, the rules and the statistics up to date,
 and send users the digest of their quarantine. They run on one host only.

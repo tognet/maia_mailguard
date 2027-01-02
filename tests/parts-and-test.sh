@@ -152,13 +152,13 @@ note "a database server, as the one this host's database is on"
     *)
         if command -v apt-get >/dev/null 2>&1; then
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update -q && apt-get install -y -q mariadb-server && systemctl start mariadb
+            apt-get update -q && apt-get install -y -q mariadb-server && systemctl enable --now mariadb
         elif command -v pacman >/dev/null 2>&1; then
             pacman -Sy --noconfirm --needed mariadb \
                 && mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql \
-                && systemctl start mariadb
+                && systemctl enable --now mariadb
         else
-            yum install -y mariadb-server && systemctl start mariadb
+            yum install -y mariadb-server && systemctl enable --now mariadb
         fi
         ;;
     esac
@@ -203,6 +203,8 @@ WEBSRV=$fqdn
 PARTS=$parts
 TMPL
 [ "$what" = web ] || echo DB_LOAD_TABLES=yes >>installer.tmpl
+sh tests/host-state.sh before
+failures=$((failures + $?))
 MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-install.log 2>&1
 status=$?
 if [ "$status" = 0 ]; then
@@ -213,6 +215,8 @@ else
         -e '^Processing' /tmp/parts-install.log | cut -c1-240 | tail -n 80
 fi
 sed -n '/The install is done/,$p' /tmp/parts-install.log | cut -c1-200
+sh tests/host-state.sh after /tmp/parts-install.log
+failures=$((failures + $?))
 [ "$(sql -e 'SHOW TABLES' "$dbname" | wc -l)" -gt 20 ] && ok "the database has Maia's tables" \
     || fail "the database $dbname has not got Maia's tables"
 
@@ -256,15 +260,22 @@ if [ "$what" != mx-scan ]; then
             && grep -q 'This host runs them: the' /tmp/parts-install.log \
             && ok "the installer says so, where it sets them up and at its end" \
             || fail "the installer does not say that it set the maintenance jobs up"
+        # SpamAssassin's Bayes data and TxRep, in Maia's database
+        sh tests/sa-sql-test.sh /tmp/parts-install.log cron
+        failures=$((failures + $?))
         # each job once, as cron runs it: as the account, with the crontab's PATH
         cron_path=$(printf '%s\n' "$ct" | sed -n 's/^PATH=//p')
+        : >/tmp/parts-cron-stderr.log
         for job in process-quarantine stats-snapshot expire-quarantine-cache load-sa-rules send-quarantine-digests; do
-            if as_acct "PATH=$cron_path $scripts/$job.pl" >"/tmp/parts-cron-$job.log" 2>&1; then
+            if as_acct "PATH=$cron_path $scripts/$job.pl" >"/tmp/parts-cron-$job.log" 2>"/tmp/parts-cron-$job.err"; then
                 ok "$job.pl runs as $acct, as cron runs it"
             else
-                fail "$job.pl, as cron runs it, stopped with status $?: $(tail -n 3 "/tmp/parts-cron-$job.log" | cut -c1-200 | tr '\n' ' ')"
+                fail "$job.pl, as cron runs it, stopped with status $?: $(cat "/tmp/parts-cron-$job.log" "/tmp/parts-cron-$job.err" | tail -n 3 | cut -c1-200 | tr '\n' ' ')"
             fi
             grep -v '^[[:space:]]*$' "/tmp/parts-cron-$job.log" | head -n 5 | sed "s/^/  $job.pl: /"
+            # what a job says on stderr, cron mails to the account at each
+            # run: checked with the warnings, below
+            sed "s/^/$job.pl: /" "/tmp/parts-cron-$job.err" >>/tmp/parts-cron-stderr.log
         done
     fi
     [ -z "$($pc -h content_filter)" ] && ok "Postfix has no content_filter" \
@@ -314,6 +325,7 @@ PY
         ok "admin/configtest.php has nothing to complain about"
     fi
     set -- install:/tmp/parts-install.log configtest.php:/tmp/parts-configtest-php.html
+    [ "$what" = web-cron ] && set -- "$@" cron:/tmp/parts-cron-stderr.log
 else
     [ ! -e "$web/config.php" ] && [ ! -e "$web/login.php" ] && ok "nothing of the web interface is in $web" \
         || fail "the web interface is in $web"
@@ -359,11 +371,15 @@ else
             fail "$subject: not accepted"
         fi
     done
+    # SpamAssassin's Bayes data and TxRep, in Maia's database
+    sh tests/sa-sql-test.sh /tmp/parts-install.log scanned
+    failures=$((failures + $?))
     set -- install:/tmp/parts-install.log configtest.pl:/tmp/parts-configtest.log
 fi
 
 # ------------------------------------------------------- the installer again
 note "the installer again, which upgrades: nothing changes"
+cp installer.tmpl /tmp/parts-installer.tmpl
 printf 'UPGRADE\n' >installer.tmpl
 MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade.log 2>&1
 status=$?
@@ -418,6 +434,28 @@ else
 fi
 
 if [ "$what" != mx-scan ]; then
+    note "HTTPS for the web interface"
+    # (with the install's own answers)
+    cp installer.tmpl /tmp/parts-upgrade.tmpl
+    cp /tmp/parts-installer.tmpl installer.tmpl
+    sh tests/https-test.sh /tmp/parts-install.log
+    failures=$((failures + $?))
+    cp /tmp/parts-upgrade.tmpl installer.tmpl
+fi
+
+# ./install --check, on a host with some of the parts
+note "./install --check"
+CHECK_SECTIONS=6 sh tests/check-and-test.sh whole
+failures=$((failures + $?))
+
+# (all of the above is unattended: with someone there, both show the parts that
+# are here as a list to tick)
+note "./install and ./install --check with their questions, on a terminal"
+case "$what" in mx-scan) roles=scan ;; web) roles=web ;; *) roles="web cron" ;; esac
+sh tests/check-and-test.sh asked "$roles"
+failures=$((failures + $?))
+
+if [ "$what" != mx-scan ]; then
     note "a content_filter left over from before 1.0.6: the upgrade says how to take it out"
     $pc -e 'content_filter=maia:[127.0.0.1]:10024'
     MAIA_INSTALL_UNATTENDED=1 "$run" "$installer" </dev/null >/tmp/parts-upgrade-filter.log 2>&1
@@ -442,6 +480,9 @@ if [ "$what" != mx-scan ]; then
         || fail "the upgrade says nothing about the exchange method"
     grep -q '^ *\$auth_method = "exchange";$' "$cfg" && ok "and leaves config.php as it is" \
         || fail "the upgrade changed config.php"
+    sh ./install --check --unattended >/tmp/parts-check.log 2>&1
+    grep -q 'logs users in with the exchange method' /tmp/parts-check.log && ok "so does ./install --check" \
+        || { fail "./install --check says nothing about the exchange method"; tail -n 20 /tmp/parts-check.log; }
     cp -p /tmp/parts-config.php-before "$cfg"
 fi
 

@@ -14,8 +14,9 @@
 # interface's address). It is replaced by the line in CURRENT that assigns
 # the same variable, when CURRENT has exactly one such line that is not a
 # comment; otherwise it is left as it is. So are $pid_dir, which the
-# installer sets on a host that has Maia's scripts and no maiad, and
-# $sa_learn, which Arch's sets.
+# installer sets on a host that has Maia's scripts and no maiad, $sa_learn,
+# which Arch's sets, and $auth_method, $auth_imap_host and
+# $address_rewriting_type, which it sets where the mailboxes are on this host.
 #
 # Two more lines are as the installer leaves them, so that a file no one
 # has changed since is not taken for one the site changed:
@@ -51,9 +52,11 @@ sub assigned {
 
 # Settings without a placeholder that the installer sets for a host all the
 # same: $pid_dir, the scripts' lock folder, on a host that has Maia's
-# scripts and no maiad (scripts_lock_folder, in installer-lib.sh); and
-# $sa_learn, where sa-learn is, which Arch's installer sets.
-my %installer_sets = ('$pid_dir' => 1, '$sa_learn' => 1);
+# scripts and no maiad (scripts_lock_folder, in installer-lib.sh);
+# $sa_learn, where sa-learn is, which Arch's installer sets; and the web
+# interface's logins, which are the mailboxes' where those are on this host
+# (maia_auth_imap, in installer-lib.sh).
+my %installer_sets = map { $_ => 1 } qw($pid_dir $sa_learn $auth_method $auth_imap_host $address_rewriting_type);
 
 my %site;
 foreach my $line (read_lines($current)) {

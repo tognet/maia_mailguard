@@ -20,9 +20,9 @@ installer_options "$@"
 # The packages it installs: linux/packages/debian-13.sh, which the upgrade
 # reads too (see docs/upgrade.txt)
 . "./${OS}/packages/debian-13.sh"
-# SpamAssassin from its own release, in place of the system's package, on
-# a host that asks for it (SPAMASSASSIN=source in installer.tmpl)
-. "./${OS}/scripts/spamassassin-source.sh"
+# SpamAssassin from its own release, with its fixes since, in place of the
+# system's package (files/spamassassin.pin, docs/spamassassin-source.txt)
+. ./frontend/sa-source.sh
 
 stage "Maia Mailguard: the installer for Debian 13"
 
@@ -40,7 +40,7 @@ export PATH
 # get the info, write parames to a file
 get-info.sh || exit 1
 # installer.tmpl's SPAMASSASSIN line is one that can be used here
-# (spamassassin-source.sh)
+# (frontend/sa-source.sh)
 sa_tmpl_check || exit 1
 
 # MySQL's or Percona's server here, which apt-get would remove to install
@@ -56,6 +56,10 @@ echo
 echo "Feel free to take a break!"
 echo
 
+# from here on, this host is changed: an install that stops before its end is
+# known to the next run by this (frontend/unfinished.sh)
+install_begins
+
 stage "Installing the base packages"
 slow
 # install stage 1 packages
@@ -66,10 +70,10 @@ export DEBIAN_FRONTEND=noninteractive
 # basic sanity check -
 apt-get update
 
-# set locale for apt 
+# en_US.UTF-8, beside the languages this host has (locale_en_us,
+# installer-lib.sh)
 apt-get install -y locales
-cp ${OS}/extras/locale.gen /etc
-/usr/sbin/locale-gen
+locale_en_us
 
 # make sure git is installed for fixes
 apt-get install -y git
@@ -78,11 +82,11 @@ apt-get install -y git
 apt-get -y install perl
 
 # make sure we have postfix
-apt-get remove --purge exim4  exim4-base  exim4-config exim4-daemon-light
+apt-get remove -y --purge exim4  exim4-base  exim4-config exim4-daemon-light
 apt-get install -y postfix
 
 # find out what we need to change
-process-changes.sh
+process-changes.sh || exit 1
 
 #
 # For a host with Maia's scripts: one with the scanner, or with the
@@ -91,11 +95,9 @@ process-changes.sh
 if wants_scripts; then
 install_scanner_packages
 # SpamAssassin's release that files/spamassassin.pin names, in place of the
-# system's package, where installer.tmpl asks for it; if it cannot be
-# installed, the system's package stays (spamassassin-source.sh)
-if sa_source_wanted; then
-sa_source_install || needs_attention
-fi
+# system's package, unless installer.tmpl keeps that; it also stays where
+# the release cannot be installed (frontend/sa-source.sh)
+sa_source_setup
 # a database on another server: do its details reach it? (installer-lib.sh)
 db_reachable
 else
@@ -235,34 +237,23 @@ DB_INST=`expr $DBINST`
 
 # install mysql server if called for -
 if [ $DB_INST -eq 1 ]; then
-  echo "creating maia database..."
+  stage "Creating Maia's database"
   # suppress dialog boxes during mysql install -
-  # max_allowed_packet: rows as large as the messages maiad keeps
-  # (installer-lib.sh). A data folder made new by --rescue (upgrade/rescue.sh)
-  # gets its system tables, which the package makes only when installed.
-  apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"  \
-  mariadb-server && \
-  { [ -d /var/lib/mysql/mysql ] || mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/maia-install-db.log 2>&1 \
-    || { cat /tmp/maia-install-db.log; false; }; } && \
-  sleep 1 && \
-  db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf && \
-  systemctl restart mysql && \
-  sleep 1 && \
-  db_admin create maia && \
-  sleep 1 && \
-  maia-grants.sh
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem granting maia privileges - you will need to set up the DB"
-    needs_attention
+  apt-get install -q -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" mariadb-server
+  # a data folder made new by --rescue (upgrade/rescue.sh): its system tables,
+  # which the package makes only when it is installed (what it says is shown
+  # only if it fails: it warns of settings Debian's my.cnf has for later)
+  if [ ! -d /var/lib/mysql/mysql ]; then
+    mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/maia-install-db.log 2>&1 \
+      || { cat /tmp/maia-install-db.log; fail "mariadb-install-db failed - db needs attention"; needs_attention; }
   fi
-  db_client maia < files/maia-mysql-linux.sql
-  status=$?
-  if [ $status -ne 0 ]; then
-    fail "problem importing maia schema - you will need to set up the DB"
-    needs_attention
-  fi
-  db_packet_check db_client
+  # rows as large as the messages maiad keeps (installer-lib.sh)
+  db_packet_conf /etc/mysql/mariadb.conf.d/90-maia.cnf
+  systemctl restart mysql
+  # the database, its account and Maia's tables, as installer.tmpl names them
+  # (installer-lib.sh)
+  db_make || needs_attention
+  db_packet_check db_root
 fi
 
 ok "stage 1 complete"
@@ -271,26 +262,34 @@ ok "stage 1 complete"
 # the database should be working at this point.
 #
 
+# SpamAssassin's Bayes data and TxRep, kept in Maia's database, on a host that
+# has SpamAssassin (frontend/sa-sql.sh): before maiad starts, and reads the
+# settings
+if wants_scripts; then
+. ./frontend/sa-sql.sh
+sa_sql_setup
+fi
+
 # For a host with the mail server and its scanner (PARTS in installer.tmpl;
 # has_part, installer-lib.sh):
 # ClamAV, maiad and the SpamAssassin rules
 if has_part scan; then
 stage "Starting ClamAV and maiad"
-# set up and start clamd
-systemctl enable --now clamav-daemon
+# set up and start clamd, once freshclam's service has fetched the
+# signatures it needs (clamav_signatures, in installer-lib.sh)
 systemctl enable --now clamav-freshclam
+clamav_signatures
+systemctl enable --now clamav-daemon
 
-# start maiad 
-systemctl start maiad
-
-# load the spamassassin rulesets -
-#
+# Maia's own rules for SpamAssassin, before maiad starts, which reads them then
 cp files/*.cf /etc/mail/spamassassin/
+systemctl restart maiad || fail "maiad did not start: journalctl -u maiad may say why"
+
 # /var/lib/maia/scripts/load-sa-rules.pl
 # maiad does not use spamd, it replaces spamd
 # (the system's package of SpamAssassin has spamd; its own release, where
 # that is installed in its place, has no service)
-sa_source_wanted || systemctl disable --now spamd
+sa_source_here || systemctl disable --now spamd
 fi
 
 # For a host with the web interface (has_part):
@@ -315,7 +314,8 @@ chown www-data:"$(acct_or maia www-data)" /var/www/cache
 chmod 775 /var/www/cache
 
 stage "Restarting the web server"
-apachectl restart
+. ./frontend/https.sh
+https_apache
 fi
 
 ok "stage 2 complete"
@@ -327,21 +327,37 @@ systemctl start postfix
 # (the web interface alone: Postfix only sends its mail, with no
 # content_filter, and listens on this host alone)
 if has_part scan; then
-postfix-setup.sh
+postfix-setup.sh || exit 1
 else
-postfix-setup.sh --web-only
+postfix-setup.sh --web-only || exit 1
 fi
 systemctl restart postfix
 
-host=$(tmpl HOST)
+# HTTPS for the web interface, with the certificate for mail (frontend/https.sh)
+. ./frontend/firewall.sh
+. ./frontend/https.sh
+https_setup
+
+# the web interface's address (WEBSRV in installer.tmpl, else this host's full
+# name): the short name is seldom one a browser elsewhere can reach
+host=$(tmpl WEBSRV)
+[ -n "$host" ] || host=$(tmpl FQDN)
+[ -n "$host" ] || host=$(tmpl HOST)
 
 stage "Setting up the cron jobs"
 # the maintenance jobs, in the crontab of Maia's account, on the one host
 # that has that part; sa-update, in root's, where this host has
 # SpamAssassin's rules (cron_install, in installer-lib.sh)
 cron_install
+# rules from channels that others publish, where the install is to have some
+# (--sa-add-channel, or SA_CHANNELS in installer.tmpl: frontend/sa-channels.sh)
+. ./frontend/sa-channels.sh
+sa_channels_setup
 
-stage "The install is done. What to do next:"
+# what was installed is looked over, and the title says what came of it
+# (frontend/unfinished.sh)
+install_look
+install_words
 
 # (for a host with the mail server, its scanner and the web interface: one
 # with some of them has next_steps_subset, installer-lib.sh)
@@ -355,34 +371,39 @@ echo
 echo    "at this point, a good sanity check would be to run"
 echo    " su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
 echo
-echo    "You may now need to edit firewall to allow http access"
-echo
 echo    "If configtest.pl passes, check the web configuration at"
-echo    " http://$host/maia/admin/configtest.php"
+echo    " $web_scheme://$host/maia/admin/configtest.php"
 echo
 # with mailboxes on this host, the web interface takes their logins
 # (checked by Dovecot), and internal-init.php, for its own, refuses
-if [ "$(delivery)" = local ]; then
+# (a host that took over an earlier Maia has its administrators)
+if import_admins "$web_scheme://$host/maia/"; then :
+elif [ "$(delivery)" = local ]; then
 echo    "if everything passes, register the first administrator by logging in at"
-echo    " http://${host}/maia/login.php?super=register"
+echo    " $web_scheme://${host}/maia/login.php?super=register"
 echo    "with a mailbox's address and password: an account on this host."
 else
 echo    "if everything passes, and you are creating a database for the"
 echo    "first time, i.e. no existing database, create the initial maia user"
-echo    "by visiting http://$host/maia/internal-init.php"
+echo    "by visiting $web_scheme://$host/maia/internal-init.php"
 echo
 echo    "maia will send your login credentials to the email addess you"
 echo    "supplied in the internal-init form. Use those credentials to"
 echo    "log into the url below (note the "super=register" arg)"
-echo    " http://${host}/maia/login.php?super=register"
+echo    " $web_scheme://${host}/maia/login.php?super=register"
 fi
 echo
+if ! import_admins_there; then
 echo	"There have been reports of the admin having to log in with"
 echo 	"super=register more than once before the admin option appears"
 echo	"in their welcome page"
 echo
 echo	"You can achieve the same thing by setting the user_level to S in" 
 echo	"the maia_users table for the admin user"
+echo
+fi
+# HTTPS, and its certificate (frontend/https.sh)
+https_summary
 echo
 # the cron jobs, as cron_install left them (installer-lib.sh)
 cron_summary
@@ -391,3 +412,11 @@ else
 next_steps_subset "su -s /bin/sh maia -c /var/lib/maia/scripts/configtest.pl"
 fi
 
+# last, so that it is not missed: the ports that have to be open
+# (frontend/firewall.sh)
+. ./frontend/firewall.sh
+firewall_summary
+
+# done: or, when something does not work, that is the last word, and the
+# status is 1 (frontend/unfinished.sh)
+install_ends

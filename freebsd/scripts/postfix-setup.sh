@@ -67,3 +67,5 @@ if [ $web_only = 0 ] && [ "$(delivery)" = local ]; then
 fi
 
 # the calling script needs to restart postfix after this returns
+# (what stopped it has ended it above)
+exit 0

@@ -61,6 +61,9 @@
 {/if}
 {/if}
 <div class="welcome-row">
+{* (no level where the system configuration leaves none of the checks to
+   the user) *}
+{if $protection != ""}
 <section class="card welcome-part">
 <h2>{$lang.text_welcome_current_level} {$lang.radio_protection.$protection}</h2>
 {form name="protectionlevel" action="welcome.php$sid"}
@@ -76,6 +79,7 @@
 </form>
 {if $protection == "custom"}<p class="muted">{$lang.text_welcome_custom_level}</p>{/if}
 </section>
+{/if}
 <section class="card welcome-part">
 <h2>{$lang.header_blocked}</h2>
 <ul class="welcome-blocked">
@@ -86,7 +90,8 @@
 </ul>
 </section>
 </div>
-{if $itemcount > 0}
+{* (not to an administrator who may not read this account's mail) *}
+{if $itemcount > 0 && $showmail}
 <details class="welcome-delete">
 <summary>{$lang.button_delete_all_items}</summary>
 {form action="welcome.php$sid" name="cache"}

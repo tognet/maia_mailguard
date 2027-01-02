@@ -1,15 +1,15 @@
 <?php
     /*
-     * who_am_i(): Returns a string describing the effective user, and the
+     * who_am_i(): Returns HTML describing the effective user, and the
      *             administrator (if the admin is impersonating a user).
      */
 function who_am_i($uid, $euid)
 {
     global $lang;
 
-    $fake_user = get_user_name($euid);
+    $fake_user = html_text(get_user_name($euid));
     if ($uid != $euid) {
-          $real_user = get_user_name($uid);
+          $real_user = html_text(get_user_name($uid));
         if (is_a_domain_default_user($euid)) {
             if (is_system_default_user($euid)) {
                 $i_am = $lang['text_banner_system_user'];
@@ -144,6 +144,49 @@ function may_act_as($uid, $euid)
 
 
     /*
+     * stats_account(): Whose statistics a page shows: those of the account
+     *                  that is asked for ("id" in the page's address), if
+     *                  $uid may act as it, and the account's own otherwise.
+     *                  0, everyone's together, is for everyone.
+     */
+function stats_account($uid, $euid)
+{
+    if (!isset($_GET["id"]) || !is_string($_GET["id"]) || !ctype_digit(trim($_GET["id"]))) {
+        return $euid;
+    }
+    $id = intval(trim($_GET["id"]));
+
+    return ($id == 0 || may_act_as($uid, $id)) ? $id : $euid;
+}
+
+
+    /*
+     * checks_left_to_users(): Of the four checks of mail, whether a user can
+     *                         choose them for himself (the system
+     *                         configuration has it). An administrator can.
+     */
+function checks_left_to_users($uid)
+{
+    global $dbh;
+
+    $sth = $dbh->prepare(
+        "SELECT user_virus_scanning AS virus, user_spam_filtering AS spam, " .
+               "user_banned_files_checking AS banned, user_bad_header_checking AS header " .
+        "FROM maia_config WHERE id = 0"
+    );
+    $sth->execute();
+    $row = $sth->fetch();
+    $admin = is_an_administrator($uid);
+    $left = array();
+    foreach (array("virus", "spam", "banned", "header") as $check) {
+        $left[$check] = $admin || ($row && $row[$check] == "Y");
+    }
+
+    return $left;
+}
+
+
+    /*
      * get_user_name(): Returns the name of the specified user.  For
      *                  auto-created accounts, this will be the same
      *                  as the user's e-mail address, until the user
@@ -166,6 +209,46 @@ function get_user_name($uid)
 
 
     /*
+     * account_exists(): Whether there is an account with this ID.
+     */
+function account_exists($uid)
+{
+    global $dbh;
+
+    $sth = $dbh->prepare("SELECT id FROM maia_users WHERE id = ?");
+    $sth->execute(array($uid));
+
+    return (bool) $sth->fetch();
+}
+
+
+    /*
+     * get_user_ids_by_name(): The Maia IDs of the accounts with this name,
+     *                         whether in upper or in lower case. MySQL
+     *                         compares names so by itself, and never holds
+     *                         two that differ in nothing else; PostgreSQL
+     *                         can, and there the one that is exactly the
+     *                         same comes first, then one in lower case, then
+     *                         the oldest.
+     */
+function get_user_ids_by_name($user_name)
+{
+    global $dbh;
+
+    $sth = $dbh->prepare(
+        "SELECT id FROM maia_users " .
+              "WHERE LOWER(user_name) = LOWER(?) " .
+              "ORDER BY CASE WHEN user_name = ? THEN 0 " .
+                            "WHEN user_name = LOWER(user_name) THEN 1 " .
+                            "ELSE 2 END, id"
+    );
+    $sth->execute(array($user_name, $user_name));
+
+    return $sth->fetchAll(PDO::FETCH_COLUMN);
+}
+
+
+    /*
      * get_user_id(): Looks up the Maia ID of the specified user
      *                by name. Renames database entry from $email
      *                to $user_name if $user_name is not found
@@ -175,26 +258,18 @@ function get_user_id($user_name, $email)
 {
     global $dbh;
 
-    $sth = $dbh->prepare(
-        "SELECT id FROM maia_users " .
-              "WHERE user_name = ?"
-    );
-    $sth->execute(array($user_name));
-
     // Try to look the user up by name first.
-    if ($row = $sth->fetch()) {
+    if ($ids = get_user_ids_by_name($user_name)) {
 
-        $uid = $row["id"];
+        $uid = $ids[0];
 
     } else {
 
 
         // Now try looking the user up by e-mail address,
         // in case the user was "auto-created".
-        $res = $sth->execute(array($email));
-
-        if ($row = $sth->fetch()) {
-            $uid = $row["id"];
+        if ($ids = get_user_ids_by_name($email)) {
+            $uid = $ids[0];
 
             // Set the user's proper name in the database
             // record, to speed up future lookups.

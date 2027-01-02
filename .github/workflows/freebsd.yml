@@ -26,15 +26,17 @@ name: freebsd
 # 15.1 and 14 have the same ports and packages, so they are tested only by a
 # run started by hand, as when a site on one of them reports a problem.
 #
-# Pull requests into maiad-hardening and pushes to it test the install on 15,
+# Pull requests into 1.1.0-dev test the install on 15,
 # and the upgrade on 15 when they change it (upgrade/), the FreeBSD
 # installers or their scripts, the FreeBSD tests or this file. Pull requests
 # into other branches start nothing. A run started by hand tests one release,
 # the newest 15 unless another is chosen, or all, and the install, the
 # upgrade (on 15 or 15.1, or on both for "all"; 14 has none) or both.
+# A merge into 1.1.0-dev does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'freebsd/**'
       - 'installers/freebsd-*.sh'
@@ -46,29 +48,16 @@ on:
       - 'tests/parts-and-test.sh'
       - 'frontend/**'
       - 'tests/front-end.sh'
+      - 'tests/no-nightly.sh'
+      - 'tests/roles.sh'
+      - 'tests/services.sh'
       - 'tests/on-terminal.py'
       - 'tests/found-screen.sh'
-      - 'tests/smtp-*.py'
-      - 'tests/mailboxes-test.sh'
-      - 'tests/mail-logins.py'
-      - 'tests/mail-setup-own-test.sh'
-      - 'upgrade/**'
-      - '.github/workflows/freebsd.yml'
-  push:
-    branches: [maiad-hardening]
-    paths:
-      - 'freebsd/**'
-      - 'installers/freebsd-*.sh'
-      - 'files/**'
-      - 'maia_scripts/**'
-      - 'maia_templates/**'
-      - 'php/**'
-      - 'tests/freebsd/**'
-      - 'tests/parts-and-test.sh'
-      - 'frontend/**'
-      - 'tests/front-end.sh'
-      - 'tests/on-terminal.py'
-      - 'tests/found-screen.sh'
+      - 'tests/check-and-test.sh'
+      - 'tests/dmarc.sh'
+      - 'tests/maiad-stop.pl'
+      - 'tests/host-state.sh'
+      - 'tests/https-test.sh'
       - 'tests/smtp-*.py'
       - 'tests/mailboxes-test.sh'
       - 'tests/mail-logins.py'
@@ -143,7 +132,10 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/front-end.sh || exit 1
+            sh tests/roles.sh || exit 1
+            sh tests/services.sh || exit 1
             sh tests/freebsd/install-and-test.sh
 
   # The install with the database on a PostgreSQL server, on 15
@@ -180,6 +172,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/install-and-test.sh
 
   # Whether this run tests the upgrade.
@@ -199,14 +192,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           CHOSEN: ${{ inputs.test }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           upgrade=false
           if [ "$EVENT" = workflow_dispatch ]; then
             [ "$CHOSEN" != install ] && upgrade=true
           elif ! changed=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || [ -z "$changed" ]; then
             upgrade=true
-          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/found-screen\.sh$|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(upgrade/|frontend/|freebsd/scripts/|installers/freebsd-|tests/freebsd/|tests/(found-screen|check-and-test)\.sh$|\.github/workflows/freebsd\.yml$)'; then
             upgrade=true
           fi
           # some of Maia's parts on a host (the "parts" job): when what
@@ -216,7 +209,7 @@ jobs:
             [ "$CHOSEN" != upgrade ] && parts=true
           elif [ -z "${changed:-}" ]; then
             parts=true
-          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|tests/parts-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
+          elif echo "$changed" | grep -q -E '^(frontend/|freebsd/scripts/|installers/freebsd-|upgrade/(roles|ask|check|maia-upgrade)\.sh$|tests/(parts|check)-and-test\.sh$|\.github/workflows/freebsd\.yml$)'; then
             parts=true
           fi
           echo "the upgrade: $upgrade; some of the parts: $parts"
@@ -261,6 +254,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/parts-and-test.sh installers/freebsd-15.sh ${{ matrix.what }}
 
   upgrade:
@@ -316,6 +310,7 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/upgrade-and-test.sh upgrade-from
 
   upgrade-package:
@@ -371,4 +366,5 @@ jobs:
           prepare: |
             pkg install -y python3
           run: |
+            sh tests/no-nightly.sh || exit 1
             sh tests/freebsd/package-upgrade-and-test.sh upgrade-from

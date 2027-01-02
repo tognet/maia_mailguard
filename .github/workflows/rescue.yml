@@ -1,32 +1,32 @@
 name: rescue
 
-# Tests the installers' --rescue (upgrade/rescue.sh, "Starting over" in
-# docs/upgrade.txt): starting over on a host where Maia is installed, with
+# Tests the installers' --rescue (upgrade/rescue.sh, "Rescue mode" in
+# docs/upgrade.txt), on a host where Maia is installed, with
 # the database server usable and with one root cannot log in to, which has
 # to be cleared; each system makes the new server's empty data folder in its
-# own way. tests/rescue-and-test.sh on Debian 12, Rocky Linux 9, Arch,
-# OpenBSD 8.0 and NetBSD 11.1, and from MySQL's server on Ubuntu 24.04
+# own way. tests/rescue-and-test.sh on Debian 12, Ubuntu 26.04, Rocky Linux 9, Arch,
+# OpenBSD 8.0 and NetBSD 11.1 (there from a MariaDB server of another release
+# than its client), and from MySQL's server on Ubuntu 26.04
 # (--from-mysql: the installer stops before apt-get would remove it); on
 # FreeBSD 15 from a MariaDB server, which the installer stops for too:
-# tests/freebsd/rescue-and-test.sh.
+# tests/freebsd/rescue-and-test.sh. SpamAssassin is Maia's patched one in all
+# of them, as every install has it (docs/spamassassin-source.txt), but on
+# Debian 13, which has the system's package (MAIA_TEST_SA=package).
 #
-# Pull requests into maiad-hardening and pushes to it run it when they change
+# Pull requests into 1.1.0-dev run it when they change
 # --rescue itself, the installers' shared library, these tests or this file;
 # the installers' own tests run on every change to an installer. It can also
 # be started by hand.
+# A merge into 1.1.0-dev does not start it: the pull request's run has
+# tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
-      - 'upgrade/rescue.sh'
-      - '*/scripts/installer-lib.sh'
-      - 'tests/rescue-and-test.sh'
-      - 'tests/freebsd/rescue-and-test.sh'
-      - '.github/workflows/rescue.yml'
-  push:
-    branches: [maiad-hardening]
-    paths:
-      - 'upgrade/rescue.sh'
+      - 'upgrade/rescue*.sh'
+      - 'netbsd/scripts/packages-lib.sh'
+      - 'linux/scripts/mariadb-datadir.sh'
+      - 'frontend/sa-*.sh'
       - '*/scripts/installer-lib.sh'
       - 'tests/rescue-and-test.sh'
       - 'tests/freebsd/rescue-and-test.sh'
@@ -47,7 +47,7 @@ concurrency:
 
 jobs:
   linux:
-    name: rescue (${{ matrix.installer }}${{ matrix.from && format(', from {0}', matrix.from) || '' }})
+    name: rescue (${{ matrix.installer }}${{ matrix.from && format(', from {0}', matrix.from) || '' }}${{ matrix.sa && ', SpamAssassin as a package' || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -60,21 +60,27 @@ jobs:
             image: rockylinux/rockylinux:9
           - installer: arch
             image: archlinux:latest
-          - installer: ubuntu-24
-            image: ubuntu:24.04
+          - installer: ubuntu-26
+            image: ubuntu:26.04
+          - installer: ubuntu-26
+            image: ubuntu:26.04
             from: MySQL
+          - installer: debian-13
+            image: debian:13
+            sa: package
     steps:
       - uses: actions/checkout@v5
 
       - name: A fresh ${{ matrix.image }}, with systemd
         run: bash tests/linux/start-system.sh "${{ matrix.image }}"
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         run: |
           if [ -n "${{ matrix.from }}" ]; then
             docker exec -w /root/maia maia-test sh tests/rescue-and-test.sh --from-mysql "${{ matrix.installer }}"
           else
-            docker exec -w /root/maia maia-test sh tests/rescue-and-test.sh "${{ matrix.installer }}"
+            docker exec -w /root/maia -e "MAIA_TEST_SA=${{ matrix.sa || 'release' }}" maia-test \
+              sh tests/rescue-and-test.sh "${{ matrix.installer }}"
           fi
 
   freebsd:
@@ -97,7 +103,7 @@ jobs:
           done
           exit 1
 
-      - name: Start from MariaDB, then start over with --rescue, and test each install
+      - name: Start from MariaDB, then --rescue, and test each install
         uses: vmactions/freebsd-vm@v1
         with:
           release: '15'
@@ -126,7 +132,7 @@ jobs:
           done
           exit 1
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         uses: vmactions/openbsd-vm@v1
         with:
           release: '8.0'
@@ -155,7 +161,7 @@ jobs:
           done
           exit 1
 
-      - name: Install, then start over with --rescue, and test each install
+      - name: Install, then --rescue, and test each install
         uses: vmactions/netbsd-vm@v1
         with:
           release: '11.1'

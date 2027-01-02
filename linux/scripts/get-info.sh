@@ -23,8 +23,10 @@ if [ "$UNATTENDED" = "1" ]; then
   # DBTYPE, DBPORT, DB_LOAD_TABLES: values they can have (installer-lib.sh)
   tmpl_check || exit 1
   stage "Unattended install, with these parameters:"
-  grep -v '^MAIAPASS=' installer.tmpl
-  echo "MAIAPASS=(not shown)"
+  tmpl_show
+  # IMPORT: what was exported on an earlier Maia's hosts (frontend/import.sh)
+  . ./frontend/import.sh
+  import_unattended || exit 1
   echo
   exit 0
 fi
