@@ -14,7 +14,7 @@ name: shipped-checksums
 # files that are gone. See docs/upgrade.txt. It takes less than a minute.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'maia_templates/**'
       - 'php/**'
@@ -27,7 +27,7 @@ on:
       - 'tests/upgrade/old-files-test.sh'
       - '.github/workflows/shipped-checksums.yml'
   push:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'maia_templates/**'
       - 'php/**'

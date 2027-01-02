@@ -8,16 +8,16 @@ name: netbsd
 # installs, changes the install as a site would, and runs the installer
 # again, which upgrades it: tests/netbsd/upgrade-and-test.sh.
 
-# Pull requests into maiad-hardening run it when they change
+# Pull requests into 1.1.0-dev run it when they change
 # what a NetBSD install uses: the NetBSD installer and its files, the Linux
 # copies of maiad and the scripts it installs, the upgrade, the files all
 # installers share, the NetBSD tests or this file. It can also be started by
 # hand.
-# A merge into maiad-hardening does not start it: the pull request's run has
+# A merge into 1.1.0-dev does not start it: the pull request's run has
 # tested the merge already.
 on:
   pull_request:
-    branches: [maiad-hardening]
+    branches: [1.1.0-dev]
     paths:
       - 'netbsd/**'
       - 'installers/netbsd.sh'
