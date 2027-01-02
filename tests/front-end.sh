@@ -1487,6 +1487,11 @@ rm -rf locks locks.new stubs
     echo UPGRADE_UNLOCK >installer.tmpl; sa_unlock_ok
 ) >out 2>&1 && ok "unattended, that takes a line UPGRADE_UNLOCK" || { fail "sa_unlock_ok does not tell when a package may be unlocked:"; cat out; }
 rm -f installer.tmpl
+( . ./frontend/sa-pin.sh; sa_needed_way "sa-utils"; echo; sa_needed_way "sa-utils other-one"; echo; sa_needed_way "other-one" ) >out 2>&1
+[ "$(grep -c '^  pkg delete sa-utils$' out)" = 2 ] && [ "$(grep -c '^  ./install --help rules$' out)" = 2 ] \
+    && [ "$(grep -c 'other-one' out)" = 2 ] && [ "$(grep -c 'run ./install again' out)" = 3 ] \
+    && ok "a package that needs the system's SpamAssassin: what to do about it, and that sa-utils can go" \
+    || { fail "what is said of packages that need the system's SpamAssassin:"; cat out; }
 cp_pin
 if [ -n "$(. ./frontend/sa-pin.sh; sa_package_needed_by)" ]; then
     echo "skip - the question about SpamAssassin: another package here needs the system's package"
