@@ -2,8 +2,9 @@
 # conf-update.pl: what an upgrade can bring up to date in a site's own
 # configuration files, maiad.conf, maia.conf and config.php: a setting that this
 # version has and the file does not name is added, with the text that explains
-# it; one that has no effect any more is commented out, with the reason. Nothing
-# else in the file changes.
+# it; one that has no effect any more is commented out, with the reason; one
+# that still has the value that Maia shipped, where this version ships another,
+# gets that. Nothing else in the file changes.
 #
 #   conf-update.pl list KIND TEMPLATE FILE
 #       what there is to do: a line for each setting, "add", "out" or "set",
@@ -15,9 +16,9 @@
 #
 # KIND is maiad.conf, maia.conf or config.php; TEMPLATE this version's file for
 # this host (upgrade/merge-site-settings.pl makes it). Run by maia-upgrade.sh
-# and check.sh. What is to be added or commented out is listed here by name: a
-# setting that is only new, and one that a site may have left out on purpose,
-# are told apart by nobody else.
+# and check.sh. What is to be added, commented out or set is listed here by
+# name: a setting that is only new, and one that a site may have left out on
+# purpose, are told apart by nobody else.
 use strict;
 use warnings;
 
@@ -44,6 +45,18 @@ my %out = (
         map { [ $_ => 'the exchange login method is gone: Exchange Server takes IMAP logins' ] }
             qw($auth_exchange_nt_domain $auth_exchange_only_one_domain $auth_exchange_params),
     ],
+);
+# what this version ships with another value, and what it says now: the value as
+# Maia shipped it before, without the spaces. A site's own value is never that.
+my %was = (
+    'maiad.conf' => [],
+    'maia.conf'  => [
+        [ '$titles' => q({'spam'=>"SpamQuarantine",'virus'=>"VirusQuarantine",'attachment'=>"BannedFileAttachments",'header'=>"InvalidEmailHeaders",'ham'=>"DeliveredEmail"}),
+            '"Held as spam", "Delivered to you" and so on, over the lists of the quarantine digest' ],
+        [ '@report_order' => q(('spam','ham','virus','attachment','header')),
+            'that held mail comes first in the quarantine digest, and delivered mail last' ],
+    ],
+    'config.php' => [],
 );
 # a line with this version's own name in it, as Maia shipped it
 my %name = ('maiad.conf' => [ '$X_HEADER_LINE', qr/^(\s*\$X_HEADER_LINE\s*=\s*(["']))Maia Mailguard \d[\w.-]*(\2\s*;.*)$/s ]);
@@ -126,8 +139,19 @@ if (!($kind eq 'config.php' && $text =~ /^\s*\$auth_method\s*=\s*["']exchange["'
         push @out, [ $n, $from, $gone{$n} ] unless $used;
     }
 }
+# to_set: what is set to this version's: [ name, words, first line, last line,
+# the lines instead ]
+my @set;
+for (@{ $was{$kind} }) {
+    my ($n, $old, $words) = @$_;
+    my ($s) = grep { $_->[0] eq $n } @here;
+    my ($t) = grep { $_->[0] eq $n } @there;
+    next unless $s && $t && $count{$n} == 1;
+    my ($is, $new) = (join('', @file[ $s->[1] .. $s->[2] ]), join('', @tmpl[ $t->[1] .. $t->[2] ]));
+    s/\s+//g for (my ($is_plain, $new_plain) = ($is, $new));
+    push @set, [ $n, $words, $s->[1], $s->[2], $new ] if $is_plain eq "$n=$old;" && $new_plain ne $is_plain;
+}
 # the line with the version's name
-my ($set, $set_line);
 if ($name{$kind}) {
     my ($n, $re) = @{ $name{$kind} };
     my ($s) = grep { $_->[0] eq $n } @here;
@@ -135,14 +159,14 @@ if ($name{$kind}) {
     if ($s && $t && $count{$n} == 1 && $file[ $s->[1] ] =~ $re && (my ($as) = $tmpl[ $t->[1] ] =~ /["'](Maia Mailguard \d[\w.-]*)["']/)) {
         my $new = $file[ $s->[1] ];
         $new =~ s/$re/$1$as$3/;
-        ($set, $set_line) = ([ $n, "$as, in the header that it adds to mail" ], [ $s->[1], $new ]) if $new ne $file[ $s->[1] ];
+        push @set, [ $n, "$as, in the header that it adds to mail", $s->[1], $s->[1], $new ] if $new ne $file[ $s->[1] ];
     }
 }
 
 if ($do eq 'list') {
     print "add\t$_->[0]\t$_->[1]\n" for @add;
     print "out\t$_->[0]\t$_->[2]\n" for @out;
-    print "set\t$set->[0]\t$set->[1]\n" if $set;
+    print "set\t$_->[0]\t$_->[1]\n" for @set;
     exit 0;
 }
 
@@ -177,7 +201,7 @@ for my $o (@out) {
     push @do, [ $at, 1, "$in$mark (commented out by Maia's upgrade$date: it has no effect any more.\n",
         "$in$mark " . ($why =~ /^maiad /  ? $why : ucfirst($why)) . ".)\n", "$in$mark" . substr($file[$at], length($in)) ];
 }
-push @do, [ $set_line->[0], 1, $set_line->[1] ] if $set;
+push @do, [ $_->[2], $_->[3] - $_->[2] + 1, $_->[4] ] for @set;
 for my $x (@add) {
     my $n = $x->[0];
     my ($t) = grep { $there[$_][0] eq $n } 0 .. $#there;

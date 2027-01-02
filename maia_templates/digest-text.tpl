@@ -1,54 +1,51 @@
 [%# The plain-text part of the quarantine digest. digest.tpl holds the mail
-    headers and the HTML part; this file is the text body only, and the
-    digest is sent with both. Without this file the digest is HTML only.
+    headers and the HTML part, and says what can be used in both; this file is
+    the text body only, and the digest is sent with both. Without this file the
+    digest is HTML only.
     Write it in UTF-8 (plain ASCII is UTF-8). Values are not HTML-escaped
     here, and the links stand on lines of their own so that mail programs
     make them clickable. -%]
-Maia Mailguard Quarantine Digest
+Maia Mailguard:
+[%- IF held_count; ' '; held_count; held_count == 1 ? ' message held' : ' messages held'; ',' IF delivered_count; END;
+    IF delivered_count; ' '; delivered_count; IF !held_count; delivered_count == 1 ? ' message' : ' messages'; END; ' delivered'; END %]
 
-Maia Mailguard made the following decisions about your email. If it got one
-wrong, open the link under the message: "Report as spam" for a delivered
-message that was really spam, "Release" for a message that was quarantined
-by mistake. The page that opens asks you to confirm before anything is done.
+If a decision was wrong, open the link under that message: "Release" for one
+that was held by mistake, "Report spam" for a delivered one that is spam. The
+page that opens asks you to confirm before anything is done.
 
 To manage your Maia Mailguard account, log in here:
 [% baseurl %]/confirm.php?id=[% maia_user_id %]&euid=[% euid %]&ts=[% date | uri %]&token=[% confirm_token %]&manage=true
 [% FOREACH r IN list -%]
 [% FOREACH l IN r -%]
+
+
+==== [% titles.${l.key} %]: [% l.value.size %] ====
 [% FOREACH l.value -%]
-[% IF loop.first -%]
 
-
-==== [% titles.${l.key} %] ====
-[% END -%]
-
-Received: [% received_date %]
-From:     [% sender %]
 Subject:  [% subject %]
+From:     [% sender %]
+Received: [% received_date.replace(':\d\d$', '') %]
 [% IF l.key == 'spam' || l.key == 'ham' -%]
 Score:    [% score %]
 [% END -%]
-[% IF l.key == 'ham' %]Report as spam[% ELSE %]Release[% END %]:
+[% IF l.key == 'ham' %]Report spam[% ELSE %]Release[% END %]:
 [% baseurl %]/rescue.php?id=[% maia_user_id %]&euid=[% euid %]&token=[% token %]&user_token=[% confirm_token %]&type=[% l.key %]
-View:
+Read it:
 [% baseurl %]/viewer.php?id=[% maia_user_id %]&euid=[% euid %]&token=[% token %]&user_token=[% confirm_token %]&cache_type=[% l.key %]&mail_id=[% mail_id %]
 [% END -%]
 [% END -%]
 [% IF loop.last -%]
 
 
-==== Confirm all remaining items ====
+==== Is everything else right? ====
 
-Confirms that everything else listed above was classified correctly, and
-clears it from your quarantine and your list of delivered mail:
+This confirms all remaining messages, and clears them from your quarantine
+and your list of delivered mail:
 [% baseurl %]/confirm.php?id=[% maia_user_id %]&euid=[% euid %]&ts=[% date | uri %]&token=[% confirm_token %][% report_types %]
 [% END -%]
 [% END -%]
 
 [% IF expiry_period -%]
-Quarantined items are held for a maximum of [% expiry_period %] days before
-being automatically deleted.
-
+Held messages are deleted after [% expiry_period %] days.
 [% END -%]
-For further information or assistance with Maia Mailguard, contact
-[% admin_email %].
+Questions? Write to [% admin_email %].

@@ -238,6 +238,8 @@ grep -q '^\$sevenzip' /etc/maia/maiad.conf && ! grep -q '^\$enable_\(db\|global_
     && grep -q '^ *\$enable_public_stats = false' /var/www/html/maia/config.php && grep -q '^ *//\$auth_exchange_params' /var/www/html/maia/config.php \
     && ok "maiad.conf and config.php have what is new, and what does nothing any more is commented out" \
     || { fail "maiad.conf or config.php is not brought up to date:"; grep -n -e sevenzip -e enable_ /etc/maia/maiad.conf; grep -n -e public_stats -e auth_exchange /var/www/html/maia/config.php; }
+grep -q "^@report_order = ('spam','virus','attachment','header','ham');" /etc/maia/maia.conf && grep -q '"Held as spam"' /etc/maia/maia.conf && ! grep -q '"Spam Quarantine"' /etc/maia/maia.conf \
+    && ok "maia.conf has the digest's new headings and order, which were as Maia shipped them" || { fail "maia.conf's digest:"; grep -n -A 6 -e '^\$titles' -e '^@report_order' /etc/maia/maia.conf; }
 [ -z "$(ls /etc/maia/*.pkgnew /var/www/html/maia/config.php.pkgnew 2>/dev/null)" ] && ok "there is no .pkgnew of them to merge" || fail "a .pkgnew is beside a configuration file"
 grep -q '^Configuration files brought up to date' /tmp/upgrade.log && ok "the upgrade's last words say so" || fail "the upgrade's last words do not say what became of the configuration files"
 # every account could read them; now only the group that needs them can

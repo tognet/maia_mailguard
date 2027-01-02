@@ -5,12 +5,14 @@ name: accounts
 # runner has; and what accounts are named after: maiadbtool.pl's migration, and
 # the upgrade's part in it; and what process-quarantine.pl learns from the
 # quarantine, and as what; and that the pages show names and messages as text,
-# and let a domain administrator change his own domains only. See
+# and let a domain administrator change his own domains only; and the digest
+# of the quarantine, as it is mailed. See
 # tests/login-names.sh, tests/account-names.sh, tests/names-upgrade.sh,
-# tests/learning.sh and tests/web-pages.sh, which can also be run by hand.
+# tests/learning.sh, tests/web-pages.sh and tests/digest.sh, which can also be
+# run by hand.
 #
 # Pull requests into 1.1.0-dev and pushes to it start it when they
-# change the pages, that script, or what they go by. It takes about a minute.
+# change the pages, those scripts, or what they go by. It takes about a minute.
 on:
   pull_request:
     branches: [1.1.0-dev]
@@ -24,11 +26,16 @@ on:
       - 'linux/cfg_tpl/maia.conf.tmpl'
       - 'linux/maia_scripts/maiadbtool.pl'
       - 'linux/maia_scripts/process-quarantine.pl'
+      - 'linux/maia_scripts/send-quarantine-digests.pl'
+      - 'maia_templates/digest*.tpl'
       - 'linux/maiad'
       - 'upgrade/account-names.sh'
       - 'tests/databases.sh'
       - 'tests/account-names.sh'
       - 'tests/learning.sh'
+      - 'tests/digest.sh'
+      - 'tests/digest-mail.py'
+      - 'tests/smtp-sink.py'
       - 'tests/scan-timeout.pl'
       - 'tests/maiad-stop.pl'
       - 'tests/names-upgrade.sh'
@@ -63,7 +70,7 @@ jobs:
       - name: The databases and what the pages need
         run: |
           sudo apt-get update -q >/dev/null || echo "apt-get update reported an error; installing all the same"
-          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-smtp php-net-socket php-auth-sasl smarty4 libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl >/dev/null
+          sudo apt-get install -y -q --no-install-recommends php-cli php-mysql php-pgsql php-log php-net-smtp php-net-socket php-auth-sasl smarty4 libdbd-mysql-perl libdbd-pg-perl libtext-csv-perl libnet-ldap-perl libtemplate-perl libdata-uuid-perl >/dev/null
           sudo systemctl start mysql postgresql
           mysql --version; psql --version; php --version | head -n 1
       - name: Whose account a login is for
@@ -76,6 +83,8 @@ jobs:
         run: sudo -E sh tests/names-upgrade.sh
       - name: What is learned from the quarantine, and as what
         run: sudo -E sh tests/learning.sh
+      - name: The digest of the quarantine, as it is mailed
+        run: sudo -E sh tests/digest.sh
       # with Ubuntu's SpamAssassin: the installers' tests have Maia's own
       - name: How long maiad lets SpamAssassin take
         run: |
